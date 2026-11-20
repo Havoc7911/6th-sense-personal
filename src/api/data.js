@@ -989,20 +989,6 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   window.open(url, '_blank');
 }
 
-  <div class="footer">
-    6th Sense Personal • Premium Tech Support, Device Repairs, and IT Consulting • Confluence, PA<br/>
-    For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
-  </div>
-
-  <script>window.print();</script>
-</body>
-</html>`;
-
-  const blob = new Blob([html], { type: 'text/html' });
-  const url = URL.createObjectURL(blob);
-  window.open(url, '_blank');
-}
-
 // ─── Branded Cost-Saving Audit Report Generation (client-side print/save) ─
 
 export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, programs = []) {
@@ -1154,6 +1140,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
       <div class="field-value">${clientName}</div>
       <div class="field-label" style="margin-top:4px;">${clientEmail}</div>
       <div class="field-label">${clientPhone}</div>
+      ${ticket.address ? `<div class="field-label" style="margin-top:2px;">${ticket.address}</div>` : ''}
     </div>
     <div>
       <div class="section-title">Audit Scope &amp; Profile</div>

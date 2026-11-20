@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp } from 'lucide-react';
+import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { fetchAllQuotes, subscribeQuotes, updateQuote, insertTicket, convertQuoteToTicket, deleteQuote, generateCostSavingAuditPrint } from '../api/data';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -409,6 +409,12 @@ export default function QuoteRequestsPanel() {
                     <label><Phone size={14} /> Phone</label>
                     <p>{formatPhone(selectedQuote.phone)}</p>
                   </div>
+                  {selectedQuote.address && (
+                    <div className="info-item">
+                      <label><MapPin size={14} /> Address / Location</label>
+                      <p>{selectedQuote.address}</p>
+                    </div>
+                  )}
                   <div className="info-item">
                     <label><MessageSquare size={14} /> Preferred Contact</label>
                     <p>{selectedQuote.preferred_contact || '—'}</p>
@@ -482,9 +488,76 @@ export default function QuoteRequestsPanel() {
                     <p style={{color:'#10b981', fontWeight:600}}>{formatJobType(selectedQuote.service)}</p>
                   </div>
                 )}
-                <div className="notes-box min-h-[120px]">
-                  {selectedQuote.description || <span className="text-muted">No description provided.</span>}
-                </div>
+                {(() => {
+                  const desc = selectedQuote.description || '';
+                  const hasLines = desc.includes('--- Per-Line Device & Service Details ---') || /Line\s+\d+:.*IMEI/i.test(desc);
+                  let cleanDesc = desc;
+                  let parsedLines = [];
+
+                  if (hasLines) {
+                    const lineMatch = desc.match(/--- Per-Line Device & Service Details ---([\s\S]*?)(?=---|$)/) || desc.match(/(Line\s+1:[\s\S]*)/i);
+                    if (lineMatch) {
+                      const lineText = lineMatch[1] || lineMatch[0];
+                      const rawChunks = lineText.split(/Line\s+\d+:/i).filter(Boolean);
+                      parsedLines = rawChunks.map((chunk, i) => {
+                        const l = { id: i + 1 };
+                        const headerM = chunk.match(/^\s*([^|\n]+?)(?:\s*\(([^)]+)\))?\s*(?:\||$)/);
+                        if (headerM && headerM[1] && !headerM[1].includes('IMEI') && !headerM[1].includes('Provider')) {
+                          l.device = headerM[1].trim();
+                        }
+                        const imei1M = chunk.match(/IMEI\s*1:\s*([^|\n]+)/i);
+                        if (imei1M && !imei1M[1].includes('N/A')) l.imei = imei1M[1].trim();
+                        const imei2M = chunk.match(/IMEI\s*2:\s*([^|\n]+)/i);
+                        if (imei2M && !imei2M[1].includes('N/A')) l.imei2 = imei2M[1].trim();
+                        const provM = chunk.match(/Provider:\s*([^|\n]+)/i);
+                        if (provM && !provM[1].includes('N/A')) l.provider = provM[1].trim();
+                        const planM = chunk.match(/Plan Details:\s*([^\n]+)/i) || chunk.match(/Plan:\s*([^\n]+)/i);
+                        if (planM) l.plan = planM[1].trim();
+                        return l;
+                      });
+                      cleanDesc = desc.replace(lineMatch[0], '').trim();
+                    }
+                  }
+
+                  return (
+                    <>
+                      {parsedLines.length > 0 && (
+                        <div className="mb-4">
+                          <h4 className="text-xs font-bold text-muted uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                            <Smartphone size={14} className="text-primary" /> Per-Line Devices ({parsedLines.length})
+                          </h4>
+                          <div className="overflow-x-auto glass-panel" style={{ border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px' }}>
+                            <table className="w-full text-xs text-left">
+                              <thead>
+                                <tr style={{ background: 'rgba(255,255,255,0.05)', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                                  <th className="py-2 px-3">Line #</th>
+                                  <th className="py-2 px-3">Device</th>
+                                  <th className="py-2 px-3">Provider</th>
+                                  <th className="py-2 px-3">IMEI</th>
+                                  <th className="py-2 px-3">Plan Details</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {parsedLines.map((pl, idx) => (
+                                  <tr key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                    <td className="py-2 px-3 font-bold text-primary">Line {idx + 1}</td>
+                                    <td className="py-2 px-3 font-medium">{pl.device || 'Device'}</td>
+                                    <td className="py-2 px-3 text-emerald-400">{pl.provider || '—'}</td>
+                                    <td className="py-2 px-3 font-mono">{pl.imei || '—'}</td>
+                                    <td className="py-2 px-3 text-muted">{pl.plan || '—'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                      <div className="notes-box min-h-[100px]">
+                        {cleanDesc || <span className="text-muted">No additional description provided.</span>}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {selectedQuote.tech_response && (

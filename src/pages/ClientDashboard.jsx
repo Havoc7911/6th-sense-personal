@@ -452,31 +452,34 @@ export default function ClientDashboard() {
 
             {/* ── Estimate Alert Banner ── */}
             {pendingEstimates.length > 0 && (
-              <div className="estimate-alert" style={{
-                background: 'linear-gradient(135deg, rgba(255,107,0,0.12), rgba(255,107,0,0.04))',
-                border: '1px solid rgba(255,107,0,0.3)',
-                borderRadius: '8px',
-                padding: '1.25rem 1.5rem',
+              <div style={{
+                background: 'linear-gradient(135deg, rgba(255,107,0,0.18), rgba(255,107,0,0.07))',
+                border: '2px solid rgba(255,107,0,0.55)',
+                borderRadius: '10px',
+                padding: '1.5rem',
                 marginBottom: '1.5rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '1rem',
+                animation: 'pulseGlow 2.5s ease-in-out infinite',
               }}>
-                <AlertCircle size={24} style={{ color: 'var(--primary)', flexShrink: 0 }} />
-                <div style={{ flex: 1 }}>
-                  <strong style={{ color: 'var(--primary)' }}>{pendingEstimates.length} estimate{pendingEstimates.length > 1 ? 's' : ''} awaiting your authorization</strong>
-                  <p className="text-muted" style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
-                    Review and authorize to begin service.
-                  </p>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
+                  <AlertCircle size={28} style={{ color: 'var(--primary)', flexShrink: 0, marginTop: '2px' }} />
+                  <div style={{ flex: 1, minWidth: '200px' }}>
+                    <strong style={{ color: 'var(--primary)', fontSize: '1.05rem', display: 'block', marginBottom: '0.3rem' }}>
+                      ⚡ Action Required — {pendingEstimates.length} estimate{pendingEstimates.length > 1 ? 's' : ''} awaiting your authorization
+                    </strong>
+                    <p className="text-muted" style={{ fontSize: '0.875rem', margin: 0 }}>
+                      {pendingEstimates.map(e => e.estimate_amount ? `$${e.estimate_amount}` : null).filter(Boolean).join(', ')}
+                      {' '}Review and authorize to begin service.
+                    </p>
+                  </div>
+                  <button className="button small-btn" style={{ flexShrink: 0 }} onClick={() => {
+                    const firstTicket = pendingEstimates.find(e => e.job_type || e.service);
+                    if (firstTicket && tickets.some(t => t.id === firstTicket.id)) {
+                      setSelectedTicketId(firstTicket.id); setActiveTab('ticketDetail');
+                    } else {
+                      setActiveTab('requests');
+                    }
+                  }}>Review &amp; Authorize →</button>
                 </div>
-                <button className="button small-btn" onClick={() => {
-                  const firstTicket = pendingEstimates.find(e => e.job_type || e.service);
-                  if (firstTicket && tickets.some(t => t.id === firstTicket.id)) {
-                    setSelectedTicketId(firstTicket.id); setActiveTab('ticketDetail');
-                  } else {
-                    setActiveTab('requests');
-                  }
-                }}>Review Now</button>
               </div>
             )}
 

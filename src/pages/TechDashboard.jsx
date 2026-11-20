@@ -4,7 +4,7 @@ import {
   Power, MessageSquare, ClipboardList, Plus, Clock, Paperclip, Download,
   ReceiptText, FileCheck, ChevronDown, ChevronUp, ChevronRight, Unlock, X, Tag, Megaphone,
   Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, Copy, Check, CreditCard,
-  BadgePercent, TrendingUp
+  BadgePercent, TrendingUp, Settings
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
@@ -345,51 +345,63 @@ function parseIntakeData(ticket) {
     }
   }
 
-  if (notes.includes('--- Per-Line Device & Service Details ---')) {
-    const lineMatch = notes.match(/--- Per-Line Device & Service Details ---([\s\S]*?)(?=---|$)/);
+  if (notes.includes('--- Per-Line Device & Service Details ---') || /Line\s+\d+:.*IMEI/i.test(notes)) {
+    const lineMatch = notes.match(/--- Per-Line Device & Service Details ---([\s\S]*?)(?=---|$)/) || notes.match(/(Line\s+1:[\s\S]*)/i);
     if (lineMatch) {
-      if (!rawIntake.lines || rawIntake.lines.length === 0) {
-        const lineText = lineMatch[1];
-        const parsedLines = [];
-        const rawLineChunks = lineText.split(/Line\s+\d+:/i).filter(Boolean);
-        rawLineChunks.forEach((chunk, i) => {
-          const l = { id: i + 1 };
-          const imei1M = chunk.match(/IMEI\s*1:\s*([^|\n]+)/i);
-          if (imei1M && !ime1M[1].includes('N/A')) l.imei = imei1M[1].trim();
-          const imei2M = chunk.match(/IMEI\s*2:\s*([^|\n]+)/i);
-          if (imei2M) l.imei2 = imei2M[1].trim();
-          const iccid1M = chunk.match(/ICCID\s*1:\s*([^|\n]+)/i);
-          if (iccid1M && !iccid1M[1].includes('N/A')) l.iccid = iccid1M[1].trim();
-          const iccid2M = chunk.match(/ICCID\s*2:\s*([^|\n]+)/i);
-          if (iccid2M) l.iccid2 = iccid2M[1].trim();
-          const provM = chunk.match(/Provider:\s*([^|\n]+)/i);
-          if (provM && !provM[1].includes('N/A')) l.provider = provM[1].trim();
-          const lockM = chunk.match(/Lock:\s*([^|\n]+)/i);
-          if (lockM && !lockM[1].includes('N/A')) l.lockStatus = lockM[1].trim();
-          const simM = chunk.match(/SIM:\s*([^|\n]+)/i);
-          if (simM && !simM[1].includes('N/A')) l.simType = simM[1].trim();
-          const pinM = chunk.match(/Service Card PIN:\s*([^(\]\n]+)/i);
-          if (pinM) { l.hasServicePin = true; l.servicePin = pinM[1].trim(); }
-          if (chunk.includes('[SIM Kit: Yes]')) l.hasSimKit = true;
-          const planM = chunk.match(/Plan Details:\s*([^\n]+)/i);
-          if (planM) {
-            const pd = planM[1];
-            const pPhone = pd.match(/Phone:\s*([^|]+)/i);
-            if (pPhone) l.phoneNumber = pPhone[1].trim();
-            const pType = pd.match(/Plan Type:\s*([^|]+)/i);
-            if (pType) l.planType = pType[1].trim();
-            const pPlan = pd.match(/Plan:\s*([^|]+)/i);
-            if (pPlan) l.planName = pPlan[1].trim();
-            const pData = pd.match(/Data:\s*([^|]+)/i);
-            if (pData) l.dataAllowance = pData[1].trim();
-            const pCost = pd.match(/Cost:\s*([^|]+)/i);
-            if (pCost) l.planPrice = pCost[1].trim();
-            const pStat = pd.match(/Status:\s*([^|]+)/i);
-            if (pStat) l.serviceStatus = pStat[1].trim();
+      const lineText = lineMatch[1] || lineMatch[0];
+      const parsedLines = [];
+      const rawLineChunks = lineText.split(/Line\s+\d+:/i).filter(Boolean);
+      rawLineChunks.forEach((chunk, i) => {
+        const l = { id: i + 1 };
+        const headerM = chunk.match(/^\s*([^|\n]+?)(?:\s*\(([^)]+)\))?\s*(?:\||$)/);
+        if (headerM && headerM[1] && !headerM[1].includes('IMEI') && !headerM[1].includes('Provider')) {
+          const brandModel = headerM[1].trim();
+          const firstSpace = brandModel.indexOf(' ');
+          if (firstSpace > 0) {
+            l.brand = brandModel.slice(0, firstSpace);
+            l.model = brandModel.slice(firstSpace + 1);
+          } else {
+            l.brand = brandModel;
           }
-          parsedLines.push({ ...lines[0], ...l });
-        });
-        if (parsedLines.length > 0) lines = parsedLines;
+          if (headerM[2]) l.type = headerM[2].trim();
+        }
+        const imei1M = chunk.match(/IMEI\s*1:\s*([^|\n]+)/i);
+        if (imei1M && !imei1M[1].includes('N/A')) l.imei = imei1M[1].trim();
+        const imei2M = chunk.match(/IMEI\s*2:\s*([^|\n]+)/i);
+        if (imei2M && !imei2M[1].includes('N/A')) l.imei2 = imei2M[1].trim();
+        const iccid1M = chunk.match(/ICCID\s*1:\s*([^|\n]+)/i);
+        if (iccid1M && !iccid1M[1].includes('N/A')) l.iccid = iccid1M[1].trim();
+        const iccid2M = chunk.match(/ICCID\s*2:\s*([^|\n]+)/i);
+        if (iccid2M && !iccid2M[1].includes('N/A')) l.iccid2 = iccid2M[1].trim();
+        const provM = chunk.match(/Provider:\s*([^|\n]+)/i);
+        if (provM && !provM[1].includes('N/A')) l.provider = provM[1].trim();
+        const lockM = chunk.match(/Lock:\s*([^|\n]+)/i);
+        if (lockM && !lockM[1].includes('N/A')) l.lockStatus = lockM[1].trim();
+        const simM = chunk.match(/SIM:\s*([^|\n]+)/i);
+        if (simM && !simM[1].includes('N/A')) l.simType = simM[1].trim();
+        const pinM = chunk.match(/Service Card PIN:\s*([^(\]\n]+)/i);
+        if (pinM) { l.hasServicePin = true; l.servicePin = pinM[1].trim(); }
+        if (chunk.includes('[SIM Kit: Yes]')) l.hasSimKit = true;
+        const planM = chunk.match(/Plan Details:\s*([^\n]+)/i) || chunk.match(/Plan:\s*([^\n]+)/i);
+        if (planM) {
+          const pd = planM[1];
+          const pPhone = pd.match(/Phone:\s*([^|]+)/i);
+          if (pPhone) l.phoneNumber = pPhone[1].trim();
+          const pType = pd.match(/Plan Type:\s*([^|]+)/i);
+          if (pType) l.planType = pType[1].trim();
+          const pPlan = pd.match(/Plan:\s*([^|]+)/i);
+          if (pPlan) l.planName = pPlan[1].trim();
+          const pData = pd.match(/Data:\s*([^|]+)/i);
+          if (pData) l.dataAllowance = pData[1].trim();
+          const pCost = pd.match(/Cost:\s*([^|]+)/i);
+          if (pCost) l.planPrice = pCost[1].trim();
+          const pStat = pd.match(/Status:\s*([^|]+)/i);
+          if (pStat) l.serviceStatus = pStat[1].trim();
+        }
+        parsedLines.push({ ...(lines[i] || lines[0] || {}), ...l });
+      });
+      if (parsedLines.length > 0 && (!rawIntake.lines || rawIntake.lines.length <= 1 || parsedLines.length > rawIntake.lines.length)) {
+        lines = parsedLines;
       }
       cleanNotes = cleanNotes.replace(lineMatch[0], '');
     }
@@ -633,6 +645,88 @@ function SummaryModal({ ticket, events, onClose, onSave }) {
   );
 }
 
+// ─── Settings Panel ──────────────────────────────────────────────────────────
+function SettingsPanel() {
+  const [sigPreview, setSigPreview] = useState(localStorage.getItem('tech_signature_img') || null);
+  const [saved, setSaved] = useState(false);
+
+  const handleSigUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      localStorage.setItem('tech_signature_img', ev.target.result);
+      setSigPreview(ev.target.result);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const clearSig = () => {
+    localStorage.removeItem('tech_signature_img');
+    setSigPreview(null);
+  };
+
+  return (
+    <div className="promotions-view animate-fade-in">
+      <div className="tech-header mb-4">
+        <div>
+          <h2 className="flex items-center gap-2"><Settings size={24} /> Settings &amp; Preferences</h2>
+          <p className="text-muted text-sm">Manage technician profile and app-level settings.</p>
+        </div>
+      </div>
+
+      {/* Signature Section */}
+      <div className="glass-panel p-6" style={{ maxWidth: '600px', marginBottom: '1.5rem' }}>
+        <h3 className="text-emerald-400 mb-1" style={{ fontSize: '1rem' }}>Signature Image</h3>
+        <p className="text-muted text-sm mb-4">
+          Upload your signature image to appear on printed invoices and service summary reports.
+          Stored locally in this browser only.
+        </p>
+
+        {sigPreview ? (
+          <div className="mb-4">
+            <p className="text-xs text-muted mb-2">Current signature:</p>
+            <div style={{ background: '#fff', padding: '0.75rem', borderRadius: '6px', display: 'inline-block', maxWidth: '100%' }}>
+              <img src={sigPreview} alt="Signature preview" style={{ maxWidth: '300px', maxHeight: '100px', objectFit: 'contain' }} />
+            </div>
+          </div>
+        ) : (
+          <p className="text-muted text-xs italic mb-4">No signature uploaded yet.</p>
+        )}
+
+        <div className="flex gap-3 items-center flex-wrap">
+          <label className="button secondary small-btn" style={{ cursor: 'pointer' }}>
+            {sigPreview ? '🔄 Replace Signature' : '📤 Upload Signature'}
+            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleSigUpload} />
+          </label>
+          {sigPreview && (
+            <button type="button" className="button secondary small-btn text-error" onClick={clearSig}>
+              <Trash2 size={14} /> Remove
+            </button>
+          )}
+          {saved && <span className="text-emerald-400 text-sm">✓ Saved!</span>}
+        </div>
+      </div>
+
+      {/* Business Info Section */}
+      <div className="glass-panel p-6" style={{ maxWidth: '600px' }}>
+        <h3 className="text-emerald-400 mb-1" style={{ fontSize: '1rem' }}>Business Representative</h3>
+        <p className="text-muted text-sm mb-2">
+          The following information appears on all printed reports and invoices:
+        </p>
+        <div className="text-sm" style={{ lineHeight: '1.8' }}>
+          <div><span className="text-muted">Name:</span> <strong>Jonathan McCulley</strong></div>
+          <div><span className="text-muted">Title:</span> Lead Technician</div>
+          <div><span className="text-muted">Business:</span> 6th Sense Tech</div>
+          <div><span className="text-muted">Location:</span> Confluence, PA</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function TechDashboard() {
   const [activeView, setActiveView] = useState('tickets');
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -698,12 +792,7 @@ export default function TechDashboard() {
   const [invoiceFormItems, setInvoiceFormItems] = useState([]);
   const [invoiceStatus, setInvoiceStatus] = useState('Estimate. Not final.');
   const [savingInvoice, setSavingInvoice] = useState(false);
-  const [paymentForm, setPaymentForm] = useState({
-    name: '',
-    paymentType: 'Card',
-    account: '',
-    amount: '',
-  });
+  const [paymentForms, setPaymentForms] = useState([]);
   const [copiedFieldId, setCopiedFieldId] = useState(null);
 
   const handleCopyText = (text, id) => {
@@ -789,22 +878,14 @@ export default function TechDashboard() {
     const allItems = selectedTicket.invoiceItems && selectedTicket.invoiceItems.length > 0
         ? JSON.parse(JSON.stringify(selectedTicket.invoiceItems))
         : [];
-    const paymentItem = allItems.find(it => it.__isPayment || it.isPayment);
-    if (paymentItem) {
-      setPaymentForm({
-        name: paymentItem.name || paymentItem.payerName || selectedTicket.client || '',
-        paymentType: paymentItem.paymentType || paymentItem.type || 'Card',
-        account: paymentItem.account || '',
-        amount: paymentItem.amount || '',
-      });
-    } else {
-      setPaymentForm({
-        name: selectedTicket.client || '',
-        paymentType: 'Card',
-        account: '',
-        amount: '',
-      });
-    }
+    const existingPayments = allItems.filter(it => it.__isPayment || it.isPayment);
+    setPaymentForms(existingPayments.map(p => ({
+      name: p.name || p.payerName || selectedTicket.client || '',
+      paymentType: p.paymentType || p.type || 'Card',
+      account: p.account || '',
+      amount: p.amount || '',
+      date: p.date || null,
+    })));
     setInvoiceFormItems(allItems.filter(it => !it.__isPayment && !it.isPayment));
 
     fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => setEvents([]));
@@ -972,12 +1053,13 @@ export default function TechDashboard() {
       const statusMatch = ev.note.match(/\[(Successful|Unsuccessful|Incomplete|Pending|Delayed|Completed)\]/);
       setEditEventStatus(statusMatch ? statusMatch[1] : 'None');
     }
-      .replace(/\[Summary\]\s*/g, '')
-    const clean = ev.note
     // Clean note
+    const clean = ev.note
+      .replace(/\[Summary\]\s*/g, '')
       .replace(/\[(Successful|Unsuccessful|Incomplete|Pending|Delayed|Completed)\]\s*/g, '');
-  };
+    setEditEventNote(clean);
 
+  };
   const handleEditEventSave = async (id) => {
     if (!editEventNote.trim()) return;
     setEventUpdating(true);
@@ -991,7 +1073,7 @@ export default function TechDashboard() {
 
       const finalNote = `${summaryPrefix}${statusPrefix}${cleanNote}`;
 
-      await updateTicketEvent(id, { note: finalNote, event_type: editEventType });
+      await updateTicketEvent(id, { note: finalNote, event_type: editEventType, status: editEventStatus !== 'None' ? editEventStatus : null });
       setEditingEventId(null);
       fetchTicketEvents(selectedTicket.id).then(setEvents);
     } catch (e) {
@@ -1169,16 +1251,19 @@ export default function TechDashboard() {
     setSavingInvoice(true);
     try {
       const itemsToSave = [...invoiceFormItems.map(it => ({ description: it.description, qty: it.qty, price: it.price }))];
-      if (paymentForm.amount || paymentForm.account || paymentForm.name) {
-        itemsToSave.push({
-          __isPayment: true,
-          name: (paymentForm.name || selectedTicket.client || '').trim(),
-          paymentType: paymentForm.paymentType || 'Card',
-          account: (paymentForm.account || '').trim(),
-          amount: paymentForm.amount || '',
-          date: new Date().toISOString()
-        });
-      }
+      // Append all payment entries
+      paymentForms.forEach((pf, i) => {
+        if (pf.amount || pf.account || pf.name) {
+          itemsToSave.push({
+            __isPayment: true,
+            name: (pf.name || selectedTicket.client || '').trim(),
+            paymentType: pf.paymentType || 'Card',
+            account: (pf.account || '').trim(),
+            amount: pf.amount || '',
+            date: pf.date || new Date().toISOString()
+          });
+        }
+      });
 
       await updateTicketInfo(selectedTicket.id, {
         invoice_status: invoiceStatus,
@@ -1291,6 +1376,10 @@ export default function TechDashboard() {
           <button type="button" className="tech-nav-btn" disabled>
             <Database size={18} /> Knowledge Base
           </button>
+          <button type="button" className={`tech-nav-btn ${activeView === 'settings' ? 'active' : ''}`}
+            onClick={() => { setActiveView('settings'); setSelectedTicket(null); }}>
+            <Settings size={18} /> Settings
+          </button>
         </nav>
       </div>
 
@@ -1301,6 +1390,8 @@ export default function TechDashboard() {
           <PromotionsPanel />
         ) : activeView === 'audit-programs' ? (
           <AuditProgramsConfig />
+        ) : activeView === 'settings' ? (
+          <SettingsPanel />
         ) : (
           <>
             {loadError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{loadError}</p>}
@@ -1608,182 +1699,157 @@ export default function TechDashboard() {
                             </button>
                           </div>
 
-                          {/* Device Lines */}
-                          {parsed.lines.map((line, idx) => (
-                            <div key={line.id || idx} className="intake-device-card">
-                              <div className="intake-card-header">
-                                <span className="font-bold text-sm text-primary flex items-center gap-2">
-                                  <Smartphone size={16} />
-                                  {idx === 0 ? 'Primary Device / Line' : `Device / Line #${idx + 1}`}: {line.brand} {line.model || ''} ({line.type || 'Smartphone'})
-                                </span>
-                                {line.lockStatus && (
-                                  <span className="status-badge" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
-                                    Lock: {line.lockStatus}
+                          {/* Device Lines - Table with Repeating Sections */}
+                          <div className="per-line-devices-container flex flex-col gap-4 mb-4">
+                            {parsed.lines.map((line, idx) => (
+                              <div key={line.id || idx} className="glass-panel overflow-hidden" style={{ border: "1px solid rgba(255, 255, 255, 0.1)", borderRadius: "8px", background: "rgba(0, 0, 0, 0.25)" }}>
+                                <div className="flex justify-between items-center px-4 py-2.5 bg-white/5 border-b border-white/10 flex-wrap gap-2">
+                                  <span className="font-bold text-sm text-primary flex items-center gap-2">
+                                    <Smartphone size={16} />
+                                    {idx === 0 ? "Primary Device / Line" : `Device / Line #${idx + 1}`}: {line.brand} {line.model || ""} ({line.type || "Smartphone"})
                                   </span>
-                                )}
-                              </div>
-
-                              <div className="grid grid-cols-3 gap-6">
-                                {/* Subgroup 1: Identifiers */}
-                                <div className="intake-subgroup">
-                                  <div className="intake-group-title">Hardware Identifiers</div>
-                                  <div className="info-list">
-                                    <div className="info-item">
-                                      <label>IMEI 1 (Primary)</label>
-                                      <div className="identifier-pill">
-                                        <span>{line.imei || '—'}</span>
-                                        {line.imei && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopyText(line.imei, `imei1-${idx}`)}
-                                            className="copy-mini-btn"
-                                            title="Copy IMEI 1"
-                                          >
-                                            {copiedFieldId === `imei1-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                            {copiedFieldId === `imei1-${idx}` ? 'Copied' : 'Copy'}
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>IMEI 2 (Secondary / eSIM)</label>
-                                      <div className="identifier-pill">
-                                        <span>{line.imei2 || '—'}</span>
-                                        {line.imei2 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopyText(line.imei2, `imei2-${idx}`)}
-                                            className="copy-mini-btn"
-                                            title="Copy IMEI 2"
-                                          >
-                                            {copiedFieldId === `imei2-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                            {copiedFieldId === `imei2-${idx}` ? 'Copied' : 'Copy'}
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>ICCID 1 (SIM Number)</label>
-                                      <div className="identifier-pill">
-                                        <span>{line.iccid || '—'}</span>
-                                        {line.iccid && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopyText(line.iccid, `iccid1-${idx}`)}
-                                            className="copy-mini-btn"
-                                            title="Copy ICCID 1"
-                                          >
-                                            {copiedFieldId === `iccid1-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                            {copiedFieldId === `iccid1-${idx}` ? 'Copied' : 'Copy'}
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>ICCID 2 (SIM 2)</label>
-                                      <div className="identifier-pill">
-                                        <span>{line.iccid2 || '—'}</span>
-                                        {line.iccid2 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopyText(line.iccid2, `iccid2-${idx}`)}
-                                            className="copy-mini-btn"
-                                            title="Copy ICCID 2"
-                                          >
-                                            {copiedFieldId === `iccid2-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                            {copiedFieldId === `iccid2-${idx}` ? 'Copied' : 'Copy'}
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Subgroup 2: Device Specs */}
-                                <div className="intake-subgroup">
-                                  <div className="intake-group-title">Device Specifications</div>
-                                  <div className="info-list">
-                                    <div className="info-item">
-                                      <label>Brand &amp; Model</label>
-                                      <p>{line.brand} {line.model || '—'}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>Operating System</label>
-                                      <p>{line.os || '—'}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>SIM Format</label>
-                                      <p>{line.simType || 'Physical / Digital'}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>Amount Owed / Upgrade</label>
-                                      <p>{line.amountOwed || '$0'} {line.upgradeEligible && `(Upgrade: ${line.upgradeEligible})`}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>Managed Status</label>
-                                      <p>{line.managed || 'Personal'}</p>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Subgroup 3: Service Plan */}
-                                <div className="intake-subgroup">
-                                  <div className="intake-group-title">Service &amp; Plan Details</div>
-                                  <div className="info-list">
-                                    <div className="info-item">
-                                      <label>Carrier / Provider</label>
-                                      <p className="font-semibold text-emerald-400">{line.provider || '—'}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>Plan Type &amp; Name</label>
-                                      <p>{line.planType || '—'} {line.planName && `(${line.planName})`}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>Data Allowance &amp; Cost</label>
-                                      <p>{line.dataAllowance || '—'} {line.planPrice && `• ${line.planPrice}`}</p>
-                                    </div>
-                                    <div className="info-item">
-                                      <label>Line Status &amp; Phone Number</label>
-                                      <p>{line.serviceStatus || '—'} {line.phoneNumber && `• ${line.phoneNumber}`}</p>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Redemption / SIM kit conditional card if present */}
-                              {(line.hasServicePin || line.hasSimKit) && (
-                                <div className="redemption-highlight-box mt-3">
-                                  <div className="flex justify-between items-center mb-2">
-                                    <span className="font-semibold text-xs text-primary uppercase tracking-wider">Redemption &amp; SIM Kit Information</span>
-                                    {line.hasSimKit && (
-                                      <span className="status-badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '2px 8px', fontSize: '0.72rem', fontWeight: 600 }}>
-                                        ✓ Client has SIM card kit on hand
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    {line.phoneNumber && (
+                                      <span className="text-xs font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                                        📞 {line.phoneNumber}
+                                      </span>
+                                    )}
+                                    {line.lockStatus && (
+                                      <span className="status-badge" style={{ fontSize: "0.72rem", padding: "2px 8px" }}>
+                                        Lock: {line.lockStatus}
                                       </span>
                                     )}
                                   </div>
-                                  <div className="grid grid-cols-4 gap-4 text-xs">
-                                    <div>
-                                      <span className="text-muted block">Provider:</span>
-                                      <span className="font-medium text-gray-200">{line.servicePinProvider || line.provider || '—'}</span>
-                                    </div>
-                                    <div>
-                                      <span className="text-muted block">Service PIN:</span>
-                                      <span className="font-mono font-medium text-amber-400">{line.servicePin || '—'}</span>
-                                    </div>
-                                    <div>
-                                      <span className="text-muted block">Plan / Denomination:</span>
-                                      <span className="font-medium text-gray-200">{line.servicePinPlan || '—'}</span>
-                                    </div>
-                                    <div>
-                                      <span className="text-muted block">Purchase Price:</span>
-                                      <span className="font-medium text-gray-200">{line.servicePinPrice || '—'}</span>
-                                    </div>
-                                  </div>
                                 </div>
-                              )}
-                            </div>
-                          ))}
 
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-xs text-left" style={{ borderCollapse: "collapse" }}>
+                                    <tbody>
+                                      {/* Repeating Section: Hardware Identifiers */}
+                                      <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
+                                        <th colSpan={4} className="py-1.5 px-4 text-muted uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
+                                          Hardware Identifiers
+                                        </th>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium" style={{ width: "20%" }}>IMEI 1 (Primary)</td>
+                                        <td className="py-2 px-4 font-mono" style={{ width: "30%" }}>
+                                          <div className="identifier-pill">
+                                            <span>{line.imei || "—"}</span>
+                                            {line.imei && (
+                                              <button type="button" onClick={() => handleCopyText(line.imei, `imei1-${idx}`)} className="copy-mini-btn" title="Copy IMEI 1">
+                                                {copiedFieldId === `imei1-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                                {copiedFieldId === `imei1-${idx}` ? "Copied" : "Copy"}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="py-2 px-4 text-muted font-medium" style={{ width: "20%" }}>IMEI 2 (eSIM)</td>
+                                        <td className="py-2 px-4 font-mono" style={{ width: "30%" }}>
+                                          <div className="identifier-pill">
+                                            <span>{line.imei2 || "—"}</span>
+                                            {line.imei2 && (
+                                              <button type="button" onClick={() => handleCopyText(line.imei2, `imei2-${idx}`)} className="copy-mini-btn" title="Copy IMEI 2">
+                                                {copiedFieldId === `imei2-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                                {copiedFieldId === `imei2-${idx}` ? "Copied" : "Copy"}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium">ICCID 1 (SIM)</td>
+                                        <td className="py-2 px-4 font-mono">
+                                          <div className="identifier-pill">
+                                            <span>{line.iccid || "—"}</span>
+                                            {line.iccid && (
+                                              <button type="button" onClick={() => handleCopyText(line.iccid, `iccid1-${idx}`)} className="copy-mini-btn" title="Copy ICCID 1">
+                                                {copiedFieldId === `iccid1-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                                {copiedFieldId === `iccid1-${idx}` ? "Copied" : "Copy"}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="py-2 px-4 text-muted font-medium">ICCID 2 (SIM 2)</td>
+                                        <td className="py-2 px-4 font-mono">
+                                          <div className="identifier-pill">
+                                            <span>{line.iccid2 || "—"}</span>
+                                            {line.iccid2 && (
+                                              <button type="button" onClick={() => handleCopyText(line.iccid2, `iccid2-${idx}`)} className="copy-mini-btn" title="Copy ICCID 2">
+                                                {copiedFieldId === `iccid2-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                                {copiedFieldId === `iccid2-${idx}` ? "Copied" : "Copy"}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+
+                                      {/* Repeating Section: Device Specifications */}
+                                      <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
+                                        <th colSpan={4} className="py-1.5 px-4 text-muted uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
+                                          Device Specifications
+                                        </th>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium">Brand &amp; Model</td>
+                                        <td className="py-2 px-4 font-medium">{line.brand} {line.model || "—"}</td>
+                                        <td className="py-2 px-4 text-muted font-medium">Operating System</td>
+                                        <td className="py-2 px-4">{line.os || "—"}</td>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium">SIM Format</td>
+                                        <td className="py-2 px-4">{line.simType || "Physical / Digital"}</td>
+                                        <td className="py-2 px-4 text-muted font-medium">Lock Status</td>
+                                        <td className="py-2 px-4">{line.lockStatus || "—"}</td>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium">Amount Owed / Upgrade</td>
+                                        <td className="py-2 px-4">{line.amountOwed || "$0"} {line.upgradeEligible && `(Upgrade: ${line.upgradeEligible})`}</td>
+                                        <td className="py-2 px-4 text-muted font-medium">Managed Status</td>
+                                        <td className="py-2 px-4">{line.managed || "Personal"}</td>
+                                      </tr>
+
+                                      {/* Repeating Section: Service & Plan Details */}
+                                      <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
+                                        <th colSpan={4} className="py-1.5 px-4 text-muted uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
+                                          Service &amp; Plan Details
+                                        </th>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium">Carrier / Provider</td>
+                                        <td className="py-2 px-4 font-semibold text-emerald-400">{line.provider || "—"}</td>
+                                        <td className="py-2 px-4 text-muted font-medium">Line Phone Number</td>
+                                        <td className="py-2 px-4 font-mono">{line.phoneNumber || "—"}</td>
+                                      </tr>
+                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
+                                        <td className="py-2 px-4 text-muted font-medium">Plan Type &amp; Name</td>
+                                        <td className="py-2 px-4">{line.planType || "—"} {line.planName && `(${line.planName})`}</td>
+                                        <td className="py-2 px-4 text-muted font-medium">Data Allowance &amp; Cost</td>
+                                        <td className="py-2 px-4">{line.dataAllowance || "—"} {line.planPrice && `• ${line.planPrice}`}</td>
+                                      </tr>
+
+                                      {/* Repeating Section: Redemption & SIM Kit (if present) */}
+                                      {(line.hasServicePin || line.hasSimKit) && (
+                                        <>
+                                          <tr style={{ background: "rgba(255, 107, 0, 0.08)", borderBottom: "1px solid rgba(255, 107, 0, 0.2)" }}>
+                                            <th colSpan={4} className="py-1.5 px-4 text-primary uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
+                                              Redemption &amp; SIM Kit Information {line.hasSimKit && "• [SIM Kit on Hand]"}
+                                            </th>
+                                          </tr>
+                                          <tr>
+                                            <td className="py-2 px-4 text-muted font-medium">Service PIN</td>
+                                            <td className="py-2 px-4 font-mono font-medium text-amber-400">{line.servicePin || "—"}</td>
+                                            <td className="py-2 px-4 text-muted font-medium">PIN Provider / Plan</td>
+                                            <td className="py-2 px-4">{line.servicePinProvider || line.provider || "—"} {line.servicePinPlan && `(${line.servicePinPlan})`} {line.servicePinPrice && `• ${line.servicePinPrice}`}</td>
+                                          </tr>
+                                        </>
+                                      )}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                           {/* Porting Details Card if present */}
                           {parsed.portingDetails && (
                             <div className="intake-device-card" style={{ borderColor: 'rgba(59, 130, 246, 0.3)', background: 'rgba(59, 130, 246, 0.05)' }}>
@@ -2449,87 +2515,83 @@ export default function TechDashboard() {
                     <div className="payment-config-panel">
                       <div className="flex justify-between items-center mb-3">
                         <h4 className="text-sm font-bold text-emerald-400 flex items-center gap-2 m-0">
-                          <CreditCard size={15} /> Payment &amp; Settlement Record
+                          <CreditCard size={15} /> Payment &amp; Settlement Records
                         </h4>
-                        <button
-                          type="button"
-                          className="button secondary small-btn text-xs"
-                          onClick={() => {
-                            const subtotal = calculateInvoiceSubtotal();
-                            setPaymentForm(prev => ({
-                              ...prev,
-                              name: prev.name || selectedTicket.client || '',
-                              amount: subtotal > 0 ? subtotal.toFixed(2) : prev.amount
-                            }));
-                          }}
-                          title="Auto-fill payer name and remaining balance"
-                        >
-                          Auto-fill Full Amount (${calculateInvoiceSubtotal().toFixed(2)})
-                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            className="button secondary small-btn text-xs"
+                            onClick={() => {
+                              const subtotal = calculateInvoiceSubtotal();
+                              const paidTotal = paymentForms.reduce((sum, pf) => sum + (parseFloat(pf.amount) || 0), 0);
+                              const remaining = Math.max(0, subtotal - paidTotal);
+                              setPaymentForms([...paymentForms, {
+                                name: selectedTicket.client || "",
+                                paymentType: "Card",
+                                account: "",
+                                amount: remaining > 0 ? remaining.toFixed(2) : "",
+                                date: null,
+                              }]);
+                            }}
+                          >
+                            + Add Payment
+                          </button>
+                        </div>
                       </div>
                       <p className="text-muted text-xs mb-3">
-                        Record payment details to display receipt status, transaction reference, and paid balances on the client invoice.
+                        Record one or more payment entries to display receipt status and paid balances on the client invoice.
                       </p>
-                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                        <div className="form-group mb-0">
-                          <label className="form-label text-xs">Payer Name</label>
-                          <input
-                            type="text"
-                            className="form-input text-xs"
-                            placeholder={selectedTicket.client || "Name on account/card"}
-                            value={paymentForm.name}
-                            onChange={e => setPaymentForm({ ...paymentForm, name: e.target.value })}
-                          />
-                        </div>
-                        <div className="form-group mb-0">
-                          <label className="form-label text-xs">Payment Type</label>
-                          <select
-                            className="form-input text-xs"
-                            value={paymentForm.paymentType}
-                            onChange={e => setPaymentForm({ ...paymentForm, paymentType: e.target.value })}
-                          >
-                            <option value="Cash">Cash</option>
-                            <option value="Card">Card</option>
-                            <option value="PayPal">PayPal</option>
-                            <option value="Venmo">Venmo</option>
-                            <option value="CashApp">CashApp</option>
-                            <option value="Negotiated/Other">Negotiated/Other</option>
-                          </select>
-                        </div>
-                        <div className="form-group mb-0">
-                          <label className="form-label text-xs">Card / Account / Ref #</label>
-                          <input
-                            type="text"
-                            className="form-input text-xs monospace"
-                            placeholder="e.g. *4821, @cashtag, or TxID"
-                            value={paymentForm.account}
-                            onChange={e => setPaymentForm({ ...paymentForm, account: e.target.value })}
-                          />
-                        </div>
-                        <div className="form-group mb-0">
-                          <label className="form-label text-xs">Amount Paid ($)</label>
-                          <div className="flex gap-1">
-                            <input
-                              type="number"
-                              step="0.01"
-                              className="form-input text-xs flex-1"
-                              placeholder="0.00"
-                              value={paymentForm.amount}
-                              onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })}
-                            />
-                            {paymentForm.amount && (
-                              <button
-                                type="button"
-                                className="icon-button text-xs text-muted hover:text-red-400"
-                                onClick={() => setPaymentForm({ ...paymentForm, amount: '', account: '' })}
-                                title="Clear Payment"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            )}
+                      {paymentForms.length === 0 && (
+                        <p className="text-muted text-xs italic">No payments recorded. Click &quot;+ Add Payment&quot; to add one.</p>
+                      )}
+                      {paymentForms.map((pf, pfIdx) => {
+                        const updatePf = (field, val) => {
+                          const updated = [...paymentForms];
+                          updated[pfIdx] = { ...updated[pfIdx], [field]: val };
+                          setPaymentForms(updated);
+                        };
+                        const removePf = () => setPaymentForms(paymentForms.filter((_, i) => i !== pfIdx));
+                        return (
+                          <div key={pfIdx} className="glass-panel mb-3 p-3" style={{ border: "1px solid rgba(16,185,129,0.2)", borderRadius: "6px" }}>
+                            <div className="flex justify-between items-center mb-2">
+                              <span className="text-xs font-bold text-muted">Payment #{pfIdx + 1}</span>
+                              <button type="button" onClick={removePf} className="icon-button text-xs text-muted hover:text-red-400" title="Remove payment"><Trash2 size={13} /></button>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                              <div className="form-group mb-0">
+                                <label className="form-label text-xs">Payer Name</label>
+                                <input type="text" className="form-input text-xs" placeholder={selectedTicket.client || "Name"} value={pf.name} onChange={e => updatePf("name", e.target.value)} />
+                              </div>
+                              <div className="form-group mb-0">
+                                <label className="form-label text-xs">Payment Type</label>
+                                <select className="form-input text-xs" value={pf.paymentType} onChange={e => updatePf("paymentType", e.target.value)}>
+                                  <option value="Cash">Cash</option>
+                                  <option value="Card">Card</option>
+                                  <option value="PayPal">PayPal</option>
+                                  <option value="Venmo">Venmo</option>
+                                  <option value="CashApp">CashApp</option>
+                                  <option value="Zelle">Zelle</option>
+                                  <option value="Negotiated/Other">Negotiated/Other</option>
+                                </select>
+                              </div>
+                              <div className="form-group mb-0">
+                                <label className="form-label text-xs">Card / Account / Ref #</label>
+                                <input type="text" className="form-input text-xs monospace" placeholder="e.g. *4821, @cashtag" value={pf.account} onChange={e => updatePf("account", e.target.value)} />
+                              </div>
+                              <div className="form-group mb-0">
+                                <label className="form-label text-xs">Amount Paid ($)</label>
+                                <input type="number" step="0.01" className="form-input text-xs" placeholder="0.00" value={pf.amount} onChange={e => updatePf("amount", e.target.value)} />
+                              </div>
+                            </div>
                           </div>
+                        );
+                      })}
+                      {paymentForms.length > 0 && (
+                        <div className="text-xs text-muted mt-2">
+                          Total paid: <strong className="text-emerald-400">${paymentForms.reduce((s, pf) => s + (parseFloat(pf.amount) || 0), 0).toFixed(2)}</strong>
+                          {" | "}Balance: <strong className="text-amber-400">${Math.max(0, calculateInvoiceSubtotal() - paymentForms.reduce((s, pf) => s + (parseFloat(pf.amount) || 0), 0)).toFixed(2)}</strong>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </div>
                 </div>

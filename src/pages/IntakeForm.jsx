@@ -103,7 +103,7 @@ export default function IntakeForm() {
   const [submitError, setSubmitError] = useState('');
 
   const [formData, setFormData] = useState({
-    name: '', email: '', phone: '', serviceType: '',
+    name: '', email: '', phone: '', address: '', serviceType: '',
     snapMedicaid: '',
     hardshipFinancing: false,
     hardshipDetails: '',
@@ -364,6 +364,7 @@ export default function IntakeForm() {
         name: formData.name.trim(),
         email: formData.email.trim().toLowerCase(),
         phone: formData.phone.trim(),
+        address: formData.address ? formData.address.trim() : null,
         job_type: formData.serviceType,
         service: formData.serviceType,
         device_type: primaryLine.type,
@@ -497,6 +498,10 @@ export default function IntakeForm() {
             <div className="form-group">
               <label className="form-label">Email Address *</label>
               <input type="email" className="form-input" required value={formData.email} onChange={e => set('email', e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Address / Location <span style={{fontWeight:400,color:'var(--text-muted)',fontSize:'0.85em'}}>(optional)</span></label>
+              <input type="text" className="form-input" value={formData.address || ''} onChange={e => set('address', e.target.value)} placeholder="e.g. 123 Main St, Confluence, PA 15424" />
             </div>
             <div className="form-group">
               <label className="form-label">Service Type</label>

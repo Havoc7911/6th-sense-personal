@@ -31,6 +31,7 @@ export default function QuoteRequest() {
     description: '',
     landlineProvider: '',
     eligibleForUnlock: '',
+    address: '',
   });
 
   useEffect(() => {
@@ -57,6 +58,7 @@ export default function QuoteRequest() {
         name: formData.name.trim(),
         email: formData.email.trim().toLowerCase(),
         phone: formData.phone.trim(),
+        address: formData.address ? formData.address.trim() : null,
         service: formData.service,
         request_type: formData.requestType,
         device_type: formData.deviceType || null,
@@ -153,6 +155,20 @@ export default function QuoteRequest() {
                 value={formData.phone}
                 onChange={e => set('phone', formatPhone(e.target.value))}
                 placeholder="(555) 555-5555"
+              />
+            </div>
+          </div>
+
+          {/* ─── Address Row ─── */}
+          <div className="form-row">
+            <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+              <label className="form-label">Address / Location <span style={{fontWeight:400,color:'var(--text-muted)',fontSize:'0.85em'}}>(optional)</span></label>
+              <input
+                type="text"
+                className="form-input"
+                value={formData.address}
+                onChange={e => set('address', e.target.value)}
+                placeholder="e.g. 123 Main St, Confluence, PA 15424"
               />
             </div>
           </div>
