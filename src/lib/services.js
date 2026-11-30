@@ -1,7 +1,19 @@
-import { Shield, Smartphone, Cloud, Brain, Compass, Home, Signal } from 'lucide-react';
+import { Shield, Smartphone, Cloud, Brain, Compass, Home, Signal, Briefcase } from 'lucide-react';
 
 /* ─── CENTRAL SERVICE CATEGORIES ─── */
 export const serviceCategories = [
+  {
+    name: "Consulting",
+    icon: Briefcase,
+    items: [
+      {
+        id: "consulting",
+        title: "Consulting",
+        detail: "Flexible technical consulting for custom jobs outside our standard service list or projects combining multiple services. Pricing is tailored to scope following consultation.",
+        price: "Consult / Custom"
+      }
+    ]
+  },
   {
     name: "Benefit Navigation",
     icon: Compass,

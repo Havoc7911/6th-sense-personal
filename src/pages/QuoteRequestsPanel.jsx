@@ -1,11 +1,28 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone } from 'lucide-react';
+import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone, Pencil } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { fetchAllQuotes, subscribeQuotes, updateQuote, insertTicket, convertQuoteToTicket, deleteQuote, generateCostSavingAuditPrint } from '../api/data';
+import {
+  fetchAllQuotes,
+  subscribeQuotes,
+  updateQuote,
+  convertQuoteToTicket,
+  deleteQuote,
+  generateCostSavingAuditPrint,
+  syncDevicesToClientProfile,
+} from '../api/data';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatJobType } from '../lib/formatJobType';
 import { generateTicketCode } from '../lib/ticketCode';
 import { formatPhone } from '../lib/formatPhone';
+import { serviceCategories } from '../lib/services';
+import DeviceLineDisplay from '../components/DeviceLineDisplay';
+import DeviceLineEditor from '../components/DeviceLineEditor';
+import {
+  normalizeDeviceLine,
+  extractChildList,
+  calculateAgeFromDob,
+  isMobileDeviceType,
+} from '../lib/deviceSchema';
 import './TechDashboard.css';
 
 // Statuses that need action vs. resolved
@@ -166,6 +183,12 @@ export default function QuoteRequestsPanel() {
   const [estimateAmount, setEstimateAmount] = useState('');
   const [updating, setUpdating] = useState(false);
 
+  // Editing states for Info Request
+  const [editingDevices, setEditingDevices] = useState(false);
+  const [deviceLinesForm, setDeviceLinesForm] = useState([]);
+  const [editingContact, setEditingContact] = useState(false);
+  const [contactForm, setContactForm] = useState({});
+
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) {
       setLoading(false);
@@ -241,6 +264,81 @@ export default function QuoteRequestsPanel() {
     } finally {
       setUpdating(false);
     }
+  };
+
+  const getQuoteLines = (quote) => {
+    if (!quote) return [];
+    if (Array.isArray(quote.intake?.lines) && quote.intake.lines.length > 0) {
+      return quote.intake.lines.map((l, i) => normalizeDeviceLine(l, i));
+    }
+    if (quote.device_type || quote.brand || quote.model || quote.os) {
+      return [normalizeDeviceLine({
+        type: quote.device_type || 'Smartphone',
+        brand: quote.brand || '',
+        model: quote.model || '',
+        os: quote.os || '',
+      }, 0)];
+    }
+    return [];
+  };
+
+  const startEditDevices = () => {
+    const lines = getQuoteLines(selectedQuote);
+    setDeviceLinesForm(lines.length > 0 ? JSON.parse(JSON.stringify(lines)) : [normalizeDeviceLine({}, 0)]);
+    setEditingDevices(true);
+  };
+
+  const handleSaveQuoteDevices = async (e) => {
+    e.preventDefault();
+    if (!selectedQuote) return;
+    const normalized = deviceLinesForm.map((l, idx) => normalizeDeviceLine(l, idx));
+    const primary = normalized[0] || {};
+    const childInfo = extractChildList(normalized, selectedQuote.intake?.childInfo || []);
+    const nextIntake = {
+      ...(selectedQuote.intake || {}),
+      lines: normalized,
+      childInfo,
+    };
+    await handleUpdate({
+      device_type: primary.type || null,
+      brand: primary.brand || null,
+      model: primary.model || null,
+      os: primary.os || null,
+      intake: nextIntake,
+    });
+    await syncDevicesToClientProfile(selectedQuote.email, normalized, { child_info: childInfo }, { createIfMissing: false });
+    setEditingDevices(false);
+  };
+
+  const startEditContact = () => {
+    if (!selectedQuote) return;
+    setContactForm({
+      name: selectedQuote.name || '',
+      email: selectedQuote.email || '',
+      phone: selectedQuote.phone || '',
+      address: selectedQuote.address || '',
+      preferred_contact: selectedQuote.preferred_contact || 'Email',
+      snap_medicaid: selectedQuote.snap_medicaid || '',
+      hardship_financing: Boolean(selectedQuote.hardship_financing),
+      hardship_details: selectedQuote.hardship_details || '',
+    });
+    setEditingContact(true);
+  };
+
+  const handleSaveContact = async (e) => {
+    e.preventDefault();
+    if (!selectedQuote) return;
+    await handleUpdate({
+      name: contactForm.name.trim(),
+      email: contactForm.email.trim().toLowerCase(),
+      phone: contactForm.phone.trim(),
+      address: contactForm.address ? contactForm.address.trim() : null,
+      preferred_contact: contactForm.preferred_contact || 'Email',
+      snap_medicaid: contactForm.snap_medicaid || null,
+      hardship_financing: Boolean(contactForm.hardship_financing),
+      hardship_details: contactForm.hardship_details || null,
+    });
+    setEditingContact(false);
   };
 
   const generateTicketAction = async () => {
@@ -399,74 +497,139 @@ export default function QuoteRequestsPanel() {
             {/* Left Column */}
             <div className="flex flex-col gap-6">
               <div className="detail-panel glass-panel">
-                <h3><User size={18} className="panel-icon" /> Contact Details</h3>
-                <div className="info-list mt-4">
-                  <div className="info-item">
-                    <label><Mail size={14} /> Email</label>
-                    <p>{selectedQuote.email}</p>
-                  </div>
-                  <div className="info-item">
-                    <label><Phone size={14} /> Phone</label>
-                    <p>{formatPhone(selectedQuote.phone)}</p>
-                  </div>
-                  {selectedQuote.address && (
-                    <div className="info-item">
-                      <label><MapPin size={14} /> Address / Location</label>
-                      <p>{selectedQuote.address}</p>
-                    </div>
-                  )}
-                  <div className="info-item">
-                    <label><MessageSquare size={14} /> Preferred Contact</label>
-                    <p>{selectedQuote.preferred_contact || '—'}</p>
-                  </div>
-                  {selectedQuote.ticket_code && (
-                    <div className="info-item">
-                      <label><Hash size={14} /> Request Code</label>
-                      <p style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981' }}>{selectedQuote.ticket_code}</p>
-                    </div>
+                <div className="flex justify-between items-center">
+                  <h3 style={{ margin: 0 }}><User size={18} className="panel-icon" /> Contact &amp; Eligibility</h3>
+                  {!editingContact && (
+                    <button type="button" onClick={startEditContact} className="button secondary small-btn">
+                      <Pencil size={12} /> Edit
+                    </button>
                   )}
                 </div>
+
+                {!editingContact ? (
+                  <div className="info-list mt-4">
+                    <div className="info-item">
+                      <label><Mail size={14} /> Email</label>
+                      <p>{selectedQuote.email}</p>
+                    </div>
+                    <div className="info-item">
+                      <label><Phone size={14} /> Phone</label>
+                      <p>{formatPhone(selectedQuote.phone)}</p>
+                    </div>
+                    <div className="info-item">
+                      <label><MapPin size={14} /> Physical Address</label>
+                      <p>{selectedQuote.address || <span className="text-muted">Not provided</span>}</p>
+                    </div>
+                    <div className="info-item">
+                      <label><MessageSquare size={14} /> Preferred Contact</label>
+                      <p>{selectedQuote.preferred_contact || '—'}</p>
+                    </div>
+                    {selectedQuote.ticket_code && (
+                      <div className="info-item">
+                        <label><Hash size={14} /> Request Code</label>
+                        <p style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981' }}>{selectedQuote.ticket_code}</p>
+                      </div>
+                    )}
+                    <div className="meta-badges-row">
+                      <span className={`dev-badge ${selectedQuote.snap_medicaid === 'yes' ? 'emerald' : ''}`}>
+                        SNAP / Medicaid: {selectedQuote.snap_medicaid === 'yes' ? 'Yes' : selectedQuote.snap_medicaid === 'no' ? 'No' : 'Not Specified'}
+                      </span>
+                      <span className={`dev-badge ${selectedQuote.hardship_financing ? 'amber' : ''}`}>
+                        Hardship: {selectedQuote.hardship_financing ? 'Requested' : 'No'}
+                      </span>
+                    </div>
+                    {selectedQuote.hardship_financing && selectedQuote.hardship_details && (
+                      <div className="client-hardship-box">
+                        <strong style={{ display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', marginBottom: '0.2rem' }}>Hardship Details</strong>
+                        {selectedQuote.hardship_details}
+                      </div>
+                    )}
+                    {(() => {
+                      const children = extractChildList(getQuoteLines(selectedQuote), selectedQuote.intake?.childInfo || []);
+                      if (children.length === 0) return null;
+                      return (
+                        <div className="client-child-card">
+                          <div className="client-child-card-title">Parental-Managed Child Info</div>
+                          {children.map((c, ci) => {
+                            const age = calculateAgeFromDob(c.dob);
+                            return (
+                              <div key={ci} style={{ marginBottom: ci < children.length - 1 ? '0.4rem' : 0 }}>
+                                <div style={{ fontWeight: 700 }}>{c.name || 'Child'}</div>
+                                <div className="text-xs text-muted">{c.dob ? `DOB: ${c.dob}${age !== null ? ` (Age ${age})` : ''}` : 'DOB: —'}</div>
+                                {c.email && <div className="text-xs">ID/Email: {c.email}</div>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveContact} className="mt-4 flex flex-col gap-2">
+                    <input type="text" className="form-input text-xs" placeholder="Name" required value={contactForm.name || ''} onChange={e => setContactForm({ ...contactForm, name: e.target.value })} />
+                    <input type="email" className="form-input text-xs" placeholder="Email" required value={contactForm.email || ''} onChange={e => setContactForm({ ...contactForm, email: e.target.value })} />
+                    <input type="text" className="form-input text-xs" placeholder="Phone" value={contactForm.phone || ''} onChange={e => setContactForm({ ...contactForm, phone: formatPhone(e.target.value) })} />
+                    <input type="text" className="form-input text-xs" placeholder="Physical Address" value={contactForm.address || ''} onChange={e => setContactForm({ ...contactForm, address: e.target.value })} />
+                    <select className="form-input text-xs" value={contactForm.snap_medicaid || ''} onChange={e => setContactForm({ ...contactForm, snap_medicaid: e.target.value })}>
+                      <option value="">SNAP/Medicaid: Not Specified</option>
+                      <option value="yes">SNAP/Medicaid: Yes</option>
+                      <option value="no">SNAP/Medicaid: No</option>
+                    </select>
+                    <label className="checkbox-label text-xs" style={{ gap: '0.4rem' }}>
+                      <input type="checkbox" checked={!!contactForm.hardship_financing} onChange={e => setContactForm({ ...contactForm, hardship_financing: e.target.checked })} style={{ width: '15px', height: '15px' }} />
+                      <span>Hardship Consideration Requested</span>
+                    </label>
+                    {contactForm.hardship_financing && (
+                      <textarea className="form-input text-xs" rows={2} placeholder="Hardship details..." value={contactForm.hardship_details || ''} onChange={e => setContactForm({ ...contactForm, hardship_details: e.target.value })} />
+                    )}
+                    <div className="flex gap-2 mt-2">
+                      <button type="submit" className="button small-btn" disabled={updating}>Save</button>
+                      <button type="button" className="button secondary small-btn" onClick={() => setEditingContact(false)}>Cancel</button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               <div className="detail-panel glass-panel">
-                <h3><Zap size={18} className="panel-icon" /> Device Details</h3>
+                <h3><Zap size={18} className="panel-icon" /> Service Meta &amp; Priority</h3>
                 <div className="info-list mt-4">
                   <div className="info-item">
-                    <label>Device Type</label>
-                    <p>{selectedQuote.device_type || '—'}</p>
+                    <label>Service Type</label>
+                    <select
+                      className="form-input text-xs"
+                      style={{ color: 'var(--primary)', fontWeight: 700 }}
+                      value={selectedQuote.service || ''}
+                      onChange={(e) => handleUpdate({ service: e.target.value })}
+                      disabled={updating}
+                    >
+                      <option value="">Not specified</option>
+                      {serviceCategories.map((cat) => (
+                        <optgroup key={cat.name} label={cat.name}>
+                          {cat.items.map((item) => (
+                            <option key={item.id} value={item.id}>{item.title}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                      <option value="landline-to-mobile">Landline to Mobile Porting</option>
+                      <option value="other">Other / Custom</option>
+                    </select>
                   </div>
                   <div className="info-item">
-                    <label>Brand / Model</label>
-                    <p>{[selectedQuote.brand, selectedQuote.model].filter(Boolean).join(' ') || '—'}</p>
+                    <label>Priority</label>
+                    <select
+                      className={`select-badge priority-${(selectedQuote.priority || 'normal').toLowerCase()}`}
+                      value={selectedQuote.priority || 'Normal'}
+                      onChange={(e) => handleUpdate({ priority: e.target.value })}
+                      disabled={updating}
+                      style={{ width: '100%' }}
+                    >
+                      {['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p} value={p}>{p}</option>)}
+                    </select>
                   </div>
-                  <div className="info-item">
-                    <label>OS</label>
-                    <p>{selectedQuote.os || '—'}</p>
-                  </div>
-                  {selectedQuote.eligible_for_unlock !== undefined && selectedQuote.eligible_for_unlock !== null && (
+                  {getQuoteLines(selectedQuote).some(l => isMobileDeviceType(l.type)) && (
                     <div className="info-item">
                       <label><Unlock size={12} style={{display:'inline', marginRight:'4px'}} /> Unlock Eligible</label>
                       <p>{selectedQuote.eligible_for_unlock ? 'Yes' : 'No'}</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="detail-panel glass-panel">
-                <h3><Shield size={18} className="panel-icon" /> Benefits &amp; Hardship</h3>
-                <div className="info-list mt-4">
-                  <div className="info-item">
-                    <label>SNAP/Medicaid</label>
-                    <p className="capitalize">{selectedQuote.snap_medicaid || 'No'}</p>
-                  </div>
-                  <div className="info-item">
-                    <label>Hardship Financing</label>
-                    <p>{selectedQuote.hardship_financing ? 'Requested' : 'No'}</p>
-                  </div>
-                  {selectedQuote.hardship_details && (
-                    <div className="info-item full-width mt-2">
-                      <label>Hardship Notes</label>
-                      <p className="text-sm italic">{selectedQuote.hardship_details}</p>
                     </div>
                   )}
                 </div>
@@ -475,6 +638,32 @@ export default function QuoteRequestsPanel() {
 
             {/* Right Column */}
             <div className="flex flex-col gap-6 span-2">
+              <div className="detail-panel glass-panel">
+                <div className="flex justify-between items-center mb-4">
+                  <h3 style={{ margin: 0 }}><Smartphone size={18} className="panel-icon" /> Device &amp; Line Specifications</h3>
+                  {!editingDevices && (
+                    <button type="button" onClick={startEditDevices} className="button secondary small-btn">
+                      <Pencil size={12} /> Edit Devices
+                    </button>
+                  )}
+                </div>
+                {editingDevices ? (
+                  <form onSubmit={handleSaveQuoteDevices}>
+                    <DeviceLineEditor
+                      lines={deviceLinesForm}
+                      onChange={setDeviceLinesForm}
+                      title="Edit Request Devices"
+                    />
+                    <div className="flex justify-end gap-2 mt-3">
+                      <button type="submit" className="button small-btn" disabled={updating}>Save Devices</button>
+                      <button type="button" className="button secondary small-btn" onClick={() => setEditingDevices(false)}>Cancel</button>
+                    </div>
+                  </form>
+                ) : (
+                  <DeviceLineDisplay lines={getQuoteLines(selectedQuote)} emptyText="No device specifications provided." />
+                )}
+              </div>
+
               <div className="detail-panel glass-panel description-panel">
                 <div className="flex justify-between items-center mb-4">
                   <h3><ClipboardList size={18} className="panel-icon" /> Request Description</h3>
@@ -490,72 +679,11 @@ export default function QuoteRequestsPanel() {
                 )}
                 {(() => {
                   const desc = selectedQuote.description || '';
-                  const hasLines = desc.includes('--- Per-Line Device & Service Details ---') || /Line\s+\d+:.*IMEI/i.test(desc);
-                  let cleanDesc = desc;
-                  let parsedLines = [];
-
-                  if (hasLines) {
-                    const lineMatch = desc.match(/--- Per-Line Device & Service Details ---([\s\S]*?)(?=---|$)/) || desc.match(/(Line\s+1:[\s\S]*)/i);
-                    if (lineMatch) {
-                      const lineText = lineMatch[1] || lineMatch[0];
-                      const rawChunks = lineText.split(/Line\s+\d+:/i).filter(Boolean);
-                      parsedLines = rawChunks.map((chunk, i) => {
-                        const l = { id: i + 1 };
-                        const headerM = chunk.match(/^\s*([^|\n]+?)(?:\s*\(([^)]+)\))?\s*(?:\||$)/);
-                        if (headerM && headerM[1] && !headerM[1].includes('IMEI') && !headerM[1].includes('Provider')) {
-                          l.device = headerM[1].trim();
-                        }
-                        const imei1M = chunk.match(/IMEI\s*1:\s*([^|\n]+)/i);
-                        if (imei1M && !imei1M[1].includes('N/A')) l.imei = imei1M[1].trim();
-                        const imei2M = chunk.match(/IMEI\s*2:\s*([^|\n]+)/i);
-                        if (imei2M && !imei2M[1].includes('N/A')) l.imei2 = imei2M[1].trim();
-                        const provM = chunk.match(/Provider:\s*([^|\n]+)/i);
-                        if (provM && !provM[1].includes('N/A')) l.provider = provM[1].trim();
-                        const planM = chunk.match(/Plan Details:\s*([^\n]+)/i) || chunk.match(/Plan:\s*([^\n]+)/i);
-                        if (planM) l.plan = planM[1].trim();
-                        return l;
-                      });
-                      cleanDesc = desc.replace(lineMatch[0], '').trim();
-                    }
-                  }
-
+                  const stripped = desc.replace(/--- Per-Line Device & Service Details ---[\s\S]*$/i, '').trim();
                   return (
-                    <>
-                      {parsedLines.length > 0 && (
-                        <div className="mb-4">
-                          <h4 className="text-xs font-bold text-muted uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                            <Smartphone size={14} className="text-primary" /> Per-Line Devices ({parsedLines.length})
-                          </h4>
-                          <div className="overflow-x-auto glass-panel" style={{ border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px' }}>
-                            <table className="w-full text-xs text-left">
-                              <thead>
-                                <tr style={{ background: 'rgba(255,255,255,0.05)', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                                  <th className="py-2 px-3">Line #</th>
-                                  <th className="py-2 px-3">Device</th>
-                                  <th className="py-2 px-3">Provider</th>
-                                  <th className="py-2 px-3">IMEI</th>
-                                  <th className="py-2 px-3">Plan Details</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {parsedLines.map((pl, idx) => (
-                                  <tr key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                                    <td className="py-2 px-3 font-bold text-primary">Line {idx + 1}</td>
-                                    <td className="py-2 px-3 font-medium">{pl.device || 'Device'}</td>
-                                    <td className="py-2 px-3 text-emerald-400">{pl.provider || '—'}</td>
-                                    <td className="py-2 px-3 font-mono">{pl.imei || '—'}</td>
-                                    <td className="py-2 px-3 text-muted">{pl.plan || '—'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
-                      <div className="notes-box min-h-[100px]">
-                        {cleanDesc || <span className="text-muted">No additional description provided.</span>}
-                      </div>
-                    </>
+                    <div className="notes-box min-h-[100px]" style={{ whiteSpace: 'pre-wrap' }}>
+                      {stripped || <span className="text-muted">No additional description provided.</span>}
+                    </div>
                   );
                 })()}
               </div>

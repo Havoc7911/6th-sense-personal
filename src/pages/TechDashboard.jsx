@@ -1,13 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Search, Filter, AlertCircle, FileText, Smartphone, Shield, Database,
-  Power, MessageSquare, ClipboardList, Plus, Clock, Paperclip, Download,
-  ReceiptText, FileCheck, ChevronDown, ChevronUp, ChevronRight, Unlock, X, Tag, Megaphone,
-  Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, Copy, Check, CreditCard,
-  BadgePercent, TrendingUp, Settings
+  Search, Filter, FileText, Smartphone, Shield, Database,
+  MessageSquare, ClipboardList, Plus, Paperclip, Download,
+  ReceiptText, FileCheck, ChevronDown, ChevronRight, X, Tag, Megaphone,
+  Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, CreditCard,
+  BadgePercent, TrendingUp, Settings, MapPin, Laptop, Monitor, Tablet, Cpu
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
+import DeviceLineEditor from '../components/DeviceLineEditor';
+import DeviceLineDisplay from '../components/DeviceLineDisplay';
+import ServiceLogPanel from '../components/ServiceLogPanel';
 import {
   fetchAllTickets,
   fetchMessages,
@@ -17,13 +20,14 @@ import {
   updateTicketStatus,
   updateTicketPriority,
   fetchTicketEvents,
-  insertTicketEvent,
-  updateTicketEvent,
-  deleteTicketEvent,
   fetchTicketFiles,
   uploadTicketFile,
   updateTicketSummary,
   updateTicketInfo,
+  fetchClientProfileByEmail,
+  upsertClientProfile,
+  syncDevicesToClientProfile,
+  syncAccountsToClientProfile,
   generateInvoicePrint,
   generateServiceSummaryPrint,
   generateCostSavingAuditPrint,
@@ -40,6 +44,19 @@ import { pickServiceIcon } from '../lib/serviceIcon';
 import Skeleton from '../components/Skeleton';
 import { formatPhone } from '../lib/formatPhone';
 import { serviceCategories } from '../lib/services';
+import {
+  normalizeDeviceLine,
+  isMobileDeviceType,
+  isComputerDeviceType,
+  extractChildList,
+  calculateAgeFromDob,
+  formatDeviceLineSummaryText,
+} from '../lib/deviceSchema';
+import {
+  isEventIncludedInSummary,
+  stripLegacyPrefixes,
+  extractAccountChangesForSummary,
+} from '../lib/serviceLogSchema';
 import './TechDashboard.css';
 
 // ─── Promotions Panel ────────────────────────────────────────────────────────
@@ -231,10 +248,12 @@ function mapRowToTicket(row) {
     client: row.name,
     email: row.email,
     phone: formatPhone(row.phone),
+    address: row.address || '',
     service: formatJobType(row.job_type || row.service),
-    rawService: row.job_type || row.service,
+    rawService: row.job_type || row.service || '',
     status: row.status || 'Pending',
     priority: row.priority || 'Normal',
+    acceptedAt: row.accepted_at || null,
     date: new Date(row.created_at).toLocaleDateString(),
     icon: Icon,
     intake: {
@@ -264,39 +283,11 @@ function parseIntakeData(ticket) {
 
   let lines = [];
   if (Array.isArray(rawIntake.lines) && rawIntake.lines.length > 0) {
-    lines = rawIntake.lines.map((l, i) => ({
-      id: l.id || i + 1,
-      type: l.type || 'Smartphone',
-      brand: l.brand || '',
-      model: l.model || '',
-      os: l.os || '',
-      provider: l.provider === 'Other' ? (l.otherProvider || 'Other') : (l.provider || ''),
-      imei: l.imei || '',
-      imei2: l.imei2 || '',
-      iccid: l.iccid || '',
-      iccid2: l.iccid2 || '',
-      simType: l.simType || '',
-      lockStatus: l.lockStatus || '',
-      amountOwed: l.amountOwed || '',
-      upgradeEligible: l.upgradeEligible || '',
-      managed: l.managed || '',
-      planType: l.planType || '',
-      planName: l.planName || '',
-      dataAllowance: l.dataAllowance || '',
-      planPrice: l.planPrice || '',
-      serviceStatus: l.serviceStatus || '',
-      phoneNumber: l.phoneNumber || '',
-      hasServicePin: !!l.hasServicePin,
-      servicePin: l.servicePin || '',
-      servicePinPlan: l.servicePinPlan || '',
-      servicePinPrice: l.servicePinPrice || '',
-      servicePinProvider: l.servicePinProvider || '',
-      hasSimKit: !!l.hasSimKit,
-    }));
+    lines = rawIntake.lines.map((l, i) => normalizeDeviceLine(l, i));
   } else {
-    lines = [{
+    lines = [normalizeDeviceLine({
       id: 1,
-      type: ticket.intake?.deviceType || ticket.raw?.device_type || 'Device',
+      type: ticket.intake?.deviceType || ticket.raw?.device_type || 'Smartphone',
       brand: ticket.intake?.brand || ticket.raw?.brand || '',
       model: rawIntake.model || '',
       os: ticket.intake?.os || ticket.raw?.os || '',
@@ -309,7 +300,7 @@ function parseIntakeData(ticket) {
       lockStatus: rawIntake.lockStatus || '',
       amountOwed: rawIntake.amountOwed || '',
       upgradeEligible: rawIntake.upgradeEligible || '',
-      managed: rawIntake.managed || '',
+      managed: rawIntake.managed || 'No',
       planType: rawIntake.planType || '',
       planName: rawIntake.planName || '',
       dataAllowance: rawIntake.dataAllowance || '',
@@ -322,7 +313,17 @@ function parseIntakeData(ticket) {
       servicePinPrice: rawIntake.servicePinPrice || '',
       servicePinProvider: rawIntake.servicePinProvider || '',
       hasSimKit: !!rawIntake.hasSimKit,
-    }];
+      cpu: rawIntake.cpu || '',
+      gpu: rawIntake.gpu || '',
+      ram: rawIntake.ram || '',
+      storage: rawIntake.storage || '',
+      ports: rawIntake.ports || '',
+      networking: rawIntake.networking || '',
+      serialNumber: rawIntake.serialNumber || '',
+      childName: rawIntake.childName || '',
+      childDob: rawIntake.childDob || '',
+      childEmail: rawIntake.childEmail || '',
+    }, 0)];
   }
 
   let portingDetails = null;
@@ -409,8 +410,11 @@ function parseIntakeData(ticket) {
 
   cleanNotes = cleanNotes.trim();
 
+  const childInfo = extractChildList(lines, rawIntake.childInfo || []);
+
   return {
     lines,
+    childInfo,
     portingDetails,
     auditDetails,
     cleanNotes,
@@ -487,93 +491,79 @@ function TicketGroup({ title, items, onSelect, defaultOpen = true, accent = '#10
 
 const STATUS_OPTIONS = ['Pending', 'Needs Authorization', 'Authorized', 'In Progress', 'Completed', 'Cancelled'];
 const PRIORITY_OPTIONS = ['Low', 'Normal', 'High', 'Urgent'];
-const EVENT_TYPES = [
-  'Account',
-  'App',
-  'Backup/Restore',
-  'Client Authorization',
-  'Communication',
-  'Configuration',
-  'Consult',
-  'Content',
-  'Cost Savings',
-  'Credentials',
-  'Editing',
-  'Issue Found',
-  'Meeting',
-  'Mobile Service',
-  'Note',
-  'OS',
-  'Outcome',
-  'Part Used',
-  'Photography',
-  'Recommendations',
-  'Research/Planning',
-  'Resolution',
-  'SIM/eSIM',
-  'Status Change',
-  'Troubleshooting',
-  'Update',
-  'Other',
-];
+const AUTHORIZATION_OPTIONS = ['Not Required', 'Pending Authorization', 'Authorized', 'Declined'];
 
-const EVENT_STATUSES = ['Successful', 'Unsuccessful', 'Incomplete', 'Pending', 'Delayed', 'Completed', 'None'];
+function getAuthorizationStatus(ticket) {
+  if (!ticket) return 'Not Required';
+  const explicit = ticket.intake?.rawIntake?.authorizationStatus || ticket.raw?.intake?.authorizationStatus;
+  if (explicit) return explicit;
+  if (ticket.raw?.accepted_at || ticket.status === 'Authorized') return 'Authorized';
+  if (ticket.status === 'Needs Authorization') return 'Pending Authorization';
+  return 'Not Required';
+}
 
 // ─── Summary Modal ─────────────────────────────────────────────────────────────────────────────
 
 function buildSummaryFromEvents(ticket, events) {
-  const cleanNote = (n) => String(n || '')
-    .replace(/\[Summary\]\s*/g, '')
-    .replace(/\[(Successful|Unsuccessful|Pending|Delayed|Completed)\]\s*/g, '')
-    .trim();
-
   // Outcome events
   const outcomeEvents = events.filter(e => e.event_type === 'Outcome' || e.event_type === 'Resolution');
   // Recommendation events
   const recommendationEvents = events.filter(e => e.event_type === 'Recommendations');
   // Issue events
   const issueEvents = events.filter(e => e.event_type === 'Issue Found');
-  
-  // Work log events: Filter those with [Summary] tag, or if none tagged with [Summary], all non-outcome/recommendation/issue
-  const summaryWorkEvents = events.filter(e => 
-    e.event_type !== 'Outcome' && 
-    e.event_type !== 'Resolution' && 
-    e.event_type !== 'Recommendations' && 
+
+  // Work log events: those flagged for summary, or fallback to all non-outcome/recommendation/issue
+  const summaryWorkEvents = events.filter(e =>
+    e.event_type !== 'Outcome' &&
+    e.event_type !== 'Resolution' &&
+    e.event_type !== 'Recommendations' &&
     e.event_type !== 'Issue Found' &&
-    e.note.includes('[Summary]')
+    isEventIncludedInSummary(e)
   );
 
-  const displayWorkEvents = summaryWorkEvents.length > 0 
-    ? summaryWorkEvents 
-    : events.filter(e => 
-        e.event_type !== 'Outcome' && 
-        e.event_type !== 'Resolution' && 
-        e.event_type !== 'Recommendations' && 
+  const displayWorkEvents = summaryWorkEvents.length > 0
+    ? summaryWorkEvents
+    : events.filter(e =>
+        e.event_type !== 'Outcome' &&
+        e.event_type !== 'Resolution' &&
+        e.event_type !== 'Recommendations' &&
         e.event_type !== 'Issue Found'
       );
 
   const workLines = displayWorkEvents.length
-    ? displayWorkEvents.map(e => `  • [${e.event_type}] ${cleanNote(e.note)}`).join('\n')
+    ? displayWorkEvents.map(e => `  • [${e.event_type}] ${stripLegacyPrefixes(e.note)}`).join('\n')
     : '  [No work events logged yet]';
 
+  const accountChanges = extractAccountChangesForSummary(ticket, events);
+  const accountSection = accountChanges.length > 0
+    ? `\n\nAccount & Credential Information:\n${accountChanges.map(a =>
+        `  • [${a.status}] ${a.appSite}${a.userId ? ` | User ID: ${a.userId}` : ''}${a.password ? ` | Password/PIN: ${a.password}` : ''}${a.requires2FA ? ' (2FA)' : ''}${a.notes ? ` | ${a.notes}` : ''}`
+      ).join('\n')}`
+    : '';
+
   const outcomeLines = outcomeEvents.length
-    ? outcomeEvents.map(e => `  • ${cleanNote(e.note)}`).join('\n')
+    ? outcomeEvents.map(e => `  • ${stripLegacyPrefixes(e.note)}`).join('\n')
     : '  [Service completed successfully]';
 
   const recLines = recommendationEvents.length
-    ? recommendationEvents.map(e => `  • ${cleanNote(e.note)}`).join('\n')
+    ? recommendationEvents.map(e => `  • ${stripLegacyPrefixes(e.note)}`).join('\n')
     : '  [None at this time]';
 
   const issueLines = issueEvents.length
-    ? `\nIssues Addressed:\n${issueEvents.map(e => `  • ${cleanNote(e.note)}`).join('\n')}` 
+    ? `\nIssues Addressed:\n${issueEvents.map(e => `  • ${stripLegacyPrefixes(e.note)}`).join('\n')}`
     : '';
+
+  const primaryLine = ticket.intake?.rawIntake?.lines?.[0] || {};
+  const deviceDesc = [primaryLine.brand || ticket.intake?.brand, primaryLine.model || '', primaryLine.type || ticket.intake?.deviceType]
+    .filter(Boolean)
+    .join(' ');
 
   return `Service Summary for ${ticket.client}
 Service: ${ticket.service}
-Device: ${ticket.intake?.brand || ''} ${ticket.intake?.deviceType || ''}
+Device: ${deviceDesc}
 
 Service Log:
-${workLines}
+${workLines}${accountSection}
 
 Outcome:
 ${outcomeLines}${issueLines}
@@ -738,31 +728,14 @@ export default function TechDashboard() {
   const [techReply, setTechReply] = useState('');
   const [msgSending, setMsgSending] = useState(false);
 
-  // Event log
+  // Event log & Client profile
   const [events, setEvents] = useState([]);
-  const [eventType, setEventType] = useState('Note');
-  const [eventStatus, setEventStatus] = useState('Successful');
-  const [eventNote, setEventNote] = useState('');
-  const [eventIncludeInSummary, setEventIncludeInSummary] = useState(true);
+  const [clientProfile, setClientProfile] = useState(null);
 
-  // Specialized event fields for Credentials & Account
-  const [eventUserId, setEventUserId] = useState('');
-  const [eventPassword, setEventPassword] = useState('');
-  const [eventCredNotes, setEventCredNotes] = useState('');
-  const [accountApp, setAccountApp] = useState('');
-  const [accountUserId, setAccountUserId] = useState('');
-  const [accountPassword, setAccountPassword] = useState('');
-  const [accountStatus, setAccountStatus] = useState('New');
-  const [accountNotes, setAccountNotes] = useState('');
-
-  const [addingEvent, setAddingEvent] = useState(false);
-  const [eventsOpen, setEventsOpen] = useState(true);
-  const [editingEventId, setEditingEventId] = useState(null);
-  const [editEventNote, setEditEventNote] = useState('');
-  const [editEventType, setEditEventType] = useState('');
-  const [editEventStatus, setEditEventStatus] = useState('Successful');
-  const [editIncludeInSummary, setEditIncludeInSummary] = useState(true);
-  const [eventUpdating, setEventUpdating] = useState(false);
+  // Client contact editing
+  const [editingClient, setEditingClient] = useState(false);
+  const [clientForm, setClientForm] = useState({});
+  const [savingClient, setSavingClient] = useState(false);
 
   // Credentials management in Tech Portal
   const [editingCreds, setEditingCreds] = useState(false);
@@ -785,7 +758,7 @@ export default function TechDashboard() {
   const fileInputRef = useRef(null);
 
   const [editingIntake, setEditingIntake] = useState(false);
-  const [intakeForm, setIntakeForm] = useState({});
+  const [intakeForm, setIntakeForm] = useState({ lines: [], notes: '', eligibleForUnlock: 'unsure' });
   const [savingIntake, setSavingIntake] = useState(false);
 
   // Invoice & Payment
@@ -865,11 +838,14 @@ export default function TechDashboard() {
     return () => { cancelled = true; unsub(); };
   }, [selectedTicket?.id]);
 
-  // Load events & files for selected ticket
+  // Load events, files, & client profile for selected ticket
   useEffect(() => {
     if (!selectedTicket || !isSupabaseConfigured()) {
       setEvents([]);
       setFiles([]);
+      setClientProfile(null);
+      setEditingClient(false);
+      setEditingIntake(false);
       return;
     }
     
@@ -890,6 +866,7 @@ export default function TechDashboard() {
 
     fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => setEvents([]));
     fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => setFiles([]));
+    fetchClientProfileByEmail(selectedTicket.email).then(setClientProfile).catch(() => setClientProfile(null));
   }, [selectedTicket?.id]);
 
   const filteredTickets = tickets.filter((t) => {
@@ -940,6 +917,111 @@ export default function TechDashboard() {
     } catch (err) { alert(err.message || 'Update failed'); }
   };
 
+  const onServiceTypeChange = async (e) => {
+    const nextService = e.target.value;
+    if (!selectedTicket) return;
+    try {
+      const nextIntake = { ...(selectedTicket.raw?.intake || {}), serviceType: nextService };
+      const updated = await updateTicketInfo(selectedTicket.id, {
+        job_type: nextService,
+        service: nextService,
+        intake: nextIntake,
+      });
+      const mapped = mapRowToTicket(updated);
+      setSelectedTicket(mapped);
+      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+    } catch (err) {
+      alert(err.message || 'Could not update service type');
+    }
+  };
+
+  const onAuthorizationChange = async (e) => {
+    const authStatus = e.target.value;
+    if (!selectedTicket) return;
+    try {
+      const nextIntake = { ...(selectedTicket.raw?.intake || {}), authorizationStatus: authStatus };
+      const payload = { intake: nextIntake };
+      if (authStatus === 'Authorized') {
+        payload.accepted_at = selectedTicket.raw?.accepted_at || new Date().toISOString();
+      } else if (authStatus === 'Pending Authorization' || authStatus === 'Declined') {
+        payload.accepted_at = null;
+      }
+      const updated = await updateTicketInfo(selectedTicket.id, payload);
+      const mapped = mapRowToTicket(updated);
+      setSelectedTicket(mapped);
+      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+    } catch (err) {
+      alert(err.message || 'Could not update authorization status');
+    }
+  };
+
+  const startEditClient = () => {
+    if (!selectedTicket) return;
+    const parsed = parseIntakeData(selectedTicket);
+    setClientForm({
+      name: selectedTicket.client || '',
+      phone: selectedTicket.raw?.phone || selectedTicket.phone || '',
+      email: selectedTicket.email || '',
+      address: selectedTicket.address || selectedTicket.raw?.address || '',
+      snapMedicaid: selectedTicket.raw?.snap_medicaid || '',
+      hardshipFinancing: Boolean(selectedTicket.raw?.hardship_financing),
+      hardshipDetails: selectedTicket.raw?.hardship_details || '',
+      childInfo: parsed.childInfo.length > 0 ? JSON.parse(JSON.stringify(parsed.childInfo)) : [],
+    });
+    setEditingClient(true);
+  };
+
+  const handleSaveClient = async (e) => {
+    e.preventDefault();
+    if (!selectedTicket) return;
+    setSavingClient(true);
+    try {
+      const cleanedChildren = (clientForm.childInfo || []).filter(
+        (c) => (c.name || '').trim() || (c.dob || '').trim() || (c.email || '').trim()
+      );
+      const nextIntake = {
+        ...(selectedTicket.raw?.intake || {}),
+        childInfo: cleanedChildren,
+      };
+      const payload = {
+        name: clientForm.name.trim(),
+        phone: clientForm.phone.trim(),
+        email: clientForm.email.trim().toLowerCase(),
+        address: clientForm.address ? clientForm.address.trim() : null,
+        snap_medicaid: clientForm.snapMedicaid || null,
+        hardship_financing: Boolean(clientForm.hardshipFinancing),
+        hardship_details: clientForm.hardshipDetails ? clientForm.hardshipDetails.trim() : null,
+        intake: nextIntake,
+      };
+      const updated = await updateTicketInfo(selectedTicket.id, payload);
+      const mapped = mapRowToTicket(updated);
+      setSelectedTicket(mapped);
+      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+
+      // Sync to client_profiles if profile exists
+      if (clientProfile) {
+        const synced = await upsertClientProfile({
+          ...clientProfile,
+          email: payload.email,
+          name: payload.name,
+          phone: payload.phone,
+          address: payload.address,
+          snap_medicaid: payload.snap_medicaid,
+          hardship_financing: payload.hardship_financing,
+          hardship_details: payload.hardship_details,
+          child_info: cleanedChildren,
+        }).catch(() => null);
+        if (synced) setClientProfile(synced);
+      }
+
+      setEditingClient(false);
+    } catch (err) {
+      alert(err.message || 'Could not save client details');
+    } finally {
+      setSavingClient(false);
+    }
+  };
+
   const handleDeleteTicket = async () => {
     if (!selectedTicket) return;
     if (!window.confirm('Are you sure you want to permanently delete this ticket? This action cannot be undone.')) return;
@@ -952,144 +1034,16 @@ export default function TechDashboard() {
     }
   };
 
-  const handleAddEvent = async (e) => {
-    e.preventDefault();
+  const handleCredentialsSyncedFromLog = async (updatedCreds, latestCredObj) => {
     if (!selectedTicket) return;
-
-    let computedNote = '';
-    let newCredToSync = null;
-
-    if (eventType === 'Credentials') {
-      if (!eventUserId.trim() && !eventPassword.trim()) {
-        alert('Please enter a User ID or Password for the credentials entry.');
-        return;
-      }
-      computedNote = `User ID: ${eventUserId.trim()} | Password: ${eventPassword.trim()}${eventCredNotes.trim() ? ` | Notes: ${eventCredNotes.trim()}` : ''}`;
-      newCredToSync = {
-        type: 'Credentials',
-        username: eventUserId.trim(),
-        password: eventPassword.trim(),
-        notes: eventCredNotes.trim(),
-        requires2FA: false,
-      };
-    } else if (eventType === 'Account') {
-      if (!accountApp.trim() && !accountUserId.trim()) {
-        alert('Please provide the App/Site or User ID for the account entry.');
-        return;
-      }
-      computedNote = `[${accountStatus}] App/Site: ${accountApp.trim()} | User ID: ${accountUserId.trim()} | Password: ${accountPassword.trim()}${accountNotes.trim() ? ` | Notes: ${accountNotes.trim()}` : ''}`;
-      newCredToSync = {
-        type: `${accountApp.trim() || 'Account'} (${accountStatus})`,
-        username: accountUserId.trim(),
-        password: accountPassword.trim(),
-        notes: accountNotes.trim(),
-        requires2FA: false,
-      };
-    } else {
-      if (!eventNote.trim()) return;
-      computedNote = eventNote.trim();
-    }
-
-    setAddingEvent(true);
-    try {
-      const summaryPrefix = eventIncludeInSummary ? '[Summary] ' : '';
-      const statusPrefix = eventStatus !== 'None' ? `[${eventStatus}] ` : '';
-      const finalNote = `${summaryPrefix}${statusPrefix}${computedNote}`;
-
-      await insertTicketEvent(selectedTicket.id, eventType, finalNote, eventStatus !== 'None' ? eventStatus : null);
-
-      // Auto-sync to ticket credentials if Credential or Account was added
-      if (newCredToSync) {
-        const currentCreds = Array.isArray(selectedTicket.intake?.credentials) 
-          ? [...selectedTicket.intake.credentials] 
-          : [];
-        const updatedCreds = [...currentCreds, newCredToSync];
-        await updateTicketInfo(selectedTicket.id, { credentials: updatedCreds });
-        
-        // Update local state
-        setSelectedTicket(t => t ? {
-          ...t,
-          intake: { ...t.intake, credentials: updatedCreds }
-        } : t);
-        setTickets(list => list.map(t => t.id === selectedTicket.id ? {
-          ...t,
-          intake: { ...t.intake, credentials: updatedCreds }
-        } : t));
-      }
-
-      // Reset form fields
-      setEventNote('');
-      setEventUserId('');
-      setEventPassword('');
-      setEventCredNotes('');
-      setAccountApp('');
-      setAccountUserId('');
-      setAccountPassword('');
-      setAccountNotes('');
-      setAccountStatus('New');
-      setEventStatus('Successful');
-      setEventIncludeInSummary(true);
-
-      fetchTicketEvents(selectedTicket.id).then(setEvents);
-    } catch (e) {
-      alert(e.message || 'Failed to add event');
-    } finally {
-      setAddingEvent(false);
-    }
-  };
-
-  const startEditEvent = (ev) => {
-    setEditingEventId(ev.id);
-    setEditEventType(ev.event_type);
-    
-    const hasSummary = ev.note.includes('[Summary]');
-    setEditIncludeInSummary(hasSummary);
-
-    // Extract status if present
-    // Prefer DB status column; fall back to extracting from note text
-    if (ev.status && ev.status !== 'None') {
-      setEditEventStatus(ev.status);
-    } else {
-      const statusMatch = ev.note.match(/\[(Successful|Unsuccessful|Incomplete|Pending|Delayed|Completed)\]/);
-      setEditEventStatus(statusMatch ? statusMatch[1] : 'None');
-    }
-    // Clean note
-    const clean = ev.note
-      .replace(/\[Summary\]\s*/g, '')
-      .replace(/\[(Successful|Unsuccessful|Incomplete|Pending|Delayed|Completed)\]\s*/g, '');
-    setEditEventNote(clean);
-
-  };
-  const handleEditEventSave = async (id) => {
-    if (!editEventNote.trim()) return;
-    setEventUpdating(true);
-    try {
-      const summaryPrefix = editIncludeInSummary ? '[Summary] ' : '';
-      const statusPrefix = editEventStatus && editEventStatus !== 'None' ? `[${editEventStatus}] ` : '';
-      
-      let cleanNote = editEventNote.trim()
-        .replace(/^\[Summary\]\s*/, '')
-        .replace(/^\[(Successful|Unsuccessful|Pending|Delayed|Completed|None)\]\s*/, '');
-
-      const finalNote = `${summaryPrefix}${statusPrefix}${cleanNote}`;
-
-      await updateTicketEvent(id, { note: finalNote, event_type: editEventType, status: editEventStatus !== 'None' ? editEventStatus : null });
-      setEditingEventId(null);
-      fetchTicketEvents(selectedTicket.id).then(setEvents);
-    } catch (e) {
-      alert(e.message || 'Failed to update event');
-    } finally {
-      setEventUpdating(false);
-    }
-  };
-
-  const handleDeleteEvent = async (id) => {
-    if (!window.confirm("Delete this service log entry?")) return;
-    try {
-      await deleteTicketEvent(id);
-      fetchTicketEvents(selectedTicket.id).then(setEvents);
-    } catch (e) {
-      alert(e.message || 'Failed to delete event');
+    await updateTicketInfo(selectedTicket.id, { credentials: updatedCreds });
+    setSelectedTicket((t) => (t ? { ...t, intake: { ...t.intake, credentials: updatedCreds } } : t));
+    setTickets((list) =>
+      list.map((t) => (t.id === selectedTicket.id ? { ...t, intake: { ...t.intake, credentials: updatedCreds } } : t))
+    );
+    if (latestCredObj && clientProfile) {
+      const synced = await syncAccountsToClientProfile(selectedTicket.email, [latestCredObj]);
+      if (synced) setClientProfile(synced);
     }
   };
 
@@ -1147,6 +1101,10 @@ export default function TechDashboard() {
         ...t,
         intake: { ...t.intake, credentials: credForm }
       } : t));
+      if (clientProfile) {
+        const synced = await syncAccountsToClientProfile(selectedTicket.email, credForm);
+        if (synced) setClientProfile(synced);
+      }
       setEditingCreds(false);
       alert('Credentials updated successfully!');
     } catch (err) {
@@ -1178,6 +1136,10 @@ export default function TechDashboard() {
         ...t,
         intake: { ...t.intake, credentials: updated }
       } : t));
+      if (clientProfile) {
+        const synced = await syncAccountsToClientProfile(selectedTicket.email, [newCredItem]);
+        if (synced) setClientProfile(synced);
+      }
       setNewCredItem({
         type: 'Device Account',
         accountName: '',
@@ -1200,19 +1162,61 @@ export default function TechDashboard() {
     e.preventDefault();
     setSavingIntake(true);
     try {
-      const dbPayload = {
-        device_type: intakeForm.deviceType,
-        brand: intakeForm.brand,
-        os: intakeForm.os,
-        provider: intakeForm.provider,
-        imei: intakeForm.imei || null,
-        iccid: intakeForm.iccid || null,
-        notes: intakeForm.notes,
-        eligible_for_unlock: intakeForm.eligibleForUnlock === 'yes' ? true : intakeForm.eligibleForUnlock === 'no' ? false : null,
+      const nextLines = (intakeForm.lines || []).map((l, idx) => normalizeDeviceLine(l, idx));
+      const primary = nextLines[0] || {};
+      const primaryIsMobile = isMobileDeviceType(primary.type);
+      const primaryProvider = primaryIsMobile
+        ? ((primary.provider === 'Other' ? primary.otherProvider : primary.provider) || null)
+        : null;
+      const childInfo = extractChildList(nextLines, selectedTicket.raw?.intake?.childInfo || []);
+
+      const nextIntake = {
+        ...(selectedTicket.raw?.intake || {}),
+        deviceType: primary.type || 'Unknown',
+        brand: primary.brand || '',
+        model: primary.model || '',
+        os: primary.os || '',
+        provider: primaryProvider,
+        imei: primaryIsMobile ? (primary.imei || null) : null,
+        imei2: primaryIsMobile ? (primary.imei2 || null) : null,
+        iccid: primaryIsMobile ? (primary.iccid || null) : null,
+        iccid2: primaryIsMobile ? (primary.iccid2 || null) : null,
+        lines: nextLines,
+        childInfo,
       };
-      await updateTicketInfo(selectedTicket.id, dbPayload);
+
+      const dbPayload = {
+        device_type: primary.type || 'Unknown',
+        brand: primary.brand || 'Unknown',
+        os: primary.os || 'Unknown',
+        provider: primaryProvider,
+        imei: primaryIsMobile ? (primary.imei || null) : null,
+        imei2: primaryIsMobile ? (primary.imei2 || null) : null,
+        iccid: primaryIsMobile ? (primary.iccid || null) : null,
+        iccid2: primaryIsMobile ? (primary.iccid2 || null) : null,
+        notes: intakeForm.notes || null,
+        eligible_for_unlock: primaryIsMobile
+          ? (intakeForm.eligibleForUnlock === 'yes' ? true : intakeForm.eligibleForUnlock === 'no' ? false : null)
+          : false,
+        intake: nextIntake,
+      };
+      const updated = await updateTicketInfo(selectedTicket.id, dbPayload);
+      const mapped = mapRowToTicket(updated);
+      setSelectedTicket(mapped);
+      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+
+      // Sync devices & child info to client_profiles if client has an account
+      if (clientProfile) {
+        const synced = await syncDevicesToClientProfile(
+          selectedTicket.email,
+          nextLines,
+          { child_info: childInfo },
+          { createIfMissing: false }
+        );
+        if (synced) setClientProfile(synced);
+      }
+
       setEditingIntake(false);
-      loadTickets(); // Refresh tickets to show updated info
       alert('Intake details updated successfully!');
     } catch (err) {
       alert(err.message || 'Could not save intake information');
@@ -1222,26 +1226,16 @@ export default function TechDashboard() {
   };
 
   const startEditIntake = () => {
-    const rawIntake = selectedTicket.raw?.intake || {};
+    const parsed = parseIntakeData(selectedTicket);
     setIntakeForm({
-      deviceType: selectedTicket.intake.deviceType || selectedTicket.raw?.device_type || '',
-      brand: selectedTicket.intake.brand || selectedTicket.raw?.brand || '',
-      model: rawIntake.model || '',
-      os: selectedTicket.intake.os || selectedTicket.raw?.os || '',
-      provider: selectedTicket.intake.provider || selectedTicket.raw?.provider || '',
-      imei: selectedTicket.intake.imei || selectedTicket.raw?.imei || '',
-      imei2: selectedTicket.intake.imei2 || selectedTicket.raw?.imei2 || rawIntake.imei2 || '',
-      iccid: selectedTicket.intake.iccid || selectedTicket.raw?.iccid || '',
-      iccid2: selectedTicket.intake.iccid2 || selectedTicket.raw?.iccid2 || rawIntake.iccid2 || '',
-      lockStatus: rawIntake.lockStatus || '',
-      notes: selectedTicket.intake.notes || selectedTicket.raw?.notes || '',
-      eligibleForUnlock: selectedTicket.intake.eligibleForUnlock === true ? 'yes' : selectedTicket.intake.eligibleForUnlock === false ? 'no' : 'unsure',
-      planType: rawIntake.planType || '',
-      planName: rawIntake.planName || '',
-      dataAllowance: rawIntake.dataAllowance || '',
-      planPrice: rawIntake.planPrice || '',
-      serviceStatus: rawIntake.serviceStatus || 'Active',
-      phoneNumber: rawIntake.phoneNumber || '',
+      lines: parsed.lines.length > 0 ? JSON.parse(JSON.stringify(parsed.lines)) : [normalizeDeviceLine({}, 0)],
+      notes: parsed.cleanNotes || '',
+      eligibleForUnlock:
+        selectedTicket.intake.eligibleForUnlock === true
+          ? 'yes'
+          : selectedTicket.intake.eligibleForUnlock === false
+            ? 'no'
+            : 'unsure',
     });
     setEditingIntake(true);
   };
@@ -1517,26 +1511,6 @@ export default function TechDashboard() {
                     >
                       <Printer size={16} /> Print Summary
                     </button>
-                    <label className="text-muted text-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      Status
-                      <select 
-                        className={`select-badge status-${(selectedTicket.status || 'pending').toLowerCase().replace(/ /g, '-')}`} 
-                        value={selectedTicket.status} 
-                        onChange={onStatusChange}
-                      >
-                        {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-muted text-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      Priority
-                      <select 
-                        className={`select-badge priority-${(selectedTicket.priority || 'normal').toLowerCase()}`} 
-                        value={selectedTicket.priority} 
-                        onChange={onPriorityChange}
-                      >
-                        {PRIORITY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
-                      </select>
-                    </label>
                     <button 
                       onClick={handleDeleteTicket} 
                       className="button secondary small-btn" 
@@ -1549,64 +1523,398 @@ export default function TechDashboard() {
                 </div>
 
                 <div className="ticket-detail-grid mt-6">
-                  {/* Column 1: Client Info */}
-                  <div className="detail-panel glass-panel">
-                    <h3 className="text-emerald-400"><User size={18} className="panel-icon" /> Client Contact</h3>
-                    <div className="info-list mt-4">
-                      <div className="info-item">
-                        <label>Name</label>
-                        <p className="text-lg">{selectedTicket.client}</p>
-                      </div>
-                      <div className="info-item">
-                        <label>Phone</label>
-                        <p>{selectedTicket.phone}</p>
-                      </div>
-                      <div className="info-item">
-                        <label>Email</label>
-                        <p className="text-sm truncate" title={selectedTicket.email}>{selectedTicket.email}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Column 2: Device Details */}
+                  {/* Column 1: Client Info (Fully Editable + Address, SNAP/Medicaid, Hardship, Child Info) */}
                   <div className="detail-panel glass-panel">
                     <div className="flex justify-between items-center mb-4">
-                      <h3 className="text-emerald-400"><Smartphone size={18} className="panel-icon" /> Device Data</h3>
+                      <h3 className="text-emerald-400" style={{ margin: 0 }}>
+                        <User size={18} className="panel-icon" /> Client Contact
+                      </h3>
+                      {!editingClient && (
+                        <button type="button" onClick={startEditClient} className="button secondary small-btn">
+                          <Pencil size={12} /> Edit
+                        </button>
+                      )}
+                    </div>
+
+                    {!editingClient ? (
+                      (() => {
+                        const parsed = parseIntakeData(selectedTicket);
+                        const snapVal = selectedTicket.raw?.snap_medicaid;
+                        const hardshipReq = Boolean(selectedTicket.raw?.hardship_financing);
+                        const hardshipDetails = selectedTicket.raw?.hardship_details;
+                        const addressVal = selectedTicket.address || selectedTicket.raw?.address;
+
+                        return (
+                          <div className="info-list">
+                            <div className="info-item">
+                              <label>Name</label>
+                              <p className="text-lg">{selectedTicket.client}</p>
+                            </div>
+                            <div className="info-item">
+                              <label>Phone</label>
+                              <p>{selectedTicket.phone}</p>
+                            </div>
+                            <div className="info-item">
+                              <label>Email</label>
+                              <p className="text-sm truncate" title={selectedTicket.email}>{selectedTicket.email}</p>
+                            </div>
+                            <div className="info-item">
+                              <label>Physical Address</label>
+                              <p className="text-sm">{addressVal || <span className="text-muted">Not provided</span>}</p>
+                            </div>
+
+                            {/* SNAP / Medicaid & Hardship Badges */}
+                            <div className="meta-badges-row">
+                              <span
+                                className={`dev-badge ${snapVal === 'yes' ? 'emerald' : ''}`}
+                                title="SNAP / Medicaid Eligibility"
+                              >
+                                SNAP / Medicaid: {snapVal === 'yes' ? 'Eligible (Yes)' : snapVal === 'no' ? 'No' : 'Not Specified'}
+                              </span>
+                              <span
+                                className={`dev-badge ${hardshipReq ? 'amber' : ''}`}
+                                title="Hardship Consideration"
+                              >
+                                Hardship: {hardshipReq ? 'Requested' : 'No'}
+                              </span>
+                            </div>
+
+                            {hardshipReq && hardshipDetails && (
+                              <div className="client-hardship-box">
+                                <strong style={{ display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', marginBottom: '0.2rem' }}>
+                                  Hardship Consideration Details
+                                </strong>
+                                {hardshipDetails}
+                              </div>
+                            )}
+
+                            {/* Parental-Managed Child Information */}
+                            {parsed.childInfo.length > 0 && (
+                              <div className="client-child-card">
+                                <div className="client-child-card-title">
+                                  Parental-Managed Child Info
+                                </div>
+                                {parsed.childInfo.map((c, ci) => {
+                                  const age = calculateAgeFromDob(c.dob);
+                                  return (
+                                    <div key={ci} style={{ marginBottom: ci < parsed.childInfo.length - 1 ? '0.5rem' : 0 }}>
+                                      <div style={{ fontWeight: 700, color: '#f8fafc' }}>
+                                        {c.name || 'Child'}{c.deviceLabel ? ` — ${c.deviceLabel}` : ''}
+                                      </div>
+                                      <div className="text-xs text-muted">
+                                        {c.dob ? `DOB: ${c.dob}${age !== null ? ` (Age ${age})` : ''}` : 'DOB: —'}
+                                      </div>
+                                      {c.email && (
+                                        <div className="text-xs" style={{ color: '#e2e8f0' }}>ID/Email: {c.email}</div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <form onSubmit={handleSaveClient} className="animate-fade-in">
+                        <div className="flex flex-col gap-3">
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Name</label>
+                            <input
+                              type="text"
+                              className="form-input text-xs"
+                              required
+                              value={clientForm.name || ''}
+                              onChange={(e) => setClientForm({ ...clientForm, name: e.target.value })}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Phone</label>
+                            <input
+                              type="text"
+                              className="form-input text-xs"
+                              value={clientForm.phone || ''}
+                              onChange={(e) => setClientForm({ ...clientForm, phone: formatPhone(e.target.value) })}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Email</label>
+                            <input
+                              type="email"
+                              className="form-input text-xs"
+                              required
+                              value={clientForm.email || ''}
+                              onChange={(e) => setClientForm({ ...clientForm, email: e.target.value })}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Physical Address</label>
+                            <input
+                              type="text"
+                              className="form-input text-xs"
+                              placeholder="123 Main St, City, State ZIP"
+                              value={clientForm.address || ''}
+                              onChange={(e) => setClientForm({ ...clientForm, address: e.target.value })}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">SNAP / Medicaid Eligible</label>
+                            <select
+                              className="form-input text-xs"
+                              value={clientForm.snapMedicaid || ''}
+                              onChange={(e) => setClientForm({ ...clientForm, snapMedicaid: e.target.value })}
+                            >
+                              <option value="">Not Specified</option>
+                              <option value="yes">Yes</option>
+                              <option value="no">No</option>
+                            </select>
+                          </div>
+                          <label className="checkbox-label text-xs" style={{ gap: '0.45rem' }}>
+                            <input
+                              type="checkbox"
+                              checked={!!clientForm.hardshipFinancing}
+                              onChange={(e) => setClientForm({ ...clientForm, hardshipFinancing: e.target.checked })}
+                              style={{ width: '15px', height: '15px' }}
+                            />
+                            <span>Requesting Hardship Consideration</span>
+                          </label>
+                          {clientForm.hardshipFinancing && (
+                            <div className="form-group" style={{ marginBottom: 0 }}>
+                              <label className="form-label text-xs">Hardship Details</label>
+                              <textarea
+                                className="form-input text-xs"
+                                rows={2}
+                                value={clientForm.hardshipDetails || ''}
+                                onChange={(e) => setClientForm({ ...clientForm, hardshipDetails: e.target.value })}
+                              />
+                            </div>
+                          )}
+
+                          {/* Child Info Editor */}
+                          <div style={{ borderTop: '1px dashed rgba(255,255,255,0.1)', paddingTop: '0.6rem' }}>
+                            <div className="flex justify-between items-center mb-2">
+                              <span className="text-xs font-bold" style={{ color: '#c084fc' }}>Child Info (Parental Managed)</span>
+                              <button
+                                type="button"
+                                className="slog-mini-btn"
+                                onClick={() => setClientForm({
+                                  ...clientForm,
+                                  childInfo: [...(clientForm.childInfo || []), { name: '', dob: '', email: '' }],
+                                })}
+                              >
+                                + Add Child
+                              </button>
+                            </div>
+                            {(clientForm.childInfo || []).map((child, ci) => (
+                              <div key={ci} className="client-child-card" style={{ marginTop: '0.4rem' }}>
+                                <div className="flex justify-between items-center mb-1">
+                                  <span className="text-xs font-bold">Child #{ci + 1}</span>
+                                  <button
+                                    type="button"
+                                    className="slog-icon-btn danger"
+                                    style={{ width: '22px', height: '22px' }}
+                                    onClick={() => setClientForm({
+                                      ...clientForm,
+                                      childInfo: clientForm.childInfo.filter((_, idx) => idx !== ci),
+                                    })}
+                                  >
+                                    <Trash2 size={11} />
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs mb-1"
+                                  placeholder="Child's Full Name"
+                                  value={child.name || ''}
+                                  onChange={(e) => {
+                                    const next = [...clientForm.childInfo];
+                                    next[ci] = { ...next[ci], name: e.target.value };
+                                    setClientForm({ ...clientForm, childInfo: next });
+                                  }}
+                                />
+                                <input
+                                  type="date"
+                                  className="form-input text-xs mb-1"
+                                  value={child.dob || ''}
+                                  onChange={(e) => {
+                                    const next = [...clientForm.childInfo];
+                                    next[ci] = { ...next[ci], dob: e.target.value };
+                                    setClientForm({ ...clientForm, childInfo: next });
+                                  }}
+                                />
+                                <input
+                                  type="text"
+                                  className="form-input text-xs"
+                                  placeholder="Child's Email / ID"
+                                  value={child.email || ''}
+                                  onChange={(e) => {
+                                    const next = [...clientForm.childInfo];
+                                    next[ci] = { ...next[ci], email: e.target.value };
+                                    setClientForm({ ...clientForm, childInfo: next });
+                                  }}
+                                />
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex gap-2 mt-2">
+                            <button type="submit" className="button small-btn" disabled={savingClient}>
+                              {savingClient ? 'Saving...' : 'Save'}
+                            </button>
+                            <button type="button" className="button secondary small-btn" onClick={() => setEditingClient(false)}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+
+                  {/* Column 2: Device Details Summary */}
+                  <div className="detail-panel glass-panel">
+                    <div className="flex justify-between items-center mb-4">
+                      <h3 className="text-emerald-400" style={{ margin: 0 }}>
+                        {(() => {
+                          const dt = selectedTicket.intake.deviceType;
+                          if (dt === 'Laptop') return <Laptop size={18} className="panel-icon" />;
+                          if (dt === 'Desktop') return <Monitor size={18} className="panel-icon" />;
+                          if (dt === 'Tablet') return <Tablet size={18} className="panel-icon" />;
+                          if (dt === 'Other') return <Cpu size={18} className="panel-icon" />;
+                          return <Smartphone size={18} className="panel-icon" />;
+                        })()} Device Data
+                      </h3>
                       {!editingIntake && (
                         <button onClick={startEditIntake} className="button secondary small-btn"><Pencil size={12}/> Edit</button>
                       )}
                     </div>
                     {!editingIntake ? (
-                      <div className="info-list">
-                        <div className="info-item">
-                          <label>Type / Brand</label>
-                          <p>{selectedTicket.intake.deviceType || '—'} {selectedTicket.intake.brand && `(${selectedTicket.intake.brand})`}</p>
-                        </div>
-                        <div className="info-item">
-                          <label>Operating System</label>
-                          <p>{selectedTicket.intake.os || '—'}</p>
-                        </div>
-                        <div className="info-item">
-                          <label>Carrier / Provider</label>
-                          <p>{selectedTicket.intake.provider || 'N/A'}</p>
-                        </div>
-                      </div>
+                      (() => {
+                        const parsed = parseIntakeData(selectedTicket);
+                        const primary = parsed.lines[0] || {};
+                        const isComp = isComputerDeviceType(primary.type);
+                        return (
+                          <div className="info-list">
+                            <div className="info-item">
+                              <label>Type / Brand / Model</label>
+                              <p>
+                                {primary.type || selectedTicket.intake.deviceType || '—'}{' '}
+                                {[primary.brand || selectedTicket.intake.brand, primary.model].filter(Boolean).join(' ')}
+                              </p>
+                            </div>
+                            <div className="info-item">
+                              <label>Operating System</label>
+                              <p>{primary.os || selectedTicket.intake.os || '—'}</p>
+                            </div>
+                            {isComp ? (
+                              <div className="info-item">
+                                <label>CPU / RAM / Storage</label>
+                                <p className="text-sm">
+                                  {[primary.cpu, primary.ram, primary.storage].filter(Boolean).join(' • ') || 'See Inventory Below'}
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="info-item">
+                                <label>Carrier / Provider</label>
+                                <p>{primary.provider || selectedTicket.intake.provider || 'N/A'}</p>
+                              </div>
+                            )}
+                            {parsed.lines.length > 1 && (
+                              <div className="info-item">
+                                <label>Total Devices / Lines</label>
+                                <p className="text-sm" style={{ color: 'var(--primary)' }}>{parsed.lines.length} devices/lines on ticket</p>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()
                     ) : (
-                      <p className="text-muted text-sm">Editing in progress...</p>
+                      <p className="text-muted text-sm">Editing intake inventory below...</p>
                     )}
                   </div>
 
-                  {/* Column 3: Service Meta */}
+                  {/* Column 3: Service Meta (Editable Service Type, Status, Authorization Status, Priority) */}
                   <div className="detail-panel glass-panel">
                     <h3 className="text-emerald-400"><Tag size={18} className="panel-icon" /> Service Meta</h3>
                     <div className="info-list mt-4">
                       <div className="info-item">
-                        <label>Service Category</label>
-                        <p style={{ color: 'var(--primary)', fontWeight: 600 }}>{selectedTicket.service}</p>
+                        <label>Service Type / Category</label>
+                        <select
+                          className="form-input text-xs"
+                          style={{ color: 'var(--primary)', fontWeight: 700, padding: '0.45rem 0.65rem' }}
+                          value={selectedTicket.rawService || ''}
+                          onChange={onServiceTypeChange}
+                        >
+                          <option value="">Select Service Type...</option>
+                          {serviceCategories.map((cat) => (
+                            <optgroup key={cat.name} label={cat.name}>
+                              {cat.items.map((item) => (
+                                <option key={item.id} value={item.id}>{item.title}</option>
+                              ))}
+                            </optgroup>
+                          ))}
+                          <option value="other">Other</option>
+                          {selectedTicket.rawService &&
+                            !serviceCategories.some((c) => c.items.some((i) => i.id === selectedTicket.rawService)) &&
+                            selectedTicket.rawService !== 'other' && (
+                              <option value={selectedTicket.rawService}>{formatJobType(selectedTicket.rawService)}</option>
+                            )}
+                        </select>
                       </div>
+
+                      <div className="info-item">
+                        <label>Ticket Status</label>
+                        <select
+                          className={`select-badge status-${(selectedTicket.status || 'pending').toLowerCase().replace(/ /g, '-')}`}
+                          value={selectedTicket.status}
+                          onChange={onStatusChange}
+                          style={{ width: '100%' }}
+                        >
+                          {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      </div>
+
+                      <div className="info-item">
+                        <label>Authorization Status</label>
+                        {(() => {
+                          const authStatus = getAuthorizationStatus(selectedTicket);
+                          const authSlug = authStatus.toLowerCase().replace(/ /g, '-');
+                          return (
+                            <div>
+                              <select
+                                className={`form-input text-xs auth-badge ${authSlug}`}
+                                value={authStatus}
+                                onChange={onAuthorizationChange}
+                                style={{ width: '100%', padding: '0.4rem 0.65rem', cursor: 'pointer' }}
+                              >
+                                {AUTHORIZATION_OPTIONS.map((opt) => (
+                                  <option key={opt} value={opt}>{opt}</option>
+                                ))}
+                              </select>
+                              {selectedTicket.acceptedAt && (
+                                <div className="text-xs text-muted" style={{ marginTop: '0.25rem' }}>
+                                  Authorized: {new Date(selectedTicket.acceptedAt).toLocaleDateString()}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      <div className="info-item">
+                        <label>Priority</label>
+                        <select
+                          className={`select-badge priority-${(selectedTicket.priority || 'normal').toLowerCase()}`}
+                          value={selectedTicket.priority}
+                          onChange={onPriorityChange}
+                          style={{ width: '100%' }}
+                        >
+                          {PRIORITY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+                        </select>
+                      </div>
+
                       <div className="info-item">
                         <label>Submission Date</label>
-                        <p>{selectedTicket.date}</p>
+                        <p className="text-sm">{selectedTicket.date}</p>
                       </div>
                       <div className="info-item">
                         <label>Invoice Status</label>
@@ -1615,53 +1923,56 @@ export default function TechDashboard() {
                     </div>
                   </div>
 
-                  {/* Row 2: Comprehensive Intake & Device Information (Organized Layout, Span-3) */}
+                  {/* Row 2: Comprehensive Intake & Device Information (Device-Type Driven, Multi-Line Editable, Span-3) */}
                   <div className="detail-panel glass-panel span-3">
                     {(() => {
                       const parsed = parseIntakeData(selectedTicket);
 
                       if (editingIntake) {
+                        const hasMobileLine = (intakeForm.lines || []).some((l) => isMobileDeviceType(l.type));
                         return (
                           <form onSubmit={handleSaveIntake} className="animate-fade-in">
                             <div className="flex justify-between items-center mb-4">
                               <h4 className="flex items-center gap-2 m-0 text-muted uppercase tracking-widest text-xs font-bold">
-                                <Pencil size={15} /> Edit Intake Information
+                                <Pencil size={15} /> Edit Device Inventory &amp; Intake Details
                               </h4>
                               <div className="flex gap-2">
                                 <button type="submit" className="button small-btn" disabled={savingIntake}>{savingIntake ? 'Saving...' : 'Save Changes'}</button>
                                 <button type="button" className="button secondary small-btn" onClick={() => setEditingIntake(false)}>Cancel</button>
                               </div>
                             </div>
-                            <div className="form-grid grid-cols-3">
-                              <div className="form-group">
-                                <label className="form-label text-xs">Device Type</label>
-                                <select className="form-input text-sm" value={intakeForm.deviceType} onChange={e=>setIntakeForm({...intakeForm, deviceType: e.target.value})}>
-                                  <option value="">Select...</option>
-                                  <option value="Smartphone">Smartphone</option>
-                                  <option value="Tablet">Tablet</option>
-                                  <option value="Laptop">Laptop</option>
-                                  <option value="Desktop">Desktop</option>
-                                  <option value="Other">Other</option>
+
+                            <DeviceLineEditor
+                              lines={intakeForm.lines || []}
+                              onChange={(nextLines) => setIntakeForm({ ...intakeForm, lines: nextLines })}
+                              title="Devices & Lines"
+                              subtitle="Changing device type dynamically switches between Mobile (IMEI/ICCID/Carrier) and Computer (CPU/GPU/RAM/Storage/Ports/Networking) fields."
+                            />
+
+                            {hasMobileLine && (
+                              <div className="form-group mt-4">
+                                <label className="form-label text-xs">Eligible for Carrier Unlock?</label>
+                                <select
+                                  className="form-input text-sm"
+                                  style={{ maxWidth: '240px' }}
+                                  value={intakeForm.eligibleForUnlock || 'unsure'}
+                                  onChange={(e) => setIntakeForm({ ...intakeForm, eligibleForUnlock: e.target.value })}
+                                >
+                                  <option value="yes">Yes</option>
+                                  <option value="no">No</option>
+                                  <option value="unsure">Unsure</option>
                                 </select>
                               </div>
-                              <div className="form-group"><label className="form-label text-xs">Brand</label><input type="text" className="form-input text-sm" value={intakeForm.brand} onChange={e=>setIntakeForm({...intakeForm, brand: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Model</label><input type="text" className="form-input text-sm" value={intakeForm.model} onChange={e=>setIntakeForm({...intakeForm, model: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Operating System</label><input type="text" className="form-input text-sm" value={intakeForm.os} onChange={e=>setIntakeForm({...intakeForm, os: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Service Provider</label><input type="text" className="form-input text-sm" value={intakeForm.provider} onChange={e=>setIntakeForm({...intakeForm, provider: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Lock Status</label><input type="text" className="form-input text-sm" value={intakeForm.lockStatus} onChange={e=>setIntakeForm({...intakeForm, lockStatus: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">IMEI 1 (Primary)</label><input type="text" className="form-input text-sm monospace" value={intakeForm.imei} onChange={e=>setIntakeForm({...intakeForm, imei: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">IMEI 2 (Secondary)</label><input type="text" className="form-input text-sm monospace" value={intakeForm.imei2} onChange={e=>setIntakeForm({...intakeForm, imei2: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">ICCID 1 (Primary SIM)</label><input type="text" className="form-input text-sm monospace" value={intakeForm.iccid} onChange={e=>setIntakeForm({...intakeForm, iccid: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">ICCID 2 (SIM 2)</label><input type="text" className="form-input text-sm monospace" value={intakeForm.iccid2} onChange={e=>setIntakeForm({...intakeForm, iccid2: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Plan Type</label><input type="text" className="form-input text-sm" value={intakeForm.planType} onChange={e=>setIntakeForm({...intakeForm, planType: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Plan Name</label><input type="text" className="form-input text-sm" value={intakeForm.planName} onChange={e=>setIntakeForm({...intakeForm, planName: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Data Allowance</label><input type="text" className="form-input text-sm" value={intakeForm.dataAllowance} onChange={e=>setIntakeForm({...intakeForm, dataAllowance: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Monthly Cost</label><input type="text" className="form-input text-sm" value={intakeForm.planPrice} onChange={e=>setIntakeForm({...intakeForm, planPrice: e.target.value})} /></div>
-                              <div className="form-group"><label className="form-label text-xs">Line Phone Number</label><input type="text" className="form-input text-sm" value={intakeForm.phoneNumber} onChange={e=>setIntakeForm({...intakeForm, phoneNumber: e.target.value})} /></div>
-                            </div>
+                            )}
+
                             <div className="form-group mt-3">
                               <label className="form-label text-xs">Client Remarks &amp; Notes</label>
-                              <textarea className="form-input text-sm" rows="3" value={intakeForm.notes} onChange={e=>setIntakeForm({...intakeForm, notes: e.target.value})}></textarea>
+                              <textarea
+                                className="form-input text-sm"
+                                rows="3"
+                                value={intakeForm.notes || ''}
+                                onChange={(e) => setIntakeForm({ ...intakeForm, notes: e.target.value })}
+                              />
                             </div>
                             <div className="flex gap-2 mt-4 justify-end">
                               <button type="submit" className="button" disabled={savingIntake}>{savingIntake ? 'Saving...' : 'Save Changes'}</button>
@@ -1671,6 +1982,8 @@ export default function TechDashboard() {
                         );
                       }
 
+                      const hasMobileLine = parsed.lines.some((l) => isMobileDeviceType(l.type));
+
                       return (
                         <div>
                           <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
@@ -1678,19 +1991,9 @@ export default function TechDashboard() {
                               <h4 className="flex items-center gap-2 m-0 text-muted uppercase tracking-widest text-xs font-bold">
                                 <ClipboardList size={16} /> Comprehensive Intake &amp; Device Inventory
                               </h4>
-                              {parsed.eligibleForUnlock !== undefined && (
-                                <span className="status-badge" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', border: '1px solid rgba(96, 165, 250, 0.3)', fontSize: '0.72rem', padding: '2px 8px' }}>
+                              {hasMobileLine && parsed.eligibleForUnlock !== undefined && (
+                                <span className="dev-badge blue">
                                   Unlock Eligible: {parsed.eligibleForUnlock === true || parsed.eligibleForUnlock === 'yes' ? 'Yes' : parsed.eligibleForUnlock === false || parsed.eligibleForUnlock === 'no' ? 'No' : 'Unsure'}
-                                </span>
-                              )}
-                              {parsed.snapMedicaid && (
-                                <span className="status-badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.72rem', padding: '2px 8px' }}>
-                                  SNAP/Medicaid: {parsed.snapMedicaid}
-                                </span>
-                              )}
-                              {parsed.hardshipFinancing && (
-                                <span className="status-badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.3)', fontSize: '0.72rem', padding: '2px 8px' }}>
-                                  Hardship Assistance Requested
                                 </span>
                               )}
                             </div>
@@ -1699,160 +2002,15 @@ export default function TechDashboard() {
                             </button>
                           </div>
 
-                          {/* Device Lines - Table with Repeating Sections */}
-                          <div className="per-line-devices-container flex flex-col gap-4 mb-4">
-                            {parsed.lines.map((line, idx) => (
-                              <div key={line.id || idx} className="glass-panel overflow-hidden" style={{ border: "1px solid rgba(255, 255, 255, 0.1)", borderRadius: "8px", background: "rgba(0, 0, 0, 0.25)" }}>
-                                <div className="flex justify-between items-center px-4 py-2.5 bg-white/5 border-b border-white/10 flex-wrap gap-2">
-                                  <span className="font-bold text-sm text-primary flex items-center gap-2">
-                                    <Smartphone size={16} />
-                                    {idx === 0 ? "Primary Device / Line" : `Device / Line #${idx + 1}`}: {line.brand} {line.model || ""} ({line.type || "Smartphone"})
-                                  </span>
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    {line.phoneNumber && (
-                                      <span className="text-xs font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                                        📞 {line.phoneNumber}
-                                      </span>
-                                    )}
-                                    {line.lockStatus && (
-                                      <span className="status-badge" style={{ fontSize: "0.72rem", padding: "2px 8px" }}>
-                                        Lock: {line.lockStatus}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
+                          <DeviceLineDisplay
+                            lines={parsed.lines}
+                            copiedFieldId={copiedFieldId}
+                            onCopy={handleCopyText}
+                          />
 
-                                <div className="overflow-x-auto">
-                                  <table className="w-full text-xs text-left" style={{ borderCollapse: "collapse" }}>
-                                    <tbody>
-                                      {/* Repeating Section: Hardware Identifiers */}
-                                      <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                                        <th colSpan={4} className="py-1.5 px-4 text-muted uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
-                                          Hardware Identifiers
-                                        </th>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium" style={{ width: "20%" }}>IMEI 1 (Primary)</td>
-                                        <td className="py-2 px-4 font-mono" style={{ width: "30%" }}>
-                                          <div className="identifier-pill">
-                                            <span>{line.imei || "—"}</span>
-                                            {line.imei && (
-                                              <button type="button" onClick={() => handleCopyText(line.imei, `imei1-${idx}`)} className="copy-mini-btn" title="Copy IMEI 1">
-                                                {copiedFieldId === `imei1-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                                {copiedFieldId === `imei1-${idx}` ? "Copied" : "Copy"}
-                                              </button>
-                                            )}
-                                          </div>
-                                        </td>
-                                        <td className="py-2 px-4 text-muted font-medium" style={{ width: "20%" }}>IMEI 2 (eSIM)</td>
-                                        <td className="py-2 px-4 font-mono" style={{ width: "30%" }}>
-                                          <div className="identifier-pill">
-                                            <span>{line.imei2 || "—"}</span>
-                                            {line.imei2 && (
-                                              <button type="button" onClick={() => handleCopyText(line.imei2, `imei2-${idx}`)} className="copy-mini-btn" title="Copy IMEI 2">
-                                                {copiedFieldId === `imei2-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                                {copiedFieldId === `imei2-${idx}` ? "Copied" : "Copy"}
-                                              </button>
-                                            )}
-                                          </div>
-                                        </td>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium">ICCID 1 (SIM)</td>
-                                        <td className="py-2 px-4 font-mono">
-                                          <div className="identifier-pill">
-                                            <span>{line.iccid || "—"}</span>
-                                            {line.iccid && (
-                                              <button type="button" onClick={() => handleCopyText(line.iccid, `iccid1-${idx}`)} className="copy-mini-btn" title="Copy ICCID 1">
-                                                {copiedFieldId === `iccid1-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                                {copiedFieldId === `iccid1-${idx}` ? "Copied" : "Copy"}
-                                              </button>
-                                            )}
-                                          </div>
-                                        </td>
-                                        <td className="py-2 px-4 text-muted font-medium">ICCID 2 (SIM 2)</td>
-                                        <td className="py-2 px-4 font-mono">
-                                          <div className="identifier-pill">
-                                            <span>{line.iccid2 || "—"}</span>
-                                            {line.iccid2 && (
-                                              <button type="button" onClick={() => handleCopyText(line.iccid2, `iccid2-${idx}`)} className="copy-mini-btn" title="Copy ICCID 2">
-                                                {copiedFieldId === `iccid2-${idx}` ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                                {copiedFieldId === `iccid2-${idx}` ? "Copied" : "Copy"}
-                                              </button>
-                                            )}
-                                          </div>
-                                        </td>
-                                      </tr>
-
-                                      {/* Repeating Section: Device Specifications */}
-                                      <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                                        <th colSpan={4} className="py-1.5 px-4 text-muted uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
-                                          Device Specifications
-                                        </th>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium">Brand &amp; Model</td>
-                                        <td className="py-2 px-4 font-medium">{line.brand} {line.model || "—"}</td>
-                                        <td className="py-2 px-4 text-muted font-medium">Operating System</td>
-                                        <td className="py-2 px-4">{line.os || "—"}</td>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium">SIM Format</td>
-                                        <td className="py-2 px-4">{line.simType || "Physical / Digital"}</td>
-                                        <td className="py-2 px-4 text-muted font-medium">Lock Status</td>
-                                        <td className="py-2 px-4">{line.lockStatus || "—"}</td>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium">Amount Owed / Upgrade</td>
-                                        <td className="py-2 px-4">{line.amountOwed || "$0"} {line.upgradeEligible && `(Upgrade: ${line.upgradeEligible})`}</td>
-                                        <td className="py-2 px-4 text-muted font-medium">Managed Status</td>
-                                        <td className="py-2 px-4">{line.managed || "Personal"}</td>
-                                      </tr>
-
-                                      {/* Repeating Section: Service & Plan Details */}
-                                      <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                                        <th colSpan={4} className="py-1.5 px-4 text-muted uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
-                                          Service &amp; Plan Details
-                                        </th>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium">Carrier / Provider</td>
-                                        <td className="py-2 px-4 font-semibold text-emerald-400">{line.provider || "—"}</td>
-                                        <td className="py-2 px-4 text-muted font-medium">Line Phone Number</td>
-                                        <td className="py-2 px-4 font-mono">{line.phoneNumber || "—"}</td>
-                                      </tr>
-                                      <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                                        <td className="py-2 px-4 text-muted font-medium">Plan Type &amp; Name</td>
-                                        <td className="py-2 px-4">{line.planType || "—"} {line.planName && `(${line.planName})`}</td>
-                                        <td className="py-2 px-4 text-muted font-medium">Data Allowance &amp; Cost</td>
-                                        <td className="py-2 px-4">{line.dataAllowance || "—"} {line.planPrice && `• ${line.planPrice}`}</td>
-                                      </tr>
-
-                                      {/* Repeating Section: Redemption & SIM Kit (if present) */}
-                                      {(line.hasServicePin || line.hasSimKit) && (
-                                        <>
-                                          <tr style={{ background: "rgba(255, 107, 0, 0.08)", borderBottom: "1px solid rgba(255, 107, 0, 0.2)" }}>
-                                            <th colSpan={4} className="py-1.5 px-4 text-primary uppercase tracking-wider font-bold" style={{ fontSize: "0.7rem" }}>
-                                              Redemption &amp; SIM Kit Information {line.hasSimKit && "• [SIM Kit on Hand]"}
-                                            </th>
-                                          </tr>
-                                          <tr>
-                                            <td className="py-2 px-4 text-muted font-medium">Service PIN</td>
-                                            <td className="py-2 px-4 font-mono font-medium text-amber-400">{line.servicePin || "—"}</td>
-                                            <td className="py-2 px-4 text-muted font-medium">PIN Provider / Plan</td>
-                                            <td className="py-2 px-4">{line.servicePinProvider || line.provider || "—"} {line.servicePinPlan && `(${line.servicePinPlan})`} {line.servicePinPrice && `• ${line.servicePinPrice}`}</td>
-                                          </tr>
-                                        </>
-                                      )}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
                           {/* Porting Details Card if present */}
                           {parsed.portingDetails && (
-                            <div className="intake-device-card" style={{ borderColor: 'rgba(59, 130, 246, 0.3)', background: 'rgba(59, 130, 246, 0.05)' }}>
+                            <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(59, 130, 246, 0.3)', background: 'rgba(59, 130, 246, 0.05)' }}>
                               <div className="intake-group-title" style={{ color: '#60a5fa' }}>Number Porting Information</div>
                               <div className="text-xs leading-relaxed text-gray-300 font-mono whitespace-pre-wrap">{parsed.portingDetails}</div>
                             </div>
@@ -1860,7 +2018,7 @@ export default function TechDashboard() {
 
                           {/* Audit Details Card if present */}
                           {parsed.auditDetails && (
-                            <div className="intake-device-card" style={{ borderColor: 'rgba(168, 85, 247, 0.3)', background: 'rgba(168, 85, 247, 0.05)' }}>
+                            <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(168, 85, 247, 0.3)', background: 'rgba(168, 85, 247, 0.05)' }}>
                               <div className="flex justify-between items-center mb-2">
                                 <div className="intake-group-title" style={{ color: '#c084fc', margin: 0 }}>Cost-Saving Audit Questionnaire</div>
                                 <button
@@ -2106,275 +2264,15 @@ export default function TechDashboard() {
                     </div>
                   </div>
 
-                  {/* Row 3: Service Progress Log */}
-                  <div className="detail-panel glass-panel span-2">
-                    <div
-                      className="flex justify-between items-center mb-4"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => setEventsOpen(o => !o)}
-                    >
-                      <h3 className="text-emerald-400"><Clock size={18} className="panel-icon" /> Service Progress Log</h3>
-                      {eventsOpen ? <ChevronUp size={20} className="text-muted" /> : <ChevronDown size={20} className="text-muted" />}
-                    </div>
-                    {eventsOpen && (
-                      <div className="mt-4 overflow-x-auto">
-                         <table className="quotes-table w-full text-xs">
-                           <thead>
-                             <tr>
-                               <th style={{width: '130px'}}>Type</th>
-                               <th style={{width: '100px'}}>Status</th>
-                               <th>Note / Entry</th>
-                               <th style={{width: '140px'}}>Timestamp</th>
-                               <th style={{width: '80px'}}>Actions</th>
-                             </tr>
-                           </thead>
-                           <tbody>
-                             {events.length === 0 ? (
-                               <tr><td colSpan={5} className="text-muted text-center py-4">No progress entries yet.</td></tr>
-                             ) : (
-                               events.map(ev => {
-                                 const isEditing = editingEventId === ev.id;
-                                 const isSummary = ev.note && ev.note.includes('[Summary]');
-                                 const cleanDisplayNote = ev.note ? ev.note.replace(/\[Summary\]\s*/g, '') : '';
-
-                                 if (isEditing) {
-                                   return (
-                                     <tr key={ev.id} style={{ background: 'rgba(255,255,255,0.04)' }}>
-                                       <td colSpan={5} className="p-3">
-                                         <form onSubmit={(e) => { e.preventDefault(); handleEditEventSave(ev.id); }} className="flex flex-col gap-2">
-                                           <div className="flex flex-wrap items-center gap-2">
-                                             <select
-                                               className="form-input text-xs"
-                                               style={{ width: '140px' }}
-                                               value={editEventType}
-                                               onChange={e => setEditEventType(e.target.value)}
-                                             >
-                                               {EVENT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                                             </select>
-                                             <select
-                                               className="form-input text-xs"
-                                               style={{ width: '110px' }}
-                                               value={editEventStatus}
-                                               onChange={e => setEditEventStatus(e.target.value)}
-                                             >
-                                               {EVENT_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                                             </select>
-                                             <label className="checkbox-label text-xs flex items-center gap-1 cursor-pointer">
-                                               <input
-                                                 type="checkbox"
-                                                 checked={editIncludeInSummary}
-                                                 onChange={e => setEditIncludeInSummary(e.target.checked)}
-                                               />
-                                               <span className="text-gray-300 font-medium">Include in Summary</span>
-                                             </label>
-                                           </div>
-                                           <div className="flex gap-2">
-                                             <input
-                                               type="text"
-                                               className="form-input text-xs flex-1"
-                                               value={editEventNote}
-                                               onChange={e => setEditEventNote(e.target.value)}
-                                               placeholder="Edit progress note..."
-                                               required
-                                             />
-                                             <button type="submit" className="button small-btn" disabled={eventUpdating} title="Save changes">
-                                               Save
-                                             </button>
-                                             <button type="button" onClick={() => setEditingEventId(null)} className="button secondary small-btn" title="Cancel">
-                                               Cancel
-                                             </button>
-                                           </div>
-                                         </form>
-                                       </td>
-                                     </tr>
-                                   );
-                                 }
-
-                                 const typeSlug = (ev.event_type || 'note').toLowerCase().replace(/[\/\s]+/g, '-');
-
-                                 return (
-                                   <tr key={ev.id}>
-                                     <td>
-                                       <span className={`event-type-badge event-type-${typeSlug}`}>
-                                         {ev.event_type}
-                                       </span>
-                                     </td>
-                                      <td>
-                                        {ev.status && ev.status !== 'None' ? (
-                                          <span className={'status-badge event-status-' + (ev.status || '').toLowerCase()}>{ev.status}</span>
-                                        ) : (
-                                          <span className="text-muted" style={{fontSize:'0.7rem'}}>—</span>
-                                        )}
-                                      </td>
-                                     <td>
-                                       <div className="flex items-center gap-2 flex-wrap">
-                                         <span>{cleanDisplayNote}</span>
-                                         {isSummary && (
-                                           <span className="summary-indicator-badge" title="Flagged for inclusion in Service Summary">
-                                             📄 Summary
-                                           </span>
-                                         )}
-                                       </div>
-                                     </td>
-                                     <td className="text-muted">{new Date(ev.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td>
-                                     <td>
-                                       <div className="flex gap-1">
-                                         <button onClick={() => startEditEvent(ev)} className="icon-button" title="Edit this entry"><Pencil size={14}/></button>
-                                         <button onClick={() => handleDeleteEvent(ev.id)} className="icon-button text-error" title="Delete entry"><Trash2 size={14}/></button>
-                                       </div>
-                                     </td>
-                                   </tr>
-                                 );
-                               })
-                             )}
-                           </tbody>
-                         </table>
-
-                         {/* Add Event Form with Specialized Credential/Account inputs */}
-                         <form onSubmit={handleAddEvent} className="mt-4 p-3 glass-panel" style={{ background: 'rgba(255,255,255,0.02)', borderRadius: '6px' }}>
-                           <div className="flex flex-wrap items-center gap-2 mb-2">
-                             <span className="text-xs font-bold text-gray-300">Add Log Entry:</span>
-                             <select className="form-input text-xs" style={{width:'150px'}} value={eventType} onChange={e=>setEventType(e.target.value)}>
-                               {EVENT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                             </select>
-                             <select className="form-input text-xs" style={{width:'110px'}} value={eventStatus} onChange={e=>setEventStatus(e.target.value)}>
-                               {EVENT_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                             </select>
-                             <label className="checkbox-label text-xs flex items-center gap-1 cursor-pointer">
-                               <input
-                                 type="checkbox"
-                                 checked={eventIncludeInSummary}
-                                 onChange={e => setEventIncludeInSummary(e.target.checked)}
-                               />
-                               <span className="text-gray-300 font-medium">Include in Summary</span>
-                             </label>
-                           </div>
-
-                           {/* Specialized Form for Credentials */}
-                           {eventType === 'Credentials' && (
-                             <div className="form-grid grid-cols-3 gap-2 mt-2 pt-2" style={{ borderTop: '1px dashed rgba(255,255,255,0.1)' }}>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">User ID / Login</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs"
-                                   placeholder="Username or email"
-                                   value={eventUserId}
-                                   onChange={e => setEventUserId(e.target.value)}
-                                   required
-                                 />
-                               </div>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">Password / PIN</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs monospace"
-                                   placeholder="Password or PIN"
-                                   value={eventPassword}
-                                   onChange={e => setEventPassword(e.target.value)}
-                                   required
-                                 />
-                               </div>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">Notes / Details</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs"
-                                   placeholder="Account context / notes"
-                                   value={eventCredNotes}
-                                   onChange={e => setEventCredNotes(e.target.value)}
-                                 />
-                               </div>
-                             </div>
-                           )}
-
-                           {/* Specialized Form for Account */}
-                           {eventType === 'Account' && (
-                             <div className="form-grid grid-cols-3 gap-2 mt-2 pt-2" style={{ borderTop: '1px dashed rgba(255,255,255,0.1)' }}>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">App / Site</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs"
-                                   placeholder="e.g. Gmail, Verizon, Apple"
-                                   value={accountApp}
-                                   onChange={e => setAccountApp(e.target.value)}
-                                   required
-                                 />
-                               </div>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">Account Status</label>
-                                 <select
-                                   className="form-input text-xs"
-                                   value={accountStatus}
-                                   onChange={e => setAccountStatus(e.target.value)}
-                                 >
-                                   <option value="New">New</option>
-                                   <option value="Updated">Updated</option>
-                                   <option value="Recovered">Recovered</option>
-                                 </select>
-                               </div>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">User ID / Username</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs"
-                                   placeholder="User ID or Email"
-                                   value={accountUserId}
-                                   onChange={e => setAccountUserId(e.target.value)}
-                                   required
-                                 />
-                               </div>
-                               <div className="form-group mb-0">
-                                 <label className="form-label text-xs">Password / PIN</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs monospace"
-                                   placeholder="Password or PIN"
-                                   value={accountPassword}
-                                   onChange={e => setAccountPassword(e.target.value)}
-                                 />
-                               </div>
-                               <div className="form-group mb-0 span-2">
-                                 <label className="form-label text-xs">Account Notes</label>
-                                 <input
-                                   type="text"
-                                   className="form-input text-xs"
-                                   placeholder="Additional recovery details / notes"
-                                   value={accountNotes}
-                                   onChange={e => setAccountNotes(e.target.value)}
-                                 />
-                               </div>
-                             </div>
-                           )}
-
-                           {/* Standard Text Note Input */}
-                           {eventType !== 'Credentials' && eventType !== 'Account' && (
-                             <div className="flex gap-2 mt-2">
-                               <input
-                                 type="text"
-                                 className="form-input text-xs flex-1"
-                                 placeholder={eventType === 'Outcome' ? "Describe service outcome..." : eventType === 'Recommendations' ? "Add follow-up recommendation..." : "Add progress note..."}
-                                 value={eventNote}
-                                 onChange={e=>setEventNote(e.target.value)}
-                               />
-                               <button type="submit" className="button small-btn" disabled={addingEvent} title="Add Entry">
-                                 <Plus size={14}/> Add Entry
-                               </button>
-                             </div>
-                           )}
-
-                           {(eventType === 'Credentials' || eventType === 'Account') && (
-                             <div className="flex justify-end mt-3">
-                               <button type="submit" className="button small-btn" disabled={addingEvent}>
-                                 <Plus size={14}/> Add to Log &amp; Auto-Sync to Credentials
-                               </button>
-                             </div>
-                           )}
-                         </form>
-                      </div>
-                    )}
-                  </div>
+                  {/* Row 3: Redesigned Service Progress Log */}
+                  <ServiceLogPanel
+                    ticket={selectedTicket}
+                    events={events}
+                    clientProfile={clientProfile}
+                    onEventsChanged={() => fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {})}
+                    onCredentialsSynced={handleCredentialsSyncedFromLog}
+                    onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
+                  />
 
                   {/* Files Panel with Upload Button */}
                   <div className="detail-panel glass-panel">
@@ -2401,8 +2299,8 @@ export default function TechDashboard() {
                       <ul className="file-list">
                          {files.length === 0 ? <li className="text-muted text-xs py-2">No files attached yet.</li> : files.map(f => (
                            <li key={f.id} className="file-item p-2 flex justify-between items-center">
-                             <span className="file-name text-xs truncate max-w-[200px]" title={f.name}>{f.name}</span>
-                             <a href={f.url} target="_blank" rel="noreferrer" className="icon-button" title="Download"><Download size={14}/></a>
+                             <span className="file-name text-xs truncate max-w-[200px]" title={f.file_name || f.name}>{f.file_name || f.name}</span>
+                             <a href={f.storage_path || f.url} target="_blank" rel="noreferrer" className="icon-button" title="Download"><Download size={14}/></a>
                            </li>
                          ))}
                       </ul>

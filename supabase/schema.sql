@@ -23,6 +23,8 @@ create table if not exists public.quotes (
   hardship_financing boolean default false,
   hardship_details text,
   description text not null,
+  intake jsonb default '{}'::jsonb,
+  address text,
   ticket_code text
 );
 
@@ -128,7 +130,10 @@ create table if not exists public.ticket_events (
   created_at timestamptz not null default now(),
   ticket_id uuid not null references public.tickets (id) on delete cascade,
   event_type text not null,
-  note text not null
+  note text not null,
+  status text,
+  metadata jsonb default '{}'::jsonb,
+  include_in_summary boolean default true
 );
 
 create index if not exists ticket_events_ticket_id_idx on public.ticket_events (ticket_id);
@@ -193,6 +198,37 @@ drop policy if exists "Admin full control of ticket attachments" on storage.obje
 create policy "Admin full control of ticket attachments" on storage.objects
   for all using (bucket_id = 'ticket-attachments' and auth.jwt() ->> 'email' = 'jmcc5271@gmail.com');
 
+-- ─── Client Profiles ────────────────────────────────────────────────────────
+create table if not exists public.client_profiles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid unique references auth.users(id) on delete set null,
+  email text not null unique,
+  name text,
+  phone text,
+  address text,
+  snap_medicaid text,
+  hardship_financing boolean default false,
+  hardship_details text,
+  child_info jsonb not null default '[]'::jsonb,
+  devices jsonb not null default '[]'::jsonb,
+  accounts jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists client_profiles_email_lower_idx on public.client_profiles (lower(email));
+alter table public.client_profiles enable row level security;
+
+drop policy if exists "admin_all_client_profiles" on public.client_profiles;
+create policy "admin_all_client_profiles" on public.client_profiles for all
+  using (auth.jwt() ->> 'email' = 'jmcc5271@gmail.com')
+  with check (auth.jwt() ->> 'email' = 'jmcc5271@gmail.com');
+
+drop policy if exists "client_own_profile" on public.client_profiles;
+create policy "client_own_profile" on public.client_profiles for all
+  using (lower(auth.jwt() ->> 'email') = lower(email))
+  with check (lower(auth.jwt() ->> 'email') = lower(email));
+
 -- Realtime: broadcast inserts/updates/deletes to subscribed clients.
 alter publication supabase_realtime add table public.tickets;
 alter publication supabase_realtime add table public.messages;
@@ -204,5 +240,8 @@ begin
   exception when duplicate_object then null; end;
   begin
     alter publication supabase_realtime add table public.ticket_files;
+  exception when duplicate_object then null; end;
+  begin
+    alter publication supabase_realtime add table public.client_profiles;
   exception when duplicate_object then null; end;
 end $$;

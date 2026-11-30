@@ -1,28 +1,39 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { insertQuote, BACKEND_NOT_CONFIGURED } from '../api/data';
+import {
+  insertQuote,
+  fetchClientProfileByEmail,
+  syncDevicesToClientProfile,
+  BACKEND_NOT_CONFIGURED,
+} from '../api/data';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatPhone } from '../lib/formatPhone';
 import { generateTicketCode } from '../lib/ticketCode';
+import { serviceCategories } from '../lib/services';
+import { useAuth } from '../context/AuthContext.jsx';
+import DeviceLineEditor from '../components/DeviceLineEditor';
+import {
+  createInitialDeviceLine,
+  normalizeDeviceLine,
+  extractChildList,
+  formatDeviceLineSummaryText,
+  isMobileDeviceType,
+} from '../lib/deviceSchema';
 import './QuoteRequest.css';
-
-const DEVICE_TYPES = ['Smartphone', 'Tablet', 'Laptop', 'Desktop', 'Other'];
 
 export default function QuoteRequest() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [deviceLines, setDeviceLines] = useState([createInitialDeviceLine('Smartphone')]);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
     service: '',
     requestType: 'price_quote',
-    deviceType: '',
-    brand: '',
-    model: '',
-    os: '',
     priority: 'Normal',
     preferredContact: 'Email',
     snapMedicaid: '',
@@ -42,6 +53,39 @@ export default function QuoteRequest() {
     }
   }, [location]);
 
+  // Pre-fill from client profile when signed in
+  useEffect(() => {
+    if (!user?.email || !isSupabaseConfigured()) return;
+    let cancelled = false;
+    fetchClientProfileByEmail(user.email)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        setFormData((prev) => ({
+          ...prev,
+          name: prev.name || profile.name || '',
+          email: prev.email || profile.email || user.email,
+          phone: prev.phone || profile.phone || '',
+          address: prev.address || profile.address || '',
+          snapMedicaid: prev.snapMedicaid || profile.snap_medicaid || '',
+          hardshipFinancing: prev.hardshipFinancing || Boolean(profile.hardship_financing),
+          hardshipDetails: prev.hardshipDetails || profile.hardship_details || '',
+        }));
+        if (Array.isArray(profile.devices) && profile.devices.length > 0) {
+          setDeviceLines((prev) => {
+            const firstEmpty =
+              prev.length === 1 &&
+              !prev[0].brand &&
+              !prev[0].model &&
+              !prev[0].imei &&
+              !prev[0].cpu;
+            return firstEmpty ? profile.devices.map((d, i) => normalizeDeviceLine(d, i)) : prev;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.email]);
+
   const set = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
 
   const handleSubmit = async (e) => {
@@ -54,6 +98,20 @@ export default function QuoteRequest() {
     setSubmitting(true);
     try {
       const ticketCode = generateTicketCode();
+      const primaryLine = deviceLines[0] || {};
+      const childInfo = extractChildList(deviceLines);
+      const hasAnyDeviceDetail = deviceLines.some(
+        (l) => l.brand || l.model || l.cpu || l.ram || l.storage || l.imei || l.provider || l.managed === 'Parental'
+      );
+
+      let finalDescription = formData.description || '';
+      if (formData.landlineProvider) {
+        finalDescription += `\n\n--- Landline Service Details ---\nLandline Provider: ${formData.landlineProvider}`;
+      }
+      if (hasAnyDeviceDetail) {
+        finalDescription += `\n\n--- Per-Line Device & Service Details ---\n${deviceLines.map((l, idx) => formatDeviceLineSummaryText(l, idx)).join('\n')}`;
+      }
+
       await insertQuote({
         name: formData.name.trim(),
         email: formData.email.trim().toLowerCase(),
@@ -61,21 +119,40 @@ export default function QuoteRequest() {
         address: formData.address ? formData.address.trim() : null,
         service: formData.service,
         request_type: formData.requestType,
-        device_type: formData.deviceType || null,
-        brand: formData.brand || null,
-        model: formData.model || null,
-        os: formData.os || null,
+        device_type: primaryLine.type || null,
+        brand: primaryLine.brand || null,
+        model: primaryLine.model || null,
+        os: primaryLine.os || null,
         priority: formData.priority,
         preferred_contact: formData.preferredContact,
         snap_medicaid: formData.snapMedicaid,
         hardship_financing: formData.hardshipFinancing,
         hardship_details: formData.hardshipDetails || null,
-        description: formData.landlineProvider 
-          ? `${formData.description}\n\n--- Landline Service Details ---\nLandline Provider: ${formData.landlineProvider}`
-          : formData.description,
-        eligible_for_unlock: formData.eligibleForUnlock === 'yes',
+        description: finalDescription,
+        eligible_for_unlock: deviceLines.some((l) => isMobileDeviceType(l.type)) && formData.eligibleForUnlock === 'yes',
         ticket_code: ticketCode,
+        intake: {
+          lines: deviceLines,
+          childInfo,
+          landlineProvider: formData.landlineProvider || null,
+        },
       });
+
+      await syncDevicesToClientProfile(
+        user?.email || formData.email,
+        deviceLines,
+        {
+          name: formData.name.trim(),
+          phone: formData.phone.trim(),
+          address: formData.address ? formData.address.trim() : null,
+          snap_medicaid: formData.snapMedicaid || null,
+          hardship_financing: formData.hardshipFinancing,
+          hardship_details: formData.hardshipDetails || null,
+          child_info: childInfo,
+        },
+        { createIfMissing: Boolean(user?.email), userId: user?.id || null }
+      );
+
       navigate('/success', { state: { ticketCode, type: 'info_request' } });
     } catch (err) {
       const msg =
@@ -88,7 +165,7 @@ export default function QuoteRequest() {
     }
   };
 
-  const showUnlockQuestion = formData.deviceType === 'Smartphone' || formData.deviceType === 'Tablet';
+  const showUnlockQuestion = deviceLines.some((l) => isMobileDeviceType(l.type));
 
   return (
     <div className="quote-page page-container animate-fade-in">
@@ -173,22 +250,8 @@ export default function QuoteRequest() {
             </div>
           </div>
 
-          {/* ─── Row 3: Device Type + Service Type ─── */}
+          {/* ─── Row 3: Service Type + Preferred Contact ─── */}
           <div className="form-row">
-            <div className="form-group">
-              <label className="form-label">Device Type *</label>
-              <select
-                className="form-input"
-                required
-                value={formData.deviceType}
-                onChange={e => set('deviceType', e.target.value)}
-              >
-                <option value="" disabled>Select device type...</option>
-                {DEVICE_TYPES.map(t => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-            </div>
             <div className="form-group">
               <label className="form-label">Service Type</label>
               <select
@@ -197,83 +260,46 @@ export default function QuoteRequest() {
                 onChange={e => set('service', e.target.value)}
               >
                 <option value="">Choose a service (optional)...</option>
-                <optgroup label="Benefit Navigation">
-                  <option value="cost-saving-audit">Cost-Saving Audit — $35</option>
-                </optgroup>
-                <optgroup label="Digital Strategy">
-                  <option value="content-creation">Content Creation/Editing — $50/hr</option>
-                  <option value="ai-prompt-engineering">AI &amp; Prompt Engineering — $75</option>
-                  <option value="app-development">App Development — $90/hr</option>
-                  <option value="process-automation">Process Automation — $50/hr</option>
-                  <option value="database-schema">Database Schema Management — $90/hr</option>
-                </optgroup>
-                <optgroup label="Data &amp; Cloud">
-                  <option value="cloud-storage-setup">Cloud Storage Setup — $40</option>
-                  <option value="file-structure-sync">File Structure/Tagging/Sync — $65</option>
-                  <option value="self-hosted-app">Self-Hosted App Config — $100</option>
-                </optgroup>
-                <optgroup label="Identity &amp; Security">
-                  <option value="account-email-sso">Account/Email/SSO Setup — $30</option>
-                  <option value="password-manager">Password Manager Setup — $50</option>
-                  <option value="voip-setup">VOIP Service Setup — $60</option>
-                  <option value="screen-lock-bypass">Screen Lock Bypass — $25</option>
-                </optgroup>
-                <optgroup label="Device Maintenance">
-                  <option value="factory-reset">Device Factory Reset — $25</option>
-                  <option value="initial-device-setup">Initial Device Setup — $40</option>
-                  <option value="backup-restore">Backup &amp; Restore — $45</option>
-                  <option value="os-install-upgrade">Install/Upgrade OS — $40</option>
-                </optgroup>
-                <optgroup label="Mobile &amp; Carrier Services">
-                  <option value="landline-to-mobile">Landline to Mobile Porting — $30</option>
-                  <option value="psim-esim-install">Install/Change pSIM or eSIM — $20</option>
-                  <option value="switch-carriers">Switch Mobile Carriers — $30</option>
-                  <option value="activate-mobile">Activate/Reactivate Mobile Service — $10</option>
-                  <option value="carrier-unlocking">Carrier Unlocking — $25</option>
-                </optgroup>
-                <optgroup label="Smart Home &amp; IoT">
-                  <option value="smart-home-setup">Smart Home Setup/Device Integration — $50/hr</option>
-                </optgroup>
+                {serviceCategories.map((cat) => (
+                  <optgroup key={cat.name} label={cat.name}>
+                    {cat.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}{item.price ? ` — ${item.price}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value="landline-to-mobile">Landline to Mobile Porting — $30</option>
                 <option value="other">Other / Custom</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Preferred Contact Method</label>
+              <select className="form-input" value={formData.preferredContact} onChange={e => set('preferredContact', e.target.value)}>
+                <option value="Email">Email</option>
+                <option value="Phone">Phone Call</option>
+                <option value="Text">Text Message</option>
               </select>
             </div>
           </div>
 
-          {/* ─── Device Details ─── */}
+          {formData.service === 'landline-to-mobile' && (
+            <div className="form-row mt-2">
+              <div className="form-group">
+                <label className="form-label">Current Landline Provider</label>
+                <input type="text" className="form-input" placeholder="e.g. Frontier, Xfinity" value={formData.landlineProvider} onChange={e => set('landlineProvider', e.target.value)} />
+              </div>
+            </div>
+          )}
+
+          {/* ─── Device Details (Dynamic by Device Type) ─── */}
           <div className="device-info-section mt-4 mb-4">
-            <h3 className="text-sm font-semibold mb-3 uppercase tracking-wider text-muted">Additional Device Details (Optional)</h3>
-            <div className="form-row">
-              <div className="form-group">
-                <label className="form-label">Brand</label>
-                <input type="text" className="form-input" placeholder="e.g. Apple, Samsung" value={formData.brand} onChange={e => set('brand', e.target.value)} />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Model</label>
-                <input type="text" className="form-input" placeholder="e.g. iPhone 15, Galaxy S23" value={formData.model} onChange={e => set('model', e.target.value)} />
-              </div>
-            </div>
-            <div className="form-row">
-              <div className="form-group">
-                <label className="form-label">Operating System</label>
-                <input type="text" className="form-input" placeholder="e.g. iOS, Windows, Android" value={formData.os} onChange={e => set('os', e.target.value)} />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Preferred Contact Method</label>
-                <select className="form-input" value={formData.preferredContact} onChange={e => set('preferredContact', e.target.value)}>
-                  <option value="Email">Email</option>
-                  <option value="Phone">Phone Call</option>
-                  <option value="Text">Text Message</option>
-                </select>
-              </div>
-            </div>
-            {formData.service === 'landline-to-mobile' && (
-              <div className="form-row mt-3">
-                <div className="form-group">
-                  <label className="form-label">Current Landline Provider</label>
-                  <input type="text" className="form-input" placeholder="e.g. Frontier, Xfinity" value={formData.landlineProvider} onChange={e => set('landlineProvider', e.target.value)} />
-                </div>
-              </div>
-            )}
+            <DeviceLineEditor
+              lines={deviceLines}
+              onChange={setDeviceLines}
+              title="Device & Line Details (Optional)"
+              subtitle="Fields adapt automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/drives/ports/networking)."
+            />
           </div>
 
           {/* ─── Unlock Eligibility (Smartphones/Tablets only) ─── */}

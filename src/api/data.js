@@ -2,6 +2,30 @@ import { getSupabase } from '../lib/supabase';
 import { getServicePricing } from '../lib/services';
 import { calculateAuditSavings } from '../lib/auditSchema';
 import { screenUserAgainstPrograms, DEFAULT_PROGRAMS } from '../lib/auditPrograms';
+import {
+  extractAccountChangesForSummary,
+  stripLegacyPrefixes,
+  isEventIncludedInSummary,
+} from '../lib/serviceLogSchema';
+import {
+  mergeDeviceLists,
+  extractChildList,
+  isComputerDeviceType,
+} from '../lib/deviceSchema';
+
+function isMissingColumnError(err, colNames = []) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === 'PGRST204' || code === '42703') return true;
+  return colNames.some((c) => msg.includes(c.toLowerCase()) && (msg.includes('column') || msg.includes('schema cache')));
+}
+
+function isMissingTableError(err, tableName = 'client_profiles') {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === '42P01' || code === 'PGRST205') return true;
+  return msg.includes(tableName.toLowerCase()) && (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('could not find'));
+}
 
 export const BACKEND_NOT_CONFIGURED = 'BACKEND_NOT_CONFIGURED';
 
@@ -29,7 +53,7 @@ export async function notifyTech({ type, title, message, ticketCode, clientName,
 
 export async function insertQuote(row) {
   const sb = assertSupabase();
-  const { data, error } = await sb.from('quotes').insert({
+  const baseRow = {
     name: row.name,
     email: row.email,
     phone: row.phone,
@@ -49,7 +73,15 @@ export async function insertQuote(row) {
     description: row.description,
     eligible_for_unlock: row.eligible_for_unlock || false,
     ticket_code: row.ticket_code || null,
-  }).select().single();
+  };
+  let { data, error } = await sb
+    .from('quotes')
+    .insert(row.intake ? { ...baseRow, intake: row.intake } : baseRow)
+    .select()
+    .single();
+  if (error && row.intake && isMissingColumnError(error, ['intake'])) {
+    ({ data, error } = await sb.from('quotes').insert(baseRow).select().single());
+  }
   if (error) throw error;
   notifyTech({
     type: 'quote',
@@ -65,12 +97,28 @@ export async function insertQuote(row) {
 
 export async function updateQuote(quoteId, updates) {
   const sb = assertSupabase();
-  const { data, error } = await sb.from('quotes').update(updates).eq('id', quoteId).select().single();
+  let { data, error } = await sb.from('quotes').update(updates).eq('id', quoteId).select().single();
+  if (error && updates?.intake !== undefined && isMissingColumnError(error, ['intake'])) {
+    const { intake: _dropped, ...fallbackUpdates } = updates;
+    ({ data, error } = await sb.from('quotes').update(fallbackUpdates).eq('id', quoteId).select().single());
+  }
   if (error) throw error;
   return data;
 }
 
 export async function convertQuoteToTicket(quote, ticketCode) {
+  const quoteIntake = quote.intake || {};
+  const lines = Array.isArray(quoteIntake.lines) && quoteIntake.lines.length > 0
+    ? quoteIntake.lines
+    : [{
+        type: quote.device_type || 'Smartphone',
+        brand: quote.brand || '',
+        model: quote.model || '',
+        os: quote.os || '',
+      }];
+  const primary = lines[0] || {};
+  const childInfo = extractChildList(lines, quoteIntake.childInfo || []);
+
   const payload = {
     name: quote.name,
     email: quote.email,
@@ -78,9 +126,14 @@ export async function convertQuoteToTicket(quote, ticketCode) {
     address: quote.address || null,
     job_type: quote.service || null,
     service: quote.service || null,
-    device_type: quote.device_type || 'Unknown',
-    brand: quote.brand || 'Unknown',
-    os: quote.os || 'Unknown',
+    device_type: primary.type || quote.device_type || 'Unknown',
+    brand: primary.brand || quote.brand || 'Unknown',
+    os: primary.os || quote.os || 'Unknown',
+    imei: primary.imei || null,
+    imei2: primary.imei2 || null,
+    iccid: primary.iccid || null,
+    iccid2: primary.iccid2 || null,
+    provider: primary.provider || null,
     snap_medicaid: quote.snap_medicaid || null,
     hardship_financing: quote.hardship_financing || false,
     hardship_details: quote.hardship_details || null,
@@ -90,6 +143,16 @@ export async function convertQuoteToTicket(quote, ticketCode) {
     status: 'Pending',
     priority: quote.priority || 'Normal',
     ticket_code: ticketCode,
+    intake: {
+      ...quoteIntake,
+      deviceType: primary.type || quote.device_type || 'Unknown',
+      brand: primary.brand || quote.brand || '',
+      model: primary.model || quote.model || '',
+      os: primary.os || quote.os || '',
+      lines,
+      childInfo,
+      authorizationStatus: quote.accepted_at ? 'Authorized' : 'Pending Authorization',
+    },
   };
   
   const ticket = await insertTicket(payload);
@@ -97,7 +160,10 @@ export async function convertQuoteToTicket(quote, ticketCode) {
   
   // Log the authorization
   try {
-    await insertTicketEvent(ticket.id, 'Client Authorization', 'Quote/estimate accepted. Work Authorized');
+    await insertTicketEvent(ticket.id, 'Client Authorization', 'Quote/estimate accepted. Work Authorized', 'Successful', {
+      authScope: 'Converted from Information Request',
+      authMethod: 'Portal Approval',
+    }, true);
   } catch (e) { console.error('Failed to log authorization', e); }
   
   return ticket;
@@ -113,7 +179,8 @@ export async function insertTicket(row) {
   if (serviceTarget) {
     const matchedService = getServicePricing(serviceTarget);
     if (matchedService) {
-      if (typeof matchedService.price === 'string' && matchedService.price.includes('/hr')) {
+      const priceLower = String(matchedService.price || '').toLowerCase();
+      if (priceLower.includes('/hr') || priceLower.includes('consult')) {
         initialInvoiceStatus = 'Awaiting Consult for Estimate.';
         initialInvoiceItems = [{ description: matchedService.title, qty: 1, price: matchedService.price }];
       } else {
@@ -146,13 +213,16 @@ export async function insertTicket(row) {
     brand: row.brand || 'Unknown',
     os: row.os || 'Unknown',
     imei: row.imei || null,
+    imei2: row.imei2 || null,
     iccid: row.iccid || null,
+    iccid2: row.iccid2 || null,
     provider: row.provider || null,
     snap_medicaid: row.snap_medicaid || null,
     hardship_financing: row.hardship_financing || false,
     hardship_details: row.hardship_details || null,
     notes: row.notes || null,
     credentials: row.credentials || [],
+    intake: row.intake || null,
     status: row.status || 'Pending',
     priority: row.priority || 'Normal',
     eligible_for_unlock: row.eligible_for_unlock || false,
@@ -342,31 +412,183 @@ export async function fetchTicketEvents(ticketId) {
   return data || [];
 }
 
-export async function insertTicketEvent(ticketId, eventType, note, status = null) {
+export async function insertTicketEvent(
+  ticketId,
+  eventType,
+  note,
+  status = null,
+  metadata = {},
+  includeInSummary = true
+) {
   const sb = assertSupabase();
-  const payload = { ticket_id: ticketId, event_type: eventType, note };
+  const basePayload = { ticket_id: ticketId, event_type: eventType, note };
   if (status && status !== 'None') {
-    payload.status = status;
+    basePayload.status = status;
   }
-  const { data, error } = await sb
+  const fullPayload = {
+    ...basePayload,
+    metadata: metadata || {},
+    include_in_summary: includeInSummary !== false,
+  };
+  let { data, error } = await sb
     .from('ticket_events')
-    .insert(payload)
+    .insert(fullPayload)
     .select()
     .single();
+  if (error && isMissingColumnError(error, ['metadata', 'include_in_summary'])) {
+    ({ data, error } = await sb
+      .from('ticket_events')
+      .insert(basePayload)
+      .select()
+      .single());
+  }
   if (error) throw error;
   return data;
 }
 
 export async function updateTicketEvent(eventId, updates) {
   const sb = assertSupabase();
-  const { data, error } = await sb
+  let { data, error } = await sb
     .from('ticket_events')
     .update(updates)
     .eq('id', eventId)
     .select()
     .single();
+  if (error && isMissingColumnError(error, ['metadata', 'include_in_summary'])) {
+    const { metadata: _m, include_in_summary: _inc, ...fallbackUpdates } = updates;
+    ({ data, error } = await sb
+      .from('ticket_events')
+      .update(fallbackUpdates)
+      .eq('id', eventId)
+      .select()
+      .single());
+  }
   if (error) throw error;
   return data;
+}
+
+// ─── Client Profiles ─────────────────────────────────────────────────────
+
+export async function fetchClientProfileByEmail(email) {
+  if (!email) return null;
+  const sb = assertSupabase();
+  const normalized = email.trim().toLowerCase();
+  const { data, error } = await sb
+    .from('client_profiles')
+    .select('*')
+    .ilike('email', normalized)
+    .maybeSingle();
+  if (error) {
+    if (isMissingTableError(error, 'client_profiles')) return null;
+    throw error;
+  }
+  return data;
+}
+
+export async function upsertClientProfile(profile) {
+  const sb = assertSupabase();
+  const normalized = String(profile.email || '').trim().toLowerCase();
+  if (!normalized) throw new Error('Email is required for client profile.');
+  const payload = {
+    email: normalized,
+    ...(profile.user_id ? { user_id: profile.user_id } : {}),
+    name: profile.name || null,
+    phone: profile.phone || null,
+    address: profile.address || null,
+    snap_medicaid: profile.snap_medicaid || null,
+    hardship_financing: Boolean(profile.hardship_financing),
+    hardship_details: profile.hardship_details || null,
+    child_info: Array.isArray(profile.child_info) ? profile.child_info : [],
+    devices: Array.isArray(profile.devices) ? profile.devices : [],
+    accounts: Array.isArray(profile.accounts) ? profile.accounts : [],
+    updated_at: new Date().toISOString(),
+  };
+  const { data, error } = await sb
+    .from('client_profiles')
+    .upsert(payload, { onConflict: 'email' })
+    .select()
+    .single();
+  if (error) {
+    if (isMissingTableError(error, 'client_profiles')) {
+      throw new Error('Please run the 20261130_tech_portal_redesign.sql migration in Supabase SQL Editor to enable Client Profiles.');
+    }
+    throw error;
+  }
+  return data;
+}
+
+export async function syncDevicesToClientProfile(
+  email,
+  devices = [],
+  contactFields = {},
+  { createIfMissing = false, userId = null } = {}
+) {
+  if (!email) return null;
+  try {
+    const existing = await fetchClientProfileByEmail(email);
+    if (!existing && !createIfMissing) return null;
+
+    const mergedDevices = mergeDeviceLists(existing?.devices || [], devices);
+    const mergedChildInfo = extractChildList(mergedDevices, [
+      ...(Array.isArray(existing?.child_info) ? existing.child_info : []),
+      ...(Array.isArray(contactFields.child_info) ? contactFields.child_info : []),
+    ]);
+
+    return await upsertClientProfile({
+      email,
+      user_id: userId || existing?.user_id || null,
+      name: contactFields.name || existing?.name || null,
+      phone: contactFields.phone || existing?.phone || null,
+      address: contactFields.address || existing?.address || null,
+      snap_medicaid: contactFields.snap_medicaid ?? existing?.snap_medicaid ?? null,
+      hardship_financing: contactFields.hardship_financing ?? existing?.hardship_financing ?? false,
+      hardship_details: contactFields.hardship_details ?? existing?.hardship_details ?? null,
+      child_info: mergedChildInfo,
+      devices: mergedDevices,
+      accounts: existing?.accounts || [],
+    });
+  } catch (err) {
+    if (isMissingTableError(err, 'client_profiles') || String(err?.message || '').includes('20261130_tech_portal_redesign')) {
+      return null;
+    }
+    console.warn('Could not sync devices to client profile:', err);
+    return null;
+  }
+}
+
+export async function syncAccountsToClientProfile(email, incomingAccounts = []) {
+  if (!email) return null;
+  try {
+    const existing = await fetchClientProfileByEmail(email);
+    if (!existing) return null;
+
+    const map = new Map();
+    const put = (a) => {
+      const appSite = String(a.appSite || a.accountName || a.type || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      const userId = String(a.userId || a.username || '').trim();
+      if (!appSite && !userId) return;
+      const key = `${appSite.toLowerCase()}|${userId.toLowerCase()}`;
+      map.set(key, {
+        appSite: appSite || 'Account',
+        userId,
+        password: a.password || map.get(key)?.password || '',
+        requires2FA: Boolean(a.requires2FA ?? map.get(key)?.requires2FA),
+        notes: a.notes || map.get(key)?.notes || '',
+        status: a.accountStatus || a.status || map.get(key)?.status || 'Saved',
+      });
+    };
+
+    (Array.isArray(existing.accounts) ? existing.accounts : []).forEach(put);
+    (Array.isArray(incomingAccounts) ? incomingAccounts : []).forEach(put);
+
+    return await upsertClientProfile({
+      ...existing,
+      accounts: Array.from(map.values()),
+    });
+  } catch (err) {
+    console.warn('Could not sync accounts to client profile:', err);
+    return null;
+  }
 }
 
 export async function deleteTicketEvent(eventId) {
@@ -804,7 +1026,13 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
 export function generateServiceSummaryPrint(ticket, summaryText, events = [], signatureOverride = null) {
   const summaryRef = `SUM-${ticket.ticket_code || ticket.displayId || ticket.id?.slice(0, 8).toUpperCase()}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  const deviceInfo = [ticket.intake?.brand, ticket.intake?.deviceType].filter(Boolean).join(' - ') || 'Device Service';
+  const rawLines = ticket.intake?.rawIntake?.lines || ticket.raw?.intake?.lines || [];
+  const primaryLine = rawLines[0] || {};
+  const deviceType = primaryLine.type || ticket.intake?.deviceType || ticket.raw?.device_type || '';
+  const deviceBrand = primaryLine.brand || ticket.intake?.brand || ticket.raw?.brand || '';
+  const deviceModel = primaryLine.model || ticket.intake?.rawIntake?.model || '';
+  const deviceInfo = [deviceBrand, deviceModel, deviceType].filter(Boolean).join(' - ') || 'Device Service';
+  const isComputer = isComputerDeviceType(deviceType);
   const techSignatureImg = signatureOverride || (typeof window !== 'undefined' ? localStorage.getItem('tech_signature_img') : null);
 
   // Section parsing from summaryText
@@ -813,10 +1041,13 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   let serviceLogText = '';
   let outcomeText = '';
   let recsText = '';
-  let issuesText = '';
+  let accountsText = '';
 
-  const logMatch = cleanSummary.match(/Service Log:\s*([\s\S]*?)(?=(Outcome:|Follow-Up Recommendations:|Issues Addressed:|$))/i);
+  const logMatch = cleanSummary.match(/Service Log:\s*([\s\S]*?)(?=(Account & Credential Information:|Outcome:|Follow-Up Recommendations:|Issues Addressed:|$))/i);
   if (logMatch) serviceLogText = logMatch[1].trim();
+
+  const acctMatch = cleanSummary.match(/Account & Credential Information:\s*([\s\S]*?)(?=(Outcome:|Follow-Up Recommendations:|Issues Addressed:|$))/i);
+  if (acctMatch) accountsText = acctMatch[1].trim();
 
   const outcomeMatch = cleanSummary.match(/Outcome:\s*([\s\S]*?)(?=(Follow-Up Recommendations:|Issues Addressed:|$))/i);
   if (outcomeMatch) outcomeText = outcomeMatch[1].trim();
@@ -824,24 +1055,32 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   const recsMatch = cleanSummary.match(/Follow-Up Recommendations:\s*([\s\S]*?)(?=(Issues Addressed:|$))/i);
   if (recsMatch) recsText = recsMatch[1].trim();
 
-  const issuesMatch = cleanSummary.match(/Issues Addressed:\s*([\s\S]*?)$/i);
-  if (issuesMatch) issuesText = issuesMatch[1].trim();
+  // Extract structured new/updated accounts
+  const accountChanges = extractAccountChangesForSummary(ticket, events);
 
   // If sections weren't split cleanly via regex, format from events
   const outcomeEvents = events.filter(e => e.event_type === 'Outcome' || e.event_type === 'Resolution');
   const recEvents = events.filter(e => e.event_type === 'Recommendations');
-  const workEvents = events.filter(e => 
-    e.event_type !== 'Outcome' && 
-    e.event_type !== 'Resolution' && 
-    e.event_type !== 'Recommendations'
+  const flaggedWork = events.filter(e =>
+    e.event_type !== 'Outcome' &&
+    e.event_type !== 'Resolution' &&
+    e.event_type !== 'Recommendations' &&
+    isEventIncludedInSummary(e)
   );
+  const workEvents = flaggedWork.length > 0
+    ? flaggedWork
+    : events.filter(e =>
+        e.event_type !== 'Outcome' &&
+        e.event_type !== 'Resolution' &&
+        e.event_type !== 'Recommendations'
+      );
 
-  const displayOutcome = outcomeText || (outcomeEvents.length 
-    ? outcomeEvents.map(e => e.note.replace(/\[Summary\]\s*/g, '')).join('\n') 
+  const displayOutcome = outcomeText || (outcomeEvents.length
+    ? outcomeEvents.map(e => stripLegacyPrefixes(e.note)).join('\n')
     : 'All requested service procedures and diagnostics were completed successfully.');
 
-  const displayRecs = recsText || (recEvents.length 
-    ? recEvents.map(e => e.note.replace(/\[Summary\]\s*/g, '')).join('\n') 
+  const displayRecs = recsText || (recEvents.length
+    ? recEvents.map(e => stripLegacyPrefixes(e.note)).join('\n')
     : 'Maintain regular data backups and update passwords and software periodically.');
 
   const html = `<!DOCTYPE html>
@@ -866,9 +1105,11 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
     .card.outcome { background: #f0fdf4; border-color: #86efac; }
     .card.recs { background: #faf5ff; border-color: #d8b4fe; }
+    .card.accounts { background: #eff6ff; border-color: #93c5fd; }
     .card-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
     .card.outcome .card-title { color: #15803d; }
     .card.recs .card-title { color: #7e22ce; }
+    .card.accounts .card-title { color: #1d4ed8; }
     .card-body { font-size: 14px; color: #334155; white-space: pre-line; line-height: 1.7; }
     .log-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
     .log-table th { background: #f1f5f9; padding: 10px 14px; text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; }
@@ -899,7 +1140,7 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     <div>
       <p class="section-title">Client Information</p>
       <div class="field-value">${ticket.client || ticket.name || '-'}</div>
-      ${ticket.address ? `<div class="field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${ticket.address}</div>` : ''}
+      ${(ticket.address || ticket.raw?.address) ? `<div class="field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${ticket.address || ticket.raw?.address}</div>` : ''}
       <div class="field-label" style="margin-top:4px;">${ticket.email || '-'}</div>
       <div class="field-label">${ticket.phone || '-'}</div>
     </div>
@@ -907,10 +1148,42 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
       <p class="section-title">Device &amp; Service</p>
       <div class="field-value">${ticket.service || ticket.job_type || 'Tech Support'}</div>
       <div class="field-label" style="margin-top:4px;">${deviceInfo}</div>
-      ${ticket.intake?.imei ? `<div class="field-label" style="font-family:monospace;">IMEI: ${ticket.intake.imei}</div>` : ''}
+      ${!isComputer && ticket.intake?.imei ? `<div class="field-label" style="font-family:monospace;">IMEI: ${ticket.intake.imei}</div>` : ''}
+      ${isComputer && (primaryLine.cpu || primaryLine.ram) ? `<div class="field-label">${[primaryLine.cpu, primaryLine.ram, primaryLine.storage].filter(Boolean).join(' • ')}</div>` : ''}
       ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family:monospace; color:#ff6b00; font-weight:600;">Ticket Code: ${ticket.ticket_code}</div>` : ''}
     </div>
   </div>
+
+  ${(accountChanges.length > 0 || accountsText) ? `
+  <!-- Account & Credential Information -->
+  <div class="card accounts">
+    <div class="card-title">🔐 Account &amp; Credential Information (Created / Updated)</div>
+    ${accountChanges.length > 0 ? `
+      <table class="log-table">
+        <thead>
+          <tr>
+            <th style="width: 110px;">Action</th>
+            <th style="width: 160px;">App / Site</th>
+            <th>User ID / Login</th>
+            <th>Password / PIN</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${accountChanges.map(a => `
+            <tr>
+              <td><span class="event-tag" style="background:#dbeafe; color:#1d4ed8;">${a.status}</span></td>
+              <td style="font-weight:600;">${a.appSite || '—'}</td>
+              <td style="font-family:monospace;">${a.userId || '—'}</td>
+              <td style="font-family:monospace;">${a.password || '—'}${a.requires2FA ? ' (2FA)' : ''}</td>
+              <td>${a.notes || '—'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : `<div class="card-body">${accountsText}</div>`}
+  </div>
+  ` : ''}
 
   <!-- Outcome & Resolution -->
   <div class="card outcome">
@@ -931,17 +1204,15 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
       <table class="log-table">
         <thead>
           <tr>
-            <th style="width: 140px;">Type</th>
+            <th style="width: 150px;">Type</th>
             <th>Details</th>
-            <th style="width: 120px;">Timestamp</th>
           </tr>
         </thead>
         <tbody>
           ${workEvents.map(e => `
             <tr>
               <td><span class="event-tag">${e.event_type}</span></td>
-              <td>${e.note.replace(/\[Summary\]\s*/g, '')}</td>
-              <td style="color:#64748b; font-size:12px;">${new Date(e.created_at).toLocaleDateString()}</td>
+              <td style="white-space:pre-line;">${stripLegacyPrefixes(e.note)}</td>
             </tr>
           `).join('')}
         </tbody>

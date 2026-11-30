@@ -1,28 +1,27 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
-import { insertTicket, BACKEND_NOT_CONFIGURED } from '../api/data';
+import {
+  insertTicket,
+  fetchClientProfileByEmail,
+  syncDevicesToClientProfile,
+  BACKEND_NOT_CONFIGURED,
+} from '../api/data';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { getServicePricing } from '../lib/services';
+import { getServicePricing, serviceCategories } from '../lib/services';
 import { formatPhone } from '../lib/formatPhone';
 import { generateTicketCode } from '../lib/ticketCode';
+import { useAuth } from '../context/AuthContext.jsx';
+import DeviceLineEditor from '../components/DeviceLineEditor';
+import {
+  createInitialDeviceLine,
+  normalizeDeviceLine,
+  extractChildList,
+  formatDeviceLineSummaryText,
+  isMobileDeviceType,
+} from '../lib/deviceSchema';
 import AuditWizard from '../components/CostSavingAudit/AuditWizard';
 import './IntakeForm.css';
-
-const DEVICE_TYPES = ['Smartphone', 'Tablet', 'Laptop', 'Desktop', 'Other'];
-
-const CARRIER_OPTIONS = [
-  'StraightTalk',
-  'TracFone',
-  'Total Wireless',
-  'Verizon',
-  'AT&T',
-  'US Mobile',
-  'Cricket',
-  'Visible',
-  'T-Mobile',
-  'Other',
-];
 
 const CREDENTIAL_TYPES = [
   'Device screen lock PIN',
@@ -44,37 +43,7 @@ const EMAIL_DOMAINS = {
   Yahoo: '@yahoo.com',
 };
 
-const createInitialLine = () => ({
-  id: Date.now() + Math.random(),
-  type: 'Smartphone',
-  brand: '',
-  model: '',
-  os: '',
-  provider: '',
-  otherProvider: '',
-  lockStatus: '',
-  onPaymentPlan: '',
-  amountOwed: '',
-  managed: 'No',
-  upgradeEligible: '',
-  imei: '',
-  imei2: '',
-  iccid: '',
-  iccid2: '',
-  simType: '',
-  planType: 'Prepaid',
-  planName: '',
-  dataAllowance: '',
-  planPrice: '',
-  serviceStatus: 'Active',
-  phoneNumber: '',
-  hasServicePin: false,
-  hasSimKit: false,
-  servicePin: '',
-  servicePinPlan: '',
-  servicePinPrice: '',
-  servicePinProvider: '',
-});
+const createInitialLine = () => createInitialDeviceLine('Smartphone');
 
 const createInitialCredential = (type = 'Device screen lock PIN') => ({
   id: Date.now() + Math.random(),
@@ -99,6 +68,7 @@ const SUBSCRIPTION_OPTIONS = ['iCloud Storage', 'Google One', 'Microsoft 365', '
 export default function IntakeForm() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
@@ -166,6 +136,43 @@ export default function IntakeForm() {
       }));
     }
   }, [location]);
+
+  // Pre-fill from client profile when signed in
+  useEffect(() => {
+    if (!user?.email || !isSupabaseConfigured()) return;
+    let cancelled = false;
+    fetchClientProfileByEmail(user.email)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        setFormData((prev) => ({
+          ...prev,
+          name: prev.name || profile.name || '',
+          email: prev.email || profile.email || user.email,
+          phone: prev.phone || profile.phone || '',
+          address: prev.address || profile.address || '',
+          snapMedicaid: prev.snapMedicaid || profile.snap_medicaid || '',
+          hardshipFinancing: prev.hardshipFinancing || Boolean(profile.hardship_financing),
+          hardshipDetails: prev.hardshipDetails || profile.hardship_details || '',
+        }));
+        if (Array.isArray(profile.devices) && profile.devices.length > 0) {
+          setAuditData((prev) => {
+            const firstEmpty =
+              prev.lines.length === 1 &&
+              !prev.lines[0].brand &&
+              !prev.lines[0].model &&
+              !prev.lines[0].imei &&
+              !prev.lines[0].cpu;
+            if (!firstEmpty) return prev;
+            return {
+              ...prev,
+              lines: profile.devices.map((d, i) => normalizeDeviceLine(d, i)),
+            };
+          });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.email]);
 
   const set = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
 
@@ -249,27 +256,6 @@ export default function IntakeForm() {
     });
   };
 
-  const addLine = () => {
-    setAuditData(prev => ({
-      ...prev,
-      lines: [...prev.lines, createInitialLine()]
-    }));
-  };
-
-  const updateLine = (id, field, value) => {
-    setAuditData(prev => ({
-      ...prev,
-      lines: prev.lines.map(l => l.id === id ? { ...l, [field]: value } : l)
-    }));
-  };
-
-  const removeLine = (id) => {
-    setAuditData(prev => ({
-      ...prev,
-      lines: prev.lines.length > 1 ? prev.lines.filter(l => l.id !== id) : prev.lines
-    }));
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError('');
@@ -280,8 +266,12 @@ export default function IntakeForm() {
     setSubmitting(true);
     try {
       const primaryLine = auditData.lines[0] || {};
-      const primaryProvider = (primaryLine.provider === 'Other' ? primaryLine.otherProvider : primaryLine.provider) || null;
+      const primaryIsMobile = isMobileDeviceType(primaryLine.type);
+      const primaryProvider = primaryIsMobile
+        ? ((primaryLine.provider === 'Other' ? primaryLine.otherProvider : primaryLine.provider) || null)
+        : null;
       const ticketCode = generateTicketCode();
+      const childInfo = extractChildList(auditData.lines);
       const credPayload = credentials.map((c) => ({
         type: c.type,
         accountName: c.accountName || null,
@@ -328,33 +318,18 @@ export default function IntakeForm() {
         ];
         
         auditData.lines.forEach((l, idx) => {
-          const p = l.provider === 'Other' ? (l.otherProvider || 'Other') : (l.provider || 'N/A');
-          auditDetails.push(`\nLine ${idx+1}: ${l.brand} ${l.model} (${l.os}) | Provider: ${p} | Lock: ${l.lockStatus} | Owed: ${l.amountOwed} | Managed: ${l.managed} | Upgrade: ${l.upgradeEligible} | IMEI 1: ${l.imei || 'N/A'}${l.imei2 ? ` | IMEI 2: ${l.imei2}` : ''} | ICCID 1: ${l.iccid || 'N/A'}${l.iccid2 ? ` | ICCID 2: ${l.iccid2}` : ''} | SIM: ${l.simType}`);
+          auditDetails.push(`\n${formatDeviceLineSummaryText(l, idx)}`);
         });
 
         finalNotes += (finalNotes ? '\n\n' : '') + '--- Audit Questionnaire Details ---\n' + auditDetails.join('\n');
       }
 
       // Add line details for all forms if present
-      if (auditData.lines.length > 0 && (auditData.lines[0].brand || auditData.lines[0].model || auditData.lines[0].imei || auditData.lines[0].provider)) {
-        const lineDetails = auditData.lines.map((l, idx) => {
-          const providerDisp = l.provider === 'Other' ? (l.otherProvider || 'Other') : (l.provider || 'N/A');
-          const planInfo = [
-            l.phoneNumber ? `Phone: ${l.phoneNumber}` : null,
-            l.planType ? `Plan Type: ${l.planType}` : null,
-            l.planName ? `Plan: ${l.planName}` : null,
-            l.dataAllowance ? `Data: ${l.dataAllowance}` : null,
-            l.planPrice ? `Cost: ${l.planPrice}` : null,
-            l.serviceStatus ? `Status: ${l.serviceStatus}` : null,
-          ].filter(Boolean).join(' | ');
-
-          const redemptionInfo = (l.hasServicePin || l.hasSimKit) ? [
-            l.hasSimKit ? '[SIM Kit: Yes]' : null,
-            l.hasServicePin ? `[Service Card PIN: ${l.servicePin || 'Provided'} (Plan: ${l.servicePinPlan || 'N/A'}, Price: ${l.servicePinPrice || 'N/A'}, Provider: ${l.servicePinProvider || providerDisp})]` : null
-          ].filter(Boolean).join(' ') : '';
-
-          return `Line ${idx+1}: ${l.brand || ''} ${l.model || ''} (${l.os || l.type}) | Provider: ${providerDisp} | IMEI 1: ${l.imei || 'N/A'}${l.imei2 ? ` | IMEI 2: ${l.imei2}` : ''} | ICCID 1: ${l.iccid || 'N/A'}${l.iccid2 ? ` | ICCID 2: ${l.iccid2}` : ''} | SIM: ${l.simType || 'N/A'} | Lock: ${l.lockStatus || 'N/A'} | Owed: ${l.amountOwed || '$0'} | Managed: ${l.managed || 'No'}${planInfo ? `\n   Plan Details: ${planInfo}` : ''}${redemptionInfo ? `\n   Card/Kit: ${redemptionInfo}` : ''}`;
-        });
+      if (
+        auditData.lines.length > 0 &&
+        (primaryLine.brand || primaryLine.model || primaryLine.imei || primaryLine.provider || primaryLine.cpu || primaryLine.ram || primaryLine.storage)
+      ) {
+        const lineDetails = auditData.lines.map((l, idx) => formatDeviceLineSummaryText(l, idx));
         finalNotes += (finalNotes ? '\n\n' : '') + '--- Per-Line Device & Service Details ---\n' + lineDetails.join('\n');
       }
 
@@ -367,11 +342,13 @@ export default function IntakeForm() {
         address: formData.address ? formData.address.trim() : null,
         job_type: formData.serviceType,
         service: formData.serviceType,
-        device_type: primaryLine.type,
-        brand: primaryLine.brand,
-        os: primaryLine.os,
-        imei: primaryLine.imei || null,
-        iccid: primaryLine.iccid || null,
+        device_type: primaryLine.type || 'Unknown',
+        brand: primaryLine.brand || 'Unknown',
+        os: primaryLine.os || 'Unknown',
+        imei: primaryIsMobile ? (primaryLine.imei || null) : null,
+        imei2: primaryIsMobile ? (primaryLine.imei2 || null) : null,
+        iccid: primaryIsMobile ? (primaryLine.iccid || null) : null,
+        iccid2: primaryIsMobile ? (primaryLine.iccid2 || null) : null,
         provider: primaryProvider,
         snap_medicaid: formData.snapMedicaid,
         hardship_financing: formData.hardshipFinancing,
@@ -381,7 +358,7 @@ export default function IntakeForm() {
         status: isAudit ? 'Needs Authorization' : 'Pending',
         invoice_status: isAudit ? 'Pending Authorization' : null,
         priority: 'Normal',
-        eligible_for_unlock: formData.eligibleForUnlock === 'yes',
+        eligible_for_unlock: primaryIsMobile && formData.eligibleForUnlock === 'yes',
         ticket_code: ticketCode,
         intake: {
           ...formData,
@@ -391,14 +368,33 @@ export default function IntakeForm() {
           model: primaryLine.model,
           os: primaryLine.os,
           provider: primaryProvider,
-          imei: primaryLine.imei,
-          imei2: primaryLine.imei2,
-          iccid: primaryLine.iccid,
-          iccid2: primaryLine.iccid2,
+          imei: primaryIsMobile ? primaryLine.imei : null,
+          imei2: primaryIsMobile ? primaryLine.imei2 : null,
+          iccid: primaryIsMobile ? primaryLine.iccid : null,
+          iccid2: primaryIsMobile ? primaryLine.iccid2 : null,
           credentials: credPayload,
           lines: auditData.lines,
+          childInfo,
+          authorizationStatus: isAudit ? 'Pending Authorization' : 'Not Required',
         }
       });
+
+      // Sync devices & contact info to client_profiles if registered/signed in
+      await syncDevicesToClientProfile(
+        user?.email || formData.email,
+        auditData.lines,
+        {
+          name: formData.name.trim(),
+          phone: formData.phone.trim(),
+          address: formData.address ? formData.address.trim() : null,
+          snap_medicaid: formData.snapMedicaid || null,
+          hardship_financing: formData.hardshipFinancing,
+          hardship_details: formData.hardshipDetails || null,
+          child_info: childInfo,
+        },
+        { createIfMissing: Boolean(user?.email), userId: user?.id || null }
+      );
+
       navigate('/success', { state: { ticketCode, type: 'intake' } });
     } catch (err) {
       const msg =
@@ -411,7 +407,9 @@ export default function IntakeForm() {
     }
   };
 
-  const showUnlockQuestion = formData.serviceType === 'carrier-unlocking';
+  const showUnlockQuestion =
+    formData.serviceType === 'carrier-unlocking' &&
+    auditData.lines.some((l) => isMobileDeviceType(l.type));
   const isMobileSvc = ['switch-carriers', 'psim-esim-install', 'activate-mobile', 'carrier-unlocking', 'number-porting'].includes(formData.serviceType);
   
   const selectedServiceInfo = formData.serviceType && !formData.serviceType.startsWith('promo-')
@@ -433,7 +431,7 @@ export default function IntakeForm() {
             // Handled in-place by SavingsReport with portal links & scheduling
           }}
           onSwitchToStandardIntake={() => {
-            setFormData(prev => ({ ...prev, serviceType: 'general-consultation' }));
+            setFormData(prev => ({ ...prev, serviceType: 'consulting' }));
           }}
         />
       </div>
@@ -510,43 +508,15 @@ export default function IntakeForm() {
                 {formData.serviceType?.startsWith('promo-') && (
                   <option value={formData.serviceType}>Special Promotion</option>
                 )}
-                <optgroup label="Benefit Navigation">
-                  <option value="cost-saving-audit">Cost-Saving Audit</option>
-                </optgroup>
-                <optgroup label="Digital Strategy">
-                  <option value="content-creation">Content Creation/Editing</option>
-                  <option value="ai-prompt-engineering">AI &amp; Prompt Engineering</option>
-                  <option value="app-development">App Development</option>
-                  <option value="process-automation">Process Automation</option>
-                  <option value="database-schema">Database Schema Management</option>
-                </optgroup>
-                <optgroup label="Data &amp; Cloud">
-                  <option value="cloud-storage-setup">Cloud Storage Setup</option>
-                  <option value="file-structure-sync">File Structure/Tagging/Sync</option>
-                  <option value="self-hosted-app">Self-Hosted App Config</option>
-                </optgroup>
-                <optgroup label="Identity & Security">
-                  <option value="account-email-sso">Account/Email/SSO Setup — $30</option>
-                  <option value="password-manager">Password Manager Setup — $50</option>
-                  <option value="voip-setup">VOIP Service Setup — $60</option>
-                  <option value="screen-lock-bypass">Screen Lock Bypass — $25</option>
-                </optgroup>
-                <optgroup label="Device Maintenance">
-                  <option value="factory-reset">Device Factory Reset — $25</option>
-                  <option value="initial-device-setup">Initial Device Setup — $40</option>
-                  <option value="backup-restore">Backup & Restore — $45</option>
-                  <option value="os-install-upgrade">Install/Upgrade OS — $40</option>
-                </optgroup>
-                <optgroup label="Mobile & Carrier Services">
-                  <option value="number-porting">Number Porting — $30</option>
-                  <option value="psim-esim-install">Install/Change pSIM or eSIM — $20</option>
-                  <option value="switch-carriers">Switch Mobile Carriers — $30</option>
-                  <option value="activate-mobile">Activate/Reactivate Mobile Service — $10</option>
-                  <option value="carrier-unlocking">Carrier Unlocking — $25</option>
-                </optgroup>
-                <optgroup label="Smart Home & IoT">
-                  <option value="smart-home-setup">Smart Home Setup/Device Integration</option>
-                </optgroup>
+                {serviceCategories.map((cat) => (
+                  <optgroup key={cat.name} label={cat.name}>
+                    {cat.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}{item.price ? ` — ${item.price}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
                 <option value="other">Other</option>
               </select>
             </div>
@@ -619,222 +589,12 @@ export default function IntakeForm() {
             </div>
           )}
 
-          <div className="line-details-section">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-semibold">Device &amp; Line Inventory</h3>
-              <button type="button" onClick={addLine} className="button secondary small-btn"><Plus size={16} /> Add Another Device/Line</button>
-            </div>
-            <p className="text-muted text-xs mb-4">Please provide details for each device involved in this request.</p>
-            {auditData.lines.map((line, idx) => (
-              <div key={line.id} className="line-card glass-panel mb-4">
-                <div className="flex justify-between items-center mb-3">
-                  <span className="font-bold text-primary">{idx === 0 ? 'Primary Device / Line' : `Additional Device / Line #${idx + 1}`}</span>
-                  {auditData.lines.length > 1 && (
-                    <button type="button" onClick={() => removeLine(line.id)} className="text-red-400 hover:text-red-300" title="Remove line"><Trash2 size={16} /></button>
-                  )}
-                </div>
-                <div className="form-grid grid-cols-2">
-                  <div className="form-group">
-                    <label className="form-label text-xs">Device Type</label>
-                    <select className="form-input text-sm" value={line.type} onChange={e => updateLine(line.id, 'type', e.target.value)}>
-                      {DEVICE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                  </div>
-
-                  {/* Carrier / Provider Dropdown */}
-                  <div className="form-group">
-                    <label className="form-label text-xs">Current Provider / Carrier</label>
-                    <select className="form-input text-sm" value={line.provider} onChange={e => updateLine(line.id, 'provider', e.target.value)}>
-                      <option value="">Select Provider...</option>
-                      {CARRIER_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    {line.provider === 'Other' && (
-                      <input
-                        type="text"
-                        className="form-input text-sm mt-2"
-                        placeholder="Specify other provider..."
-                        value={line.otherProvider || ''}
-                        onChange={e => updateLine(line.id, 'otherProvider', e.target.value)}
-                      />
-                    )}
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label text-xs">Brand</label>
-                    <input type="text" className="form-input text-sm" placeholder="e.g. Apple, Samsung" value={line.brand} onChange={e => updateLine(line.id, 'brand', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">Model</label>
-                    <input type="text" className="form-input text-sm" placeholder="e.g. iPhone 14 Pro, Galaxy S23" value={line.model} onChange={e => updateLine(line.id, 'model', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">Operating System</label>
-                    <input type="text" className="form-input text-sm" placeholder="e.g. iOS 17, Android 14, Windows 11" value={line.os} onChange={e => updateLine(line.id, 'os', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">SIM Type</label>
-                    <select className="form-input text-sm" value={line.simType} onChange={e => updateLine(line.id, 'simType', e.target.value)}>
-                      <option value="">Select SIM type...</option>
-                      <option value="pSIM">Physical SIM (pSIM)</option>
-                      <option value="eSIM">Digital eSIM</option>
-                      <option value="None">None</option>
-                    </select>
-                  </div>
-
-                  {/* Dual IMEI Spaces */}
-                  <div className="form-group">
-                    <label className="form-label text-xs">IMEI 1 (Primary IMEI / Serial)</label>
-                    <input type="text" className="form-input text-sm monospace" placeholder="Primary 15-digit IMEI" value={line.imei || ''} onChange={e => updateLine(line.id, 'imei', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">IMEI 2 (Secondary / eSIM)</label>
-                    <input type="text" className="form-input text-sm monospace" placeholder="Secondary IMEI 2 (optional)" value={line.imei2 || ''} onChange={e => updateLine(line.id, 'imei2', e.target.value)} />
-                  </div>
-
-                  {/* Dual ICCID Spaces */}
-                  <div className="form-group">
-                    <label className="form-label text-xs">ICCID 1 (Primary SIM Number)</label>
-                    <input type="text" className="form-input text-sm monospace" placeholder="Primary 20-digit ICCID" value={line.iccid || ''} onChange={e => updateLine(line.id, 'iccid', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">ICCID 2 (Secondary SIM Number)</label>
-                    <input type="text" className="form-input text-sm monospace" placeholder="Secondary ICCID 2 (optional)" value={line.iccid2 || ''} onChange={e => updateLine(line.id, 'iccid2', e.target.value)} />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label text-xs">Lock Status</label>
-                    <select className="form-input text-sm" value={line.lockStatus} onChange={e => updateLine(line.id, 'lockStatus', e.target.value)}>
-                      <option value="">Unknown</option>
-                      <option value="Locked">Locked to carrier</option>
-                      <option value="Unlocked">Unlocked</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">Still Owed on Device ($)</label>
-                    <input type="text" className="form-input text-sm" placeholder="e.g. $250 or None" value={line.amountOwed} onChange={e => updateLine(line.id, 'amountOwed', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">Upgrade Eligible?</label>
-                    <select className="form-input text-sm" value={line.upgradeEligible} onChange={e => updateLine(line.id, 'upgradeEligible', e.target.value)}>
-                      <option value="">Unknown</option>
-                      <option value="Yes">Yes</option>
-                      <option value="No">No</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label text-xs">Managed Device?</label>
-                    <select className="form-input text-sm" value={line.managed} onChange={e => updateLine(line.id, 'managed', e.target.value)}>
-                      <option value="No">No (Personal)</option>
-                      <option value="Work">Work Managed</option>
-                      <option value="School">School Managed</option>
-                    </select>
-                  </div>
-
-                  {/* ─── Service Plan & Line Information ─── */}
-                  <div className="full-width" style={{ gridColumn: '1 / -1', marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px dashed rgba(255,255,255,0.1)' }}>
-                    <h4 className="text-xs font-semibold text-muted uppercase tracking-wider mb-3">Service Plan &amp; Line Details</h4>
-                    <div className="form-grid grid-cols-3">
-                      <div className="form-group">
-                        <label className="form-label text-xs">Service Plan Type</label>
-                        <select className="form-input text-sm" value={line.planType || 'Prepaid'} onChange={e => updateLine(line.id, 'planType', e.target.value)}>
-                          <option value="Prepaid">Prepaid</option>
-                          <option value="Postpaid">Postpaid</option>
-                          <option value="Unknown">Unknown</option>
-                        </select>
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label text-xs">Plan Name</label>
-                        <input type="text" className="form-input text-sm" placeholder="e.g. Unlimited Plus" value={line.planName || ''} onChange={e => updateLine(line.id, 'planName', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label text-xs">Data Allowance</label>
-                        <input type="text" className="form-input text-sm" placeholder="e.g. Unlimited, 15GB" value={line.dataAllowance || ''} onChange={e => updateLine(line.id, 'dataAllowance', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label text-xs">Cost Per Month ($)</label>
-                        <input type="text" className="form-input text-sm" placeholder="e.g. $45/mo" value={line.planPrice || ''} onChange={e => updateLine(line.id, 'planPrice', e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label text-xs">Current Service Status</label>
-                        <select className="form-input text-sm" value={line.serviceStatus || 'Active'} onChange={e => updateLine(line.id, 'serviceStatus', e.target.value)}>
-                          <option value="Active">Active</option>
-                          <option value="Inactive">Inactive</option>
-                          <option value="Suspended">Suspended</option>
-                        </select>
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label text-xs">Line Phone Number</label>
-                        <input type="text" className="form-input text-sm" placeholder="e.g. (724) 555-0199" value={line.phoneNumber || ''} onChange={e => updateLine(line.id, 'phoneNumber', e.target.value)} />
-                      </div>
-                    </div>
-
-                    {/* Checkboxes: Service Card PIN and SIM Card Kit */}
-                    <div className="flex flex-wrap gap-5 mt-3 mb-2">
-                      <label className="checkbox-label" style={{ fontSize: '0.85rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={line.hasServicePin || false}
-                          onChange={e => updateLine(line.id, 'hasServicePin', e.target.checked)}
-                          style={{ width: '16px', height: '16px' }}
-                        />
-                        <span>I have a service card/PIN to redeem</span>
-                      </label>
-                      <label className="checkbox-label" style={{ fontSize: '0.85rem' }}>
-                        <input
-                          type="checkbox"
-                          checked={line.hasSimKit || false}
-                          onChange={e => updateLine(line.id, 'hasSimKit', e.target.checked)}
-                          style={{ width: '16px', height: '16px' }}
-                        />
-                        <span>I have a SIM card kit</span>
-                      </label>
-                    </div>
-
-                    {/* Conditional section if either is checked */}
-                    {(line.hasServicePin || line.hasSimKit) && (
-                      <div className="conditional-service-card animate-fade-in" style={{
-                        background: 'rgba(255, 107, 0, 0.06)',
-                        border: '1px solid rgba(255, 107, 0, 0.25)',
-                        borderRadius: '6px',
-                        padding: '1rem',
-                        marginTop: '0.75rem'
-                      }}>
-                        <div className="flex justify-between items-center mb-3">
-                          <span className="font-semibold text-sm text-primary">Redemption &amp; SIM Kit Details</span>
-                          {line.hasSimKit && (
-                            <span className="status-badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '3px 8px', fontSize: '0.75rem', fontWeight: 600 }}>
-                              ✓ Client has a SIM card kit on hand
-                            </span>
-                          )}
-                        </div>
-                        <div className="form-grid grid-cols-2">
-                          <div className="form-group">
-                            <label className="form-label text-xs">Provider</label>
-                            <select className="form-input text-sm" value={line.servicePinProvider || line.provider || ''} onChange={e => updateLine(line.id, 'servicePinProvider', e.target.value)}>
-                              <option value="">Select Provider...</option>
-                              {CARRIER_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
-                          </div>
-                          <div className="form-group">
-                            <label className="form-label text-xs">Service Card PIN / Redemption Code</label>
-                            <input type="text" className="form-input text-sm monospace" placeholder="e.g. 1234-5678-9012" value={line.servicePin || ''} onChange={e => updateLine(line.id, 'servicePin', e.target.value)} />
-                          </div>
-                          <div className="form-group">
-                            <label className="form-label text-xs">Plan / Denomination</label>
-                            <input type="text" className="form-input text-sm" placeholder="e.g. $45 Unlimited 30-Day" value={line.servicePinPlan || ''} onChange={e => updateLine(line.id, 'servicePinPlan', e.target.value)} />
-                          </div>
-                          <div className="form-group">
-                            <label className="form-label text-xs">Purchase Price ($)</label>
-                            <input type="text" className="form-input text-sm" placeholder="e.g. $45.00" value={line.servicePinPrice || ''} onChange={e => updateLine(line.id, 'servicePinPrice', e.target.value)} />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <DeviceLineEditor
+            lines={auditData.lines}
+            onChange={(nextLines) => updateAudit('lines', nextLines)}
+            title="Device & Line Inventory"
+            subtitle="Fields adjust automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/storage/ports/networking)."
+          />
 
           {/* ─── Unlock Eligibility ─── */}
           {showUnlockQuestion && (

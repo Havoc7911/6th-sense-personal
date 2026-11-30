@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
@@ -14,6 +14,9 @@ import {
   updateQuote,
   convertQuoteToTicket,
   lookupByCode,
+  fetchClientProfileByEmail,
+  upsertClientProfile,
+  syncDevicesToClientProfile,
   generateInvoicePrint,
   generateCostSavingAuditPrint,
 } from '../api/data';
@@ -21,8 +24,18 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import { formatTicketId } from '../lib/ticketId';
 import { formatJobType } from '../lib/formatJobType';
 import { generateTicketCode } from '../lib/ticketCode';
+import { formatPhone } from '../lib/formatPhone';
 import { useAuth } from '../context/AuthContext.jsx';
 import { LookupResultCard } from './SuccessPage';
+import DeviceLineDisplay from '../components/DeviceLineDisplay';
+import DeviceLineEditor from '../components/DeviceLineEditor';
+import {
+  normalizeDeviceLine,
+  isMobileDeviceType,
+  extractChildList,
+  calculateAgeFromDob,
+  mergeDeviceLists,
+} from '../lib/deviceSchema';
 import Skeleton from '../components/Skeleton';
 import './ClientPortal.css';
 
@@ -59,8 +72,25 @@ export default function ClientDashboard() {
   const [acceptingQuote, setAcceptingQuote] = useState(null);
   
   const [editingIntake, setEditingIntake] = useState(false);
-  const [intakeForm, setIntakeForm] = useState({});
+  const [intakeForm, setIntakeForm] = useState({ lines: [], notes: '', eligibleForUnlock: 'unsure' });
   const [savingIntake, setSavingIntake] = useState(false);
+
+  // Client Profile & Devices state (for registered accounts)
+  const [clientProfile, setClientProfile] = useState(null);
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    phone: '',
+    address: '',
+    snap_medicaid: '',
+    hardship_financing: false,
+    hardship_details: '',
+    child_info: [],
+    devices: [],
+    accounts: [],
+  });
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaveMsg, setProfileSaveMsg] = useState('');
   const [notifications, setNotifications] = useState(() => {
     try {
       const saved = localStorage.getItem('6s_notif_prefs');
@@ -94,12 +124,77 @@ export default function ClientDashboard() {
         if (prev && ticketRows.some((r) => r.id === prev)) return prev;
         return ticketRows[0].id;
       });
+
+      // If signed in as a registered user, load & hydrate client_profiles with devices from tickets/quotes
+      if (user?.email) {
+        const collectedDevices = [];
+        ticketRows.forEach((t) => {
+          if (Array.isArray(t.intake?.lines) && t.intake.lines.length > 0) {
+            t.intake.lines.forEach((l, i) => collectedDevices.push(normalizeDeviceLine(l, i)));
+          } else if (t.device_type || t.brand) {
+            collectedDevices.push(normalizeDeviceLine({
+              type: t.device_type || 'Smartphone',
+              brand: t.brand || '',
+              model: t.intake?.model || '',
+              os: t.os || '',
+              provider: t.provider || '',
+              imei: t.imei || '',
+              imei2: t.imei2 || '',
+              iccid: t.iccid || '',
+              iccid2: t.iccid2 || '',
+            }, 0));
+          }
+        });
+        quoteRows.forEach((q) => {
+          if (Array.isArray(q.intake?.lines) && q.intake.lines.length > 0) {
+            q.intake.lines.forEach((l, i) => collectedDevices.push(normalizeDeviceLine(l, i)));
+          } else if (q.device_type || q.brand || q.model) {
+            collectedDevices.push(normalizeDeviceLine({
+              type: q.device_type || 'Smartphone',
+              brand: q.brand || '',
+              model: q.model || '',
+              os: q.os || '',
+            }, 0));
+          }
+        });
+
+        const firstRow = ticketRows[0] || quoteRows[0] || {};
+        const hydrated = await syncDevicesToClientProfile(
+          user.email,
+          collectedDevices,
+          {
+            name: firstRow.name || null,
+            phone: firstRow.phone || null,
+            address: firstRow.address || null,
+            snap_medicaid: firstRow.snap_medicaid || null,
+            hardship_financing: Boolean(firstRow.hardship_financing),
+            hardship_details: firstRow.hardship_details || null,
+            child_info: extractChildList(collectedDevices, firstRow.intake?.childInfo || []),
+          },
+          { createIfMissing: true, userId: user.id }
+        );
+        const profile = hydrated || await fetchClientProfileByEmail(user.email).catch(() => null);
+        if (profile) {
+          setClientProfile(profile);
+          setProfileForm({
+            name: profile.name || '',
+            phone: profile.phone || '',
+            address: profile.address || '',
+            snap_medicaid: profile.snap_medicaid || '',
+            hardship_financing: Boolean(profile.hardship_financing),
+            hardship_details: profile.hardship_details || '',
+            child_info: Array.isArray(profile.child_info) ? profile.child_info : [],
+            devices: (Array.isArray(profile.devices) ? profile.devices : []).map((d, i) => normalizeDeviceLine(d, i)),
+            accounts: Array.isArray(profile.accounts) ? profile.accounts : [],
+          });
+        }
+      }
     } catch (e) {
       setLoadError(e.message || 'Failed to load data');
     } finally {
       setLoading(false);
     }
-  }, [effectiveEmail]);
+  }, [effectiveEmail, user?.email, user?.id]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -224,26 +319,97 @@ export default function ClientDashboard() {
     return sub;
   };
 
+  const getTicketLines = (ticket) => {
+    if (!ticket) return [];
+    if (Array.isArray(ticket.intake?.lines) && ticket.intake.lines.length > 0) {
+      return ticket.intake.lines.map((l, i) => normalizeDeviceLine(l, i));
+    }
+    return [normalizeDeviceLine({
+      type: ticket.device_type || 'Smartphone',
+      brand: ticket.brand || '',
+      model: ticket.intake?.model || '',
+      os: ticket.os || '',
+      provider: ticket.provider || '',
+      imei: ticket.imei || '',
+      imei2: ticket.imei2 || '',
+      iccid: ticket.iccid || '',
+      iccid2: ticket.iccid2 || '',
+    }, 0)];
+  };
+
+  const getQuoteLines = (quote) => {
+    if (!quote) return [];
+    if (Array.isArray(quote.intake?.lines) && quote.intake.lines.length > 0) {
+      return quote.intake.lines.map((l, i) => normalizeDeviceLine(l, i));
+    }
+    if (quote.device_type || quote.brand || quote.model || quote.os) {
+      return [normalizeDeviceLine({
+        type: quote.device_type || 'Smartphone',
+        brand: quote.brand || '',
+        model: quote.model || '',
+        os: quote.os || '',
+      }, 0)];
+    }
+    return [];
+  };
+
   const handleSaveIntake = async (e) => {
     e.preventDefault();
+    const ticket = tickets.find(t => t.id === selectedTicketId) || tickets[0];
+    if (!ticket) return;
     setSavingIntake(true);
     try {
-      const dbPayload = {
-        device_type: intakeForm.deviceType,
-        brand: intakeForm.brand,
-        os: intakeForm.os,
-        provider: intakeForm.provider,
-        imei: intakeForm.imei,
-        iccid: intakeForm.iccid,
-        notes: intakeForm.notes,
-        eligible_for_unlock: intakeForm.eligibleForUnlock === 'yes' ? true : intakeForm.eligibleForUnlock === 'no' ? false : null,
+      const nextLines = (intakeForm.lines || []).map((l, i) => normalizeDeviceLine(l, i));
+      const primary = nextLines[0] || {};
+      const primaryIsMobile = isMobileDeviceType(primary.type);
+      const primaryProvider = primaryIsMobile
+        ? ((primary.provider === 'Other' ? primary.otherProvider : primary.provider) || null)
+        : null;
+      const childInfo = extractChildList(nextLines, ticket.intake?.childInfo || []);
+
+      const nextIntake = {
+        ...(ticket.intake || {}),
+        deviceType: primary.type || 'Unknown',
+        brand: primary.brand || '',
+        model: primary.model || '',
+        os: primary.os || '',
+        provider: primaryProvider,
+        imei: primaryIsMobile ? (primary.imei || null) : null,
+        imei2: primaryIsMobile ? (primary.imei2 || null) : null,
+        iccid: primaryIsMobile ? (primary.iccid || null) : null,
+        iccid2: primaryIsMobile ? (primary.iccid2 || null) : null,
+        lines: nextLines,
+        childInfo,
       };
-      
-      // Also save notification preferences if we want to store them in notes for now
-      // Or if there was a column we'd put it here.
-      
-      const updated = await updateTicketInfo(selectedTicketId, dbPayload);
-      setTickets(prev => prev.map(t => t.id === selectedTicketId ? { ...t, ...updated } : t));
+
+      const dbPayload = {
+        device_type: primary.type || 'Unknown',
+        brand: primary.brand || 'Unknown',
+        os: primary.os || 'Unknown',
+        provider: primaryProvider,
+        imei: primaryIsMobile ? (primary.imei || null) : null,
+        imei2: primaryIsMobile ? (primary.imei2 || null) : null,
+        iccid: primaryIsMobile ? (primary.iccid || null) : null,
+        iccid2: primaryIsMobile ? (primary.iccid2 || null) : null,
+        notes: intakeForm.notes || null,
+        eligible_for_unlock: primaryIsMobile
+          ? (intakeForm.eligibleForUnlock === 'yes' ? true : intakeForm.eligibleForUnlock === 'no' ? false : null)
+          : false,
+        intake: nextIntake,
+      };
+
+      const updated = await updateTicketInfo(ticket.id, dbPayload);
+      setTickets(prev => prev.map(t => t.id === ticket.id ? { ...t, ...updated } : t));
+
+      if (user?.email) {
+        await syncDevicesToClientProfile(
+          user.email,
+          nextLines,
+          { child_info: childInfo },
+          { createIfMissing: true, userId: user.id }
+        );
+      }
+
       setEditingIntake(false);
     } catch (err) {
       alert(err.message || 'Could not save intake information');
@@ -253,17 +419,56 @@ export default function ClientDashboard() {
   };
 
   const startEditIntake = (ticket) => {
+    const lines = getTicketLines(ticket);
     setIntakeForm({
-      deviceType: ticket.device_type || '',
-      brand: ticket.brand || '',
-      os: ticket.os || '',
-      provider: ticket.provider || '',
-      imei: ticket.imei || '',
-      iccid: ticket.iccid || '',
+      lines: lines.length > 0 ? JSON.parse(JSON.stringify(lines)) : [normalizeDeviceLine({}, 0)],
       notes: ticket.notes || '',
-      eligibleForUnlock: ticket.eligible_for_unlock === true ? 'yes' : ticket.eligible_for_unlock === false ? 'no' : 'unsure'
+      eligibleForUnlock: ticket.eligible_for_unlock === true ? 'yes' : ticket.eligible_for_unlock === false ? 'no' : 'unsure',
     });
     setEditingIntake(true);
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    if (!user?.email) return;
+    setSavingProfile(true);
+    setProfileSaveMsg('');
+    try {
+      const normalizedDevices = (profileForm.devices || []).map((d, i) => normalizeDeviceLine(d, i));
+      const mergedChildren = extractChildList(normalizedDevices, profileForm.child_info || []);
+      const saved = await upsertClientProfile({
+        email: user.email,
+        user_id: user.id,
+        name: profileForm.name?.trim() || null,
+        phone: profileForm.phone?.trim() || null,
+        address: profileForm.address?.trim() || null,
+        snap_medicaid: profileForm.snap_medicaid || null,
+        hardship_financing: Boolean(profileForm.hardship_financing),
+        hardship_details: profileForm.hardship_details?.trim() || null,
+        child_info: mergedChildren,
+        devices: normalizedDevices,
+        accounts: (profileForm.accounts || []).filter((a) => (a.appSite || '').trim() || (a.userId || '').trim()),
+      });
+      setClientProfile(saved);
+      setProfileForm({
+        name: saved.name || '',
+        phone: saved.phone || '',
+        address: saved.address || '',
+        snap_medicaid: saved.snap_medicaid || '',
+        hardship_financing: Boolean(saved.hardship_financing),
+        hardship_details: saved.hardship_details || '',
+        child_info: Array.isArray(saved.child_info) ? saved.child_info : [],
+        devices: (Array.isArray(saved.devices) ? saved.devices : []).map((d, i) => normalizeDeviceLine(d, i)),
+        accounts: Array.isArray(saved.accounts) ? saved.accounts : [],
+      });
+      setEditingProfile(false);
+      setProfileSaveMsg('Profile & devices saved!');
+      setTimeout(() => setProfileSaveMsg(''), 3000);
+    } catch (err) {
+      alert(err.message || 'Could not save profile');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleCodeLookup = async (e) => {
@@ -409,6 +614,9 @@ export default function ClientDashboard() {
           </button>
           <button type="button" className={`portal-nav-btn ${activeTab === 'intake' ? 'active' : ''}`} onClick={() => setActiveTab('intake')}>
             <Smartphone size={18} /> Intake Info
+          </button>
+          <button type="button" className={`portal-nav-btn ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
+            <User size={18} /> My Profile &amp; Devices
           </button>
           <button type="button" className={`portal-nav-btn ${activeTab === 'messages' ? 'active' : ''}`} onClick={() => setActiveTab('messages')}>
             <MessageSquare size={18} /> Messages
@@ -669,13 +877,8 @@ export default function ClientDashboard() {
                   <div className="flex flex-col gap-6">
                     {/* Device Details Card */}
                     <div className="p-6 glass-panel" style={{ border: '1px solid rgba(255,255,255,0.05)', borderRadius: '12px' }}>
-                      <h3 className="flex items-center gap-2 mb-5 text-lg font-semibold"><Smartphone size={20} style={{color:'var(--primary)'}}/> Device Details</h3>
-                      <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
-                        <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Brand</span> <span className="font-medium text-gray-200">{ticket.brand || '—'}</span></div>
-                        <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Type</span> <span className="font-medium text-gray-200">{ticket.device_type || '—'}</span></div>
-                        <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">OS</span> <span className="font-medium text-gray-200">{ticket.os || '—'}</span></div>
-                        <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Carrier</span> <span className="font-medium text-gray-200">{ticket.provider || '—'}</span></div>
-                      </div>
+                      <h3 className="flex items-center gap-2 mb-5 text-lg font-semibold"><Smartphone size={20} style={{color:'var(--primary)'}}/> Device &amp; Line Details</h3>
+                      <DeviceLineDisplay lines={getTicketLines(ticket)} />
                     </div>
                     
                     {/* Service Log Card */}
@@ -861,12 +1064,13 @@ export default function ClientDashboard() {
                   </span>
                 </div>
 
+                {/* Device & Line Details */}
+                <div style={{ marginBottom: '1.5rem' }}>
+                  <DeviceLineDisplay lines={getQuoteLines(q)} emptyText="No device details provided." />
+                </div>
+
                 {/* Details Grid */}
                 <div className="grid grid-cols-2 gap-4 mb-6" style={{ fontSize: '0.9rem' }}>
-                  {q.device_type && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Device</span>{q.device_type}</div>}
-                  {q.brand && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Brand</span>{q.brand}</div>}
-                  {q.model && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Model</span>{q.model}</div>}
-                  {q.os && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">OS</span>{q.os}</div>}
                   {q.priority && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Priority</span>{q.priority}</div>}
                   {q.preferred_contact && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Preferred Contact</span>{q.preferred_contact}</div>}
                   {q.request_type && <div><span className="text-muted block text-xs uppercase tracking-wider mb-1">Request Type</span>{q.request_type}</div>}
@@ -942,13 +1146,8 @@ export default function ClientDashboard() {
               
               {!editingIntake ? (
                 <div>
-                  <div className="grid grid-cols-2 gap-4 mb-6">
-                    <div><label className="text-muted block text-sm">Device Type</label><div>{ticket.device_type || '—'}</div></div>
-                    <div><label className="text-muted block text-sm">Brand & Model</label><div>{ticket.brand || '—'}</div></div>
-                    <div><label className="text-muted block text-sm">Operating System</label><div>{ticket.os || '—'}</div></div>
-                    <div><label className="text-muted block text-sm">Service Provider</label><div>{ticket.provider || '—'}</div></div>
-                    <div><label className="text-muted block text-sm">IMEI</label><div>{ticket.imei || '—'}</div></div>
-                    <div><label className="text-muted block text-sm">ICCID</label><div>{ticket.iccid || '—'}</div></div>
+                  <div className="mb-6">
+                    <DeviceLineDisplay lines={getTicketLines(ticket)} />
                   </div>
                   <div className="mb-6">
                     <label className="text-muted block text-sm">Notes</label>
@@ -958,27 +1157,14 @@ export default function ClientDashboard() {
                 </div>
               ) : (
                 <form onSubmit={handleSaveIntake}>
-                  <div className="grid grid-cols-2 gap-4 mb-4">
-                    <div className="form-group">
-                      <label className="form-label">Device Type</label>
-                      <select className="form-input" value={intakeForm.deviceType} onChange={e=>setIntakeForm({...intakeForm, deviceType: e.target.value})}>
-                        <option value="">Select...</option>
-                        <option value="Smartphone">Smartphone</option>
-                        <option value="Tablet">Tablet</option>
-                        <option value="Laptop">Laptop</option>
-                        <option value="Desktop">Desktop</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-                    <div className="form-group"><label className="form-label">Brand & Model</label><input type="text" className="form-input" value={intakeForm.brand} onChange={e=>setIntakeForm({...intakeForm, brand: e.target.value})} /></div>
-                    <div className="form-group"><label className="form-label">Operating System</label><input type="text" className="form-input" value={intakeForm.os} onChange={e=>setIntakeForm({...intakeForm, os: e.target.value})} /></div>
-                    <div className="form-group"><label className="form-label">Service Provider</label><input type="text" className="form-input" value={intakeForm.provider} onChange={e=>setIntakeForm({...intakeForm, provider: e.target.value})} /></div>
-                    <div className="form-group"><label className="form-label">IMEI</label><input type="text" className="form-input" value={intakeForm.imei} onChange={e=>setIntakeForm({...intakeForm, imei: e.target.value})} /></div>
-                    <div className="form-group"><label className="form-label">ICCID</label><input type="text" className="form-input" value={intakeForm.iccid} onChange={e=>setIntakeForm({...intakeForm, iccid: e.target.value})} /></div>
-                  </div>
-                  <div className="form-group mb-4">
+                  <DeviceLineEditor
+                    lines={intakeForm.lines || []}
+                    onChange={(nextLines) => setIntakeForm({ ...intakeForm, lines: nextLines })}
+                    title="Edit Devices & Lines"
+                  />
+                  <div className="form-group mb-4 mt-4">
                     <label className="form-label">Notes</label>
-                    <textarea className="form-input" rows="4" value={intakeForm.notes} onChange={e=>setIntakeForm({...intakeForm, notes: e.target.value})}></textarea>
+                    <textarea className="form-input" rows="4" value={intakeForm.notes || ''} onChange={e=>setIntakeForm({...intakeForm, notes: e.target.value})}></textarea>
                   </div>
                   <div className="flex justify-end gap-3">
                     <button type="submit" className="button" disabled={savingIntake}>{savingIntake ? 'Saving...' : 'Save Changes'}</button>
@@ -989,6 +1175,290 @@ export default function ClientDashboard() {
             </div>
           );
         })()}
+
+        {activeTab === 'profile' && (
+          <div className="intake-tab glass-panel animate-fade-in" style={{ padding: '2rem' }}>
+            <div className="flex justify-between items-center mb-6" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div>
+                <h2 className="portal-title" style={{ marginBottom: '0.25rem' }}>My Profile &amp; Saved Devices</h2>
+                <p className="text-muted text-sm" style={{ margin: 0 }}>
+                  Your contact details, saved devices &amp; lines, and account credentials.
+                </p>
+              </div>
+              {user?.email && !editingProfile && (
+                <button type="button" className="button small-btn" onClick={() => setEditingProfile(true)}>
+                  Edit Profile &amp; Devices
+                </button>
+              )}
+            </div>
+
+            {profileSaveMsg && (
+              <div style={{ padding: '0.75rem 1rem', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '8px', color: '#6ee7b7', marginBottom: '1rem', fontSize: '0.88rem' }}>
+                ✓ {profileSaveMsg}
+              </div>
+            )}
+
+            {!user?.email ? (
+              <div style={{ padding: '1.5rem', background: 'rgba(255, 107, 0, 0.08)', border: '1px solid rgba(255, 107, 0, 0.25)', borderRadius: '10px' }}>
+                <h3 style={{ color: 'var(--primary)', marginBottom: '0.5rem' }}>Register / Sign In to Save Your Profile</h3>
+                <p className="text-muted text-sm" style={{ marginBottom: '1rem' }}>
+                  You are currently viewing tickets without signing in. Sign in with a magic link to save your devices, line details, and profile across all future tickets and requests.
+                </p>
+                <form onSubmit={handleMagicLink} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', maxWidth: '460px' }}>
+                  <input
+                    type="email"
+                    className="form-input"
+                    required
+                    value={otpEmail || effectiveEmail}
+                    onChange={(ev) => setOtpEmail(ev.target.value)}
+                    placeholder="you@example.com"
+                    style={{ flex: 1, minWidth: '200px' }}
+                  />
+                  <button type="submit" className="button small-btn" disabled={otpSending}>
+                    {otpSending ? 'Sending...' : 'Email Sign-In Link'}
+                  </button>
+                </form>
+                {otpSent && <p style={{ color: 'var(--primary)', marginTop: '0.75rem', fontSize: '0.88rem' }}>Check your inbox for the sign-in link!</p>}
+              </div>
+            ) : !editingProfile ? (
+              <div className="flex flex-col gap-6">
+                {/* Contact & Benefits Summary */}
+                <div className="dev-card">
+                  <div className="dev-card-header">
+                    <span className="dev-card-title"><User size={16} /> Personal &amp; Eligibility Details</span>
+                  </div>
+                  <div className="dev-card-body">
+                    <div className="dev-spec-grid">
+                      <div><span className="text-muted block text-xs">Name</span><strong>{profileForm.name || allItems[0]?.name || '—'}</strong></div>
+                      <div><span className="text-muted block text-xs">Email</span><strong>{user.email}</strong></div>
+                      <div><span className="text-muted block text-xs">Phone</span><strong>{profileForm.phone || '—'}</strong></div>
+                      <div><span className="text-muted block text-xs">Physical Address</span><strong>{profileForm.address || '—'}</strong></div>
+                      <div><span className="text-muted block text-xs">SNAP / Medicaid</span><strong>{profileForm.snap_medicaid === 'yes' ? 'Yes' : profileForm.snap_medicaid === 'no' ? 'No' : 'Not Specified'}</strong></div>
+                      <div><span className="text-muted block text-xs">Hardship Consideration</span><strong>{profileForm.hardship_financing ? 'Requested' : 'No'}</strong></div>
+                    </div>
+                    {profileForm.hardship_financing && profileForm.hardship_details && (
+                      <div className="client-hardship-box" style={{ marginTop: '0.75rem' }}>{profileForm.hardship_details}</div>
+                    )}
+                    {profileForm.child_info && profileForm.child_info.length > 0 && (
+                      <div className="client-child-card" style={{ marginTop: '0.75rem' }}>
+                        <div className="client-child-card-title">Parental-Managed Child Information</div>
+                        {profileForm.child_info.map((c, ci) => {
+                          const age = calculateAgeFromDob(c.dob);
+                          return (
+                            <div key={ci} style={{ marginBottom: ci < profileForm.child_info.length - 1 ? '0.4rem' : 0 }}>
+                              <strong>{c.name || 'Child'}</strong> — {c.dob ? `DOB: ${c.dob}${age !== null ? ` (Age ${age})` : ''}` : 'DOB: —'}
+                              {c.email ? ` • ${c.email}` : ''}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Saved Devices & Lines */}
+                <div>
+                  <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Smartphone size={18} style={{ color: 'var(--primary)' }} /> My Devices &amp; Lines ({profileForm.devices.length})
+                  </h3>
+                  <DeviceLineDisplay
+                    lines={profileForm.devices}
+                    emptyText="No devices saved on your profile yet. Click 'Edit Profile & Devices' to add one."
+                  />
+                </div>
+
+                {/* Saved Accounts */}
+                <div className="dev-card">
+                  <div className="dev-card-header">
+                    <span className="dev-card-title"><Shield size={16} /> Saved Accounts ({profileForm.accounts.length})</span>
+                  </div>
+                  <div className="dev-card-body">
+                    {profileForm.accounts.length === 0 ? (
+                      <p className="text-muted text-sm" style={{ margin: 0 }}>No saved accounts on your profile yet.</p>
+                    ) : (
+                      <div className="dev-table-wrap">
+                        <table className="dev-spec-table">
+                          <thead>
+                            <tr>
+                              <th>App / Site</th>
+                              <th>Status</th>
+                              <th>User ID / Login</th>
+                              <th>Notes</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {profileForm.accounts.map((acc, ai) => (
+                              <tr key={ai}>
+                                <td style={{ fontWeight: 600 }}>{acc.appSite || 'Account'}</td>
+                                <td><span className="dev-badge blue">{acc.status || 'Saved'}</span></td>
+                                <td className="monospace">{acc.userId || '—'}</td>
+                                <td>{acc.notes || '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveProfile} className="flex flex-col gap-6">
+                <div className="dev-card">
+                  <div className="dev-card-header">
+                    <span className="dev-card-title"><User size={16} /> Personal &amp; Eligibility Details</span>
+                  </div>
+                  <div className="dev-card-body">
+                    <div className="dev-spec-grid">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Full Name</label>
+                        <input type="text" className="form-input text-sm" value={profileForm.name} onChange={e => setProfileForm({ ...profileForm, name: e.target.value })} />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Phone Number</label>
+                        <input type="tel" className="form-input text-sm" value={profileForm.phone} onChange={e => setProfileForm({ ...profileForm, phone: formatPhone(e.target.value) })} />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Physical Address</label>
+                        <input type="text" className="form-input text-sm" value={profileForm.address} onChange={e => setProfileForm({ ...profileForm, address: e.target.value })} placeholder="123 Main St, City, State ZIP" />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">SNAP / Medicaid</label>
+                        <select className="form-input text-sm" value={profileForm.snap_medicaid} onChange={e => setProfileForm({ ...profileForm, snap_medicaid: e.target.value })}>
+                          <option value="">Not Specified</option>
+                          <option value="yes">Yes</option>
+                          <option value="no">No</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '0.9rem' }}>
+                      <label className="checkbox-label text-sm" style={{ gap: '0.5rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!profileForm.hardship_financing}
+                          onChange={e => setProfileForm({ ...profileForm, hardship_financing: e.target.checked })}
+                          style={{ width: '16px', height: '16px' }}
+                        />
+                        <span>Request hardship consideration for future services</span>
+                      </label>
+                      {profileForm.hardship_financing && (
+                        <textarea
+                          className="form-input text-sm"
+                          rows={2}
+                          style={{ marginTop: '0.5rem' }}
+                          placeholder="Optional hardship details..."
+                          value={profileForm.hardship_details}
+                          onChange={e => setProfileForm({ ...profileForm, hardship_details: e.target.value })}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Devices & Lines Editor */}
+                <DeviceLineEditor
+                  lines={profileForm.devices}
+                  onChange={(nextDevices) => setProfileForm({ ...profileForm, devices: nextDevices })}
+                  title="My Devices & Lines"
+                  subtitle="Add or update any smartphones, tablets, laptops, desktops, or other devices on your account."
+                />
+
+                {/* Saved Accounts Editor */}
+                <div className="dev-card">
+                  <div className="dev-card-header">
+                    <span className="dev-card-title"><Shield size={16} /> Saved Accounts</span>
+                    <button
+                      type="button"
+                      className="button secondary small-btn"
+                      onClick={() => setProfileForm({
+                        ...profileForm,
+                        accounts: [...profileForm.accounts, { appSite: '', status: 'Saved', userId: '', password: '', notes: '' }],
+                      })}
+                    >
+                      <Plus size={14} /> Add Account
+                    </button>
+                  </div>
+                  <div className="dev-card-body">
+                    {profileForm.accounts.length === 0 ? (
+                      <p className="text-muted text-xs" style={{ margin: 0 }}>Click &quot;Add Account&quot; to store app or service logins on your profile.</p>
+                    ) : (
+                      profileForm.accounts.map((acc, ai) => (
+                        <div key={ai} className="dev-spec-grid" style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px dashed rgba(255,255,255,0.08)' }}>
+                          <input
+                            type="text"
+                            className="form-input text-xs"
+                            placeholder="App / Site (e.g. Gmail, Verizon)"
+                            value={acc.appSite || ''}
+                            onChange={e => {
+                              const next = [...profileForm.accounts];
+                              next[ai] = { ...next[ai], appSite: e.target.value };
+                              setProfileForm({ ...profileForm, accounts: next });
+                            }}
+                          />
+                          <input
+                            type="text"
+                            className="form-input text-xs"
+                            placeholder="User ID / Email"
+                            value={acc.userId || ''}
+                            onChange={e => {
+                              const next = [...profileForm.accounts];
+                              next[ai] = { ...next[ai], userId: e.target.value };
+                              setProfileForm({ ...profileForm, accounts: next });
+                            }}
+                          />
+                          <input
+                            type="text"
+                            className="form-input text-xs monospace"
+                            placeholder="Password / PIN (optional)"
+                            value={acc.password || ''}
+                            onChange={e => {
+                              const next = [...profileForm.accounts];
+                              next[ai] = { ...next[ai], password: e.target.value };
+                              setProfileForm({ ...profileForm, accounts: next });
+                            }}
+                          />
+                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              className="form-input text-xs"
+                              placeholder="Notes"
+                              value={acc.notes || ''}
+                              onChange={e => {
+                                const next = [...profileForm.accounts];
+                                next[ai] = { ...next[ai], notes: e.target.value };
+                                setProfileForm({ ...profileForm, accounts: next });
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="slog-icon-btn danger"
+                              onClick={() => setProfileForm({
+                                ...profileForm,
+                                accounts: profileForm.accounts.filter((_, idx) => idx !== ai),
+                              })}
+                              title="Remove account"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-3">
+                  <button type="submit" className="button" disabled={savingProfile}>
+                    {savingProfile ? 'Saving...' : 'Save Profile & Devices'}
+                  </button>
+                  <button type="button" className="button secondary" onClick={() => setEditingProfile(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
 
         {activeTab === 'messages' && (
           <div className="messaging-tab glass-panel animate-fade-in">

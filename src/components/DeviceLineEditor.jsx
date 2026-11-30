@@ -1,0 +1,604 @@
+import { Plus, Trash2, Smartphone, Tablet, Laptop, Monitor, Cpu, User } from 'lucide-react';
+import {
+  DEVICE_TYPES,
+  CARRIER_OPTIONS,
+  MANAGED_OPTIONS,
+  createInitialDeviceLine,
+  isMobileDeviceType,
+  isComputerDeviceType,
+  calculateAgeFromDob,
+} from '../lib/deviceSchema';
+import './PortalComponents.css';
+
+function pickDeviceIcon(type) {
+  if (type === 'Tablet') return Tablet;
+  if (type === 'Laptop') return Laptop;
+  if (type === 'Desktop') return Monitor;
+  if (type === 'Other') return Cpu;
+  return Smartphone;
+}
+
+export default function DeviceLineEditor({
+  lines = [],
+  onChange,
+  singleMode = false,
+  title = 'Device & Line Inventory',
+  subtitle = 'Please provide details for each device involved in this request.',
+}) {
+  const safeLines = Array.isArray(lines) && lines.length > 0 ? lines : [createInitialDeviceLine()];
+
+  const addLine = () => {
+    onChange([...safeLines, createInitialDeviceLine()]);
+  };
+
+  const updateLine = (id, field, value) => {
+    onChange(safeLines.map((l) => (l.id === id ? { ...l, [field]: value } : l)));
+  };
+
+  const removeLine = (id) => {
+    if (safeLines.length <= 1) return;
+    onChange(safeLines.filter((l) => l.id !== id));
+  };
+
+  return (
+    <div className="line-details-section">
+      <div className="dev-section-header">
+        <div>
+          <h3 className="dev-section-title">{title}</h3>
+          {subtitle && <p className="text-muted text-xs" style={{ margin: '0.2rem 0 0 0' }}>{subtitle}</p>}
+        </div>
+        {!singleMode && (
+          <button type="button" onClick={addLine} className="button secondary small-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Plus size={15} /> Add Another Device/Line
+          </button>
+        )}
+      </div>
+
+      {safeLines.map((line, idx) => {
+        const Icon = pickDeviceIcon(line.type);
+        const isMobile = isMobileDeviceType(line.type);
+        const isComputer = isComputerDeviceType(line.type);
+        const childAge = calculateAgeFromDob(line.childDob);
+
+        return (
+          <div key={line.id || idx} className="dev-card">
+            <div className="dev-card-header">
+              <span className="dev-card-title">
+                <Icon size={16} />
+                {singleMode
+                  ? 'Device Specifications'
+                  : idx === 0
+                    ? 'Primary Device / Line'
+                    : `Additional Device / Line #${idx + 1}`}
+              </span>
+              {!singleMode && safeLines.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeLine(line.id)}
+                  className="slog-icon-btn danger"
+                  title="Remove device/line"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="dev-card-body">
+              {/* ─── Core Device Identity (All Device Types) ─── */}
+              <div className="dev-spec-grid">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs">Device Type</label>
+                  <select
+                    className="form-input text-sm"
+                    value={line.type || 'Smartphone'}
+                    onChange={(e) => updateLine(line.id, 'type', e.target.value)}
+                  >
+                    {DEVICE_TYPES.map((t) => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs">Brand</label>
+                  <input
+                    type="text"
+                    className="form-input text-sm"
+                    placeholder={isComputer ? 'e.g. Dell, Apple, Lenovo, HP' : 'e.g. Apple, Samsung, Google'}
+                    value={line.brand || ''}
+                    onChange={(e) => updateLine(line.id, 'brand', e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs">Model</label>
+                  <input
+                    type="text"
+                    className="form-input text-sm"
+                    placeholder={isComputer ? 'e.g. MacBook Pro 14, XPS 15, Custom Desktop' : 'e.g. iPhone 15 Pro, Galaxy S24'}
+                    value={line.model || ''}
+                    onChange={(e) => updateLine(line.id, 'model', e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs">Operating System</label>
+                  <input
+                    type="text"
+                    className="form-input text-sm"
+                    placeholder={isComputer ? 'e.g. Windows 11 Pro, macOS Sequoia, Ubuntu' : 'e.g. iOS 18, Android 15'}
+                    value={line.os || ''}
+                    onChange={(e) => updateLine(line.id, 'os', e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs">Serial Number / Service Tag</label>
+                  <input
+                    type="text"
+                    className="form-input text-sm monospace"
+                    placeholder="Optional serial / service tag"
+                    value={line.serialNumber || ''}
+                    onChange={(e) => updateLine(line.id, 'serialNumber', e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs">Managed Device?</label>
+                  <select
+                    className="form-input text-sm"
+                    value={line.managed || 'No'}
+                    onChange={(e) => updateLine(line.id, 'managed', e.target.value)}
+                  >
+                    {MANAGED_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* ─── Parental Managed Child Information ─── */}
+              {line.managed === 'Parental' && (
+                <div className="dev-child-box animate-fade-in">
+                  <div className="dev-child-title">
+                    <User size={14} /> Child Information (Parental-Managed Device)
+                  </div>
+                  <div className="dev-spec-grid-3">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Child&apos;s Full Name</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="Child's name"
+                        value={line.childName || ''}
+                        onChange={(e) => updateLine(line.id, 'childName', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">
+                        Date of Birth {childAge !== null ? `(Age: ${childAge})` : ''}
+                      </label>
+                      <input
+                        type="date"
+                        className="form-input text-sm"
+                        value={line.childDob || ''}
+                        onChange={(e) => updateLine(line.id, 'childDob', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Child&apos;s Email / Account ID</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. child@icloud.com or family ID"
+                        value={line.childEmail || ''}
+                        onChange={(e) => updateLine(line.id, 'childEmail', e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ─── Laptop / Desktop Hardware & Connectivity ─── */}
+              {isComputer && (
+                <div className="dev-subsection animate-fade-in">
+                  <h4 className="dev-subsection-title">
+                    <Cpu size={13} /> Hardware, Storage, Ports &amp; Networking
+                  </h4>
+                  <div className="dev-spec-grid">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Processor (CPU)</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. Intel Core i7-13700H, Apple M3 Pro, Ryzen 7"
+                        value={line.cpu || ''}
+                        onChange={(e) => updateLine(line.id, 'cpu', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Graphics (GPU)</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. NVIDIA RTX 4060, Integrated Iris Xe, 10-core GPU"
+                        value={line.gpu || ''}
+                        onChange={(e) => updateLine(line.id, 'gpu', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Memory (RAM)</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. 16GB DDR5, 32GB Unified"
+                        value={line.ram || ''}
+                        onChange={(e) => updateLine(line.id, 'ram', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Disk Drives / Storage</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. 1TB NVMe SSD + 2TB HDD"
+                        value={line.storage || ''}
+                        onChange={(e) => updateLine(line.id, 'storage', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Ports &amp; Expansion</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. 2x USB-C/Thunderbolt, 2x USB-A, HDMI, SD slot"
+                        value={line.ports || ''}
+                        onChange={(e) => updateLine(line.id, 'ports', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Networking &amp; Connectivity</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. Wi-Fi 6E, Bluetooth 5.3, Gigabit Ethernet"
+                        value={line.networking || ''}
+                        onChange={(e) => updateLine(line.id, 'networking', e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ─── Other Device Specs ─── */}
+              {!isMobile && !isComputer && (
+                <div className="dev-subsection animate-fade-in">
+                  <h4 className="dev-subsection-title">
+                    <Cpu size={13} /> Connectivity &amp; Hardware Specifications
+                  </h4>
+                  <div className="dev-spec-grid-3">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Ports / Interfaces</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. Ethernet WAN/LAN, HDMI, USB-C"
+                        value={line.ports || ''}
+                        onChange={(e) => updateLine(line.id, 'ports', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Networking &amp; Connectivity</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="e.g. Wi-Fi 6, Zigbee, Bluetooth, Ethernet"
+                        value={line.networking || ''}
+                        onChange={(e) => updateLine(line.id, 'networking', e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Additional Hardware Specs</label>
+                      <input
+                        type="text"
+                        className="form-input text-sm"
+                        placeholder="Firmware, capacity, accessories..."
+                        value={line.hardwareNotes || ''}
+                        onChange={(e) => updateLine(line.id, 'hardwareNotes', e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ─── Smartphone / Tablet Cellular Identifiers & Plan Details ─── */}
+              {isMobile && (
+                <>
+                  <div className="dev-subsection animate-fade-in">
+                    <h4 className="dev-subsection-title">
+                      <Smartphone size={13} /> Cellular &amp; Carrier Identifiers
+                    </h4>
+                    <div className="dev-spec-grid">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Current Provider / Carrier</label>
+                        <select
+                          className="form-input text-sm"
+                          value={CARRIER_OPTIONS.includes(line.provider) ? line.provider : (line.provider ? 'Other' : '')}
+                          onChange={(e) => updateLine(line.id, 'provider', e.target.value)}
+                        >
+                          <option value="">Select Provider...</option>
+                          {CARRIER_OPTIONS.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                        {(line.provider === 'Other' || (line.provider && !CARRIER_OPTIONS.includes(line.provider))) && (
+                          <input
+                            type="text"
+                            className="form-input text-sm"
+                            style={{ marginTop: '0.4rem' }}
+                            placeholder="Specify other provider..."
+                            value={line.provider === 'Other' ? (line.otherProvider || '') : (line.otherProvider || line.provider || '')}
+                            onChange={(e) => updateLine(line.id, 'otherProvider', e.target.value)}
+                          />
+                        )}
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">SIM Type</label>
+                        <select
+                          className="form-input text-sm"
+                          value={line.simType || ''}
+                          onChange={(e) => updateLine(line.id, 'simType', e.target.value)}
+                        >
+                          <option value="">Select SIM type...</option>
+                          <option value="pSIM">Physical SIM (pSIM)</option>
+                          <option value="eSIM">Digital eSIM</option>
+                          <option value="Dual (pSIM + eSIM)">Dual (pSIM + eSIM)</option>
+                          <option value="None">None (Wi-Fi Only)</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">IMEI 1 (Primary)</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm monospace"
+                          placeholder="Primary 15-digit IMEI"
+                          value={line.imei || ''}
+                          onChange={(e) => updateLine(line.id, 'imei', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">IMEI 2 (Secondary / eSIM)</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm monospace"
+                          placeholder="Secondary IMEI 2 (optional)"
+                          value={line.imei2 || ''}
+                          onChange={(e) => updateLine(line.id, 'imei2', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">ICCID 1 (Primary SIM Number)</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm monospace"
+                          placeholder="Primary 19-20 digit ICCID"
+                          value={line.iccid || ''}
+                          onChange={(e) => updateLine(line.id, 'iccid', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">ICCID 2 (Secondary SIM Number)</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm monospace"
+                          placeholder="Secondary ICCID 2 (optional)"
+                          value={line.iccid2 || ''}
+                          onChange={(e) => updateLine(line.id, 'iccid2', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Lock Status</label>
+                        <select
+                          className="form-input text-sm"
+                          value={line.lockStatus || ''}
+                          onChange={(e) => updateLine(line.id, 'lockStatus', e.target.value)}
+                        >
+                          <option value="">Unknown</option>
+                          <option value="Locked">Locked to carrier</option>
+                          <option value="Unlocked">Unlocked</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Still Owed on Device ($)</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm"
+                          placeholder="e.g. $250 or None"
+                          value={line.amountOwed || ''}
+                          onChange={(e) => updateLine(line.id, 'amountOwed', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Upgrade Eligible?</label>
+                        <select
+                          className="form-input text-sm"
+                          value={line.upgradeEligible || ''}
+                          onChange={(e) => updateLine(line.id, 'upgradeEligible', e.target.value)}
+                        >
+                          <option value="">Unknown</option>
+                          <option value="Yes">Yes</option>
+                          <option value="No">No</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="dev-subsection">
+                    <h4 className="dev-subsection-title">Service Plan &amp; Line Details</h4>
+                    <div className="dev-spec-grid-3">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Service Plan Type</label>
+                        <select
+                          className="form-input text-sm"
+                          value={line.planType || 'Prepaid'}
+                          onChange={(e) => updateLine(line.id, 'planType', e.target.value)}
+                        >
+                          <option value="Prepaid">Prepaid</option>
+                          <option value="Postpaid">Postpaid</option>
+                          <option value="Wi-Fi Only">Wi-Fi Only</option>
+                          <option value="Unknown">Unknown</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Plan Name</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm"
+                          placeholder="e.g. Unlimited Plus"
+                          value={line.planName || ''}
+                          onChange={(e) => updateLine(line.id, 'planName', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Data Allowance</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm"
+                          placeholder="e.g. Unlimited, 15GB"
+                          value={line.dataAllowance || ''}
+                          onChange={(e) => updateLine(line.id, 'dataAllowance', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Cost Per Month ($)</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm"
+                          placeholder="e.g. $45/mo"
+                          value={line.planPrice || ''}
+                          onChange={(e) => updateLine(line.id, 'planPrice', e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Current Service Status</label>
+                        <select
+                          className="form-input text-sm"
+                          value={line.serviceStatus || 'Active'}
+                          onChange={(e) => updateLine(line.id, 'serviceStatus', e.target.value)}
+                        >
+                          <option value="Active">Active</option>
+                          <option value="Inactive">Inactive</option>
+                          <option value="Suspended">Suspended</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Line Phone Number</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm"
+                          placeholder="e.g. (724) 555-0199"
+                          value={line.phoneNumber || ''}
+                          onChange={(e) => updateLine(line.id, 'phoneNumber', e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', marginTop: '0.85rem' }}>
+                      <label className="checkbox-label" style={{ fontSize: '0.85rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!line.hasServicePin}
+                          onChange={(e) => updateLine(line.id, 'hasServicePin', e.target.checked)}
+                          style={{ width: '16px', height: '16px' }}
+                        />
+                        <span>Service card / PIN to redeem</span>
+                      </label>
+                      <label className="checkbox-label" style={{ fontSize: '0.85rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!line.hasSimKit}
+                          onChange={(e) => updateLine(line.id, 'hasSimKit', e.target.checked)}
+                          style={{ width: '16px', height: '16px' }}
+                        />
+                        <span>SIM card kit on hand</span>
+                      </label>
+                    </div>
+
+                    {(line.hasServicePin || line.hasSimKit) && (
+                      <div className="dev-redemption-box animate-fade-in">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--primary)' }}>Redemption &amp; SIM Kit Details</span>
+                          {line.hasSimKit && (
+                            <span className="dev-badge emerald">✓ SIM card kit on hand</span>
+                          )}
+                        </div>
+                        <div className="dev-spec-grid">
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Provider</label>
+                            <select
+                              className="form-input text-sm"
+                              value={line.servicePinProvider || line.provider || ''}
+                              onChange={(e) => updateLine(line.id, 'servicePinProvider', e.target.value)}
+                            >
+                              <option value="">Select Provider...</option>
+                              {CARRIER_OPTIONS.map((c) => (
+                                <option key={c} value={c}>{c}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Service Card PIN / Redemption Code</label>
+                            <input
+                              type="text"
+                              className="form-input text-sm monospace"
+                              placeholder="e.g. 1234-5678-9012"
+                              value={line.servicePin || ''}
+                              onChange={(e) => updateLine(line.id, 'servicePin', e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Plan / Denomination</label>
+                            <input
+                              type="text"
+                              className="form-input text-sm"
+                              placeholder="e.g. $45 Unlimited 30-Day"
+                              value={line.servicePinPlan || ''}
+                              onChange={(e) => updateLine(line.id, 'servicePinPlan', e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Purchase Price ($)</label>
+                            <input
+                              type="text"
+                              className="form-input text-sm"
+                              placeholder="e.g. $45.00"
+                              value={line.servicePinPrice || ''}
+                              onChange={(e) => updateLine(line.id, 'servicePinPrice', e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
