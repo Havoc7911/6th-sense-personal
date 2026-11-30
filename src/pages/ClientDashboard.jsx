@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
@@ -29,6 +29,15 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { LookupResultCard } from './SuccessPage';
 import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import DeviceLineEditor from '../components/DeviceLineEditor';
+import FinancialCredentialFields from '../components/FinancialCredentialFields';
+import {
+  createEmptyFinancialCredential,
+  isFinancialCredential,
+  getFinancialDisplayTitle,
+  getFinancialDetailLines,
+  hasFinancialContent,
+  pickFinancialFields,
+} from '../lib/credentialSchema';
 import {
   normalizeDeviceLine,
   isMobileDeviceType,
@@ -447,7 +456,21 @@ export default function ClientDashboard() {
         hardship_details: profileForm.hardship_details?.trim() || null,
         child_info: mergedChildren,
         devices: normalizedDevices,
-        accounts: (profileForm.accounts || []).filter((a) => (a.appSite || '').trim() || (a.userId || '').trim()),
+        accounts: (profileForm.accounts || [])
+          .filter((a) => hasFinancialContent(a))
+          .map((a) => {
+            if (isFinancialCredential(a)) {
+              const title = getFinancialDisplayTitle(a);
+              return {
+                ...a,
+                ...pickFinancialFields(a),
+                category: 'Financial',
+                appSite: title,
+                type: title,
+              };
+            }
+            return a;
+          }),
       });
       setClientProfile(saved);
       setProfileForm({
@@ -1287,14 +1310,41 @@ export default function ClientDashboard() {
                             </tr>
                           </thead>
                           <tbody>
-                            {profileForm.accounts.map((acc, ai) => (
-                              <tr key={ai}>
-                                <td style={{ fontWeight: 600 }}>{acc.appSite || 'Account'}</td>
-                                <td><span className="dev-badge blue">{acc.status || 'Saved'}</span></td>
-                                <td className="monospace">{acc.userId || '—'}</td>
-                                <td>{acc.notes || '—'}</td>
-                              </tr>
-                            ))}
+                            {profileForm.accounts.map((acc, ai) => {
+                              const isFin = isFinancialCredential(acc);
+                              const finLines = isFin ? getFinancialDetailLines(acc) : [];
+                              return (
+                                <tr key={ai}>
+                                  <td style={{ fontWeight: 600 }}>
+                                    {isFin && (
+                                      <div style={{ marginBottom: '0.2rem' }}>
+                                        <span className="cred-financial-badge">
+                                          <CreditCard size={10} /> {acc.financialSubType || 'Financial'}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {isFin ? getFinancialDisplayTitle(acc) : (acc.appSite || 'Account')}
+                                  </td>
+                                  <td><span className="dev-badge blue">{acc.status || 'Saved'}</span></td>
+                                  <td className="monospace">
+                                    {isFin ? (
+                                      finLines.length > 0 ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', fontSize: '0.75rem' }}>
+                                          {finLines.map((l, li) => (
+                                            <span key={li} style={{ fontFamily: l.monospace ? 'monospace' : 'inherit' }}>
+                                              <span className="text-muted">{l.label}:</span> {l.value}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      ) : '—'
+                                    ) : (
+                                      acc.userId || '—'
+                                    )}
+                                  </td>
+                                  <td>{acc.notes || '—'}</td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -1367,81 +1417,124 @@ export default function ClientDashboard() {
                 <div className="dev-card">
                   <div className="dev-card-header">
                     <span className="dev-card-title"><Shield size={16} /> Saved Accounts</span>
-                    <button
-                      type="button"
-                      className="button secondary small-btn"
-                      onClick={() => setProfileForm({
-                        ...profileForm,
-                        accounts: [...profileForm.accounts, { appSite: '', status: 'Saved', userId: '', password: '', notes: '' }],
-                      })}
-                    >
-                      <Plus size={14} /> Add Account
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        onClick={() => setProfileForm({
+                          ...profileForm,
+                          accounts: [...profileForm.accounts, { appSite: '', status: 'Saved', userId: '', password: '', notes: '' }],
+                        })}
+                      >
+                        <Plus size={14} /> Add Account
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        onClick={() => setProfileForm({
+                          ...profileForm,
+                          accounts: [...profileForm.accounts, { ...createEmptyFinancialCredential('Bank Account'), userId: '', status: 'Saved' }],
+                        })}
+                      >
+                        <CreditCard size={14} /> Add Financial Account
+                      </button>
+                    </div>
                   </div>
                   <div className="dev-card-body">
                     {profileForm.accounts.length === 0 ? (
-                      <p className="text-muted text-xs" style={{ margin: 0 }}>Click &quot;Add Account&quot; to store app or service logins on your profile.</p>
+                      <p className="text-muted text-xs" style={{ margin: 0 }}>Click &quot;Add Account&quot; or &quot;Add Financial Account&quot; to store logins, bank accounts, cards, or pay apps on your profile.</p>
                     ) : (
                       profileForm.accounts.map((acc, ai) => (
-                        <div key={ai} className="dev-spec-grid" style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px dashed rgba(255,255,255,0.08)' }}>
-                          <input
-                            type="text"
-                            className="form-input text-xs"
-                            placeholder="App / Site (e.g. Gmail, Verizon)"
-                            value={acc.appSite || ''}
-                            onChange={e => {
-                              const next = [...profileForm.accounts];
-                              next[ai] = { ...next[ai], appSite: e.target.value };
-                              setProfileForm({ ...profileForm, accounts: next });
-                            }}
-                          />
-                          <input
-                            type="text"
-                            className="form-input text-xs"
-                            placeholder="User ID / Email"
-                            value={acc.userId || ''}
-                            onChange={e => {
-                              const next = [...profileForm.accounts];
-                              next[ai] = { ...next[ai], userId: e.target.value };
-                              setProfileForm({ ...profileForm, accounts: next });
-                            }}
-                          />
-                          <input
-                            type="text"
-                            className="form-input text-xs monospace"
-                            placeholder="Password / PIN (optional)"
-                            value={acc.password || ''}
-                            onChange={e => {
-                              const next = [...profileForm.accounts];
-                              next[ai] = { ...next[ai], password: e.target.value };
-                              setProfileForm({ ...profileForm, accounts: next });
-                            }}
-                          />
-                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                        isFinancialCredential(acc) ? (
+                          <div key={ai} className="cred-edit-card">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.55rem' }}>
+                              <span className="cred-financial-badge">
+                                <CreditCard size={11} /> Financial Account
+                              </span>
+                              <button
+                                type="button"
+                                className="slog-icon-btn danger"
+                                onClick={() => setProfileForm({
+                                  ...profileForm,
+                                  accounts: profileForm.accounts.filter((_, idx) => idx !== ai),
+                                })}
+                                title="Remove financial account"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                            <FinancialCredentialFields
+                              value={acc}
+                              loginFieldKey="userId"
+                              onChange={(updated) => {
+                                const next = [...profileForm.accounts];
+                                next[ai] = { ...next[ai], ...updated };
+                                setProfileForm({ ...profileForm, accounts: next });
+                              }}
+                              compact
+                            />
+                          </div>
+                        ) : (
+                          <div key={ai} className="dev-spec-grid" style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px dashed rgba(255,255,255,0.08)' }}>
                             <input
                               type="text"
                               className="form-input text-xs"
-                              placeholder="Notes"
-                              value={acc.notes || ''}
+                              placeholder="App / Site (e.g. Gmail, Verizon)"
+                              value={acc.appSite || ''}
                               onChange={e => {
                                 const next = [...profileForm.accounts];
-                                next[ai] = { ...next[ai], notes: e.target.value };
+                                next[ai] = { ...next[ai], appSite: e.target.value };
                                 setProfileForm({ ...profileForm, accounts: next });
                               }}
                             />
-                            <button
-                              type="button"
-                              className="slog-icon-btn danger"
-                              onClick={() => setProfileForm({
-                                ...profileForm,
-                                accounts: profileForm.accounts.filter((_, idx) => idx !== ai),
-                              })}
-                              title="Remove account"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                            <input
+                              type="text"
+                              className="form-input text-xs"
+                              placeholder="User ID / Email"
+                              value={acc.userId || ''}
+                              onChange={e => {
+                                const next = [...profileForm.accounts];
+                                next[ai] = { ...next[ai], userId: e.target.value };
+                                setProfileForm({ ...profileForm, accounts: next });
+                              }}
+                            />
+                            <input
+                              type="text"
+                              className="form-input text-xs monospace"
+                              placeholder="Password / PIN (optional)"
+                              value={acc.password || ''}
+                              onChange={e => {
+                                const next = [...profileForm.accounts];
+                                next[ai] = { ...next[ai], password: e.target.value };
+                                setProfileForm({ ...profileForm, accounts: next });
+                              }}
+                            />
+                            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                              <input
+                                type="text"
+                                className="form-input text-xs"
+                                placeholder="Notes"
+                                value={acc.notes || ''}
+                                onChange={e => {
+                                  const next = [...profileForm.accounts];
+                                  next[ai] = { ...next[ai], notes: e.target.value };
+                                  setProfileForm({ ...profileForm, accounts: next });
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="slog-icon-btn danger"
+                                onClick={() => setProfileForm({
+                                  ...profileForm,
+                                  accounts: profileForm.accounts.filter((_, idx) => idx !== ai),
+                                })}
+                                title="Remove account"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
                           </div>
-                        </div>
+                        )
                       ))
                     )}
                   </div>

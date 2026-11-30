@@ -8,6 +8,12 @@ import {
   isEventIncludedInSummary,
 } from '../lib/serviceLogSchema';
 import {
+  isFinancialCredential,
+  getFinancialDisplayTitle,
+  pickFinancialFields,
+  buildCredentialDedupKey,
+} from '../lib/credentialSchema';
+import {
   mergeDeviceLists,
   extractChildList,
   isComputerDeviceType,
@@ -564,17 +570,25 @@ export async function syncAccountsToClientProfile(email, incomingAccounts = []) 
 
     const map = new Map();
     const put = (a) => {
-      const appSite = String(a.appSite || a.accountName || a.type || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      const isFin = isFinancialCredential(a);
+      const appSite = isFin
+        ? getFinancialDisplayTitle(a)
+        : String(a.appSite || a.accountName || a.type || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
       const userId = String(a.userId || a.username || '').trim();
-      if (!appSite && !userId) return;
-      const key = `${appSite.toLowerCase()}|${userId.toLowerCase()}`;
+      if (!appSite && !userId && !isFin) return;
+      const key = buildCredentialDedupKey({ ...a, appSite, userId });
+      const prev = map.get(key) || {};
+      const finFields = isFin ? pickFinancialFields(a) : {};
       map.set(key, {
+        ...prev,
+        ...finFields,
+        ...(isFin ? { category: 'Financial' } : {}),
         appSite: appSite || 'Account',
         userId,
-        password: a.password || map.get(key)?.password || '',
-        requires2FA: Boolean(a.requires2FA ?? map.get(key)?.requires2FA),
-        notes: a.notes || map.get(key)?.notes || '',
-        status: a.accountStatus || a.status || map.get(key)?.status || 'Saved',
+        password: a.password || prev.password || '',
+        requires2FA: Boolean(a.requires2FA ?? prev.requires2FA),
+        notes: a.notes || prev.notes || '',
+        status: a.accountStatus || a.status || prev.status || 'Saved',
       });
     };
 

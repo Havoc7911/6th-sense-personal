@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import {
-  Clock, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip,
+  Clock, Calendar, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip, X,
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
   Sparkles, DollarSign, Search, Camera, Tag, RefreshCw, Smartphone, Monitor, HardDrive, FileText, MessageSquare, Cpu,
 } from 'lucide-react';
@@ -13,7 +13,19 @@ import {
   getEventStatus,
   buildReadableNote,
   collectKnownAccounts,
+  requiresAdvocacyFormId,
+  getCurrentLocalDate,
+  getCurrentLocalTime,
+  parseLegacyDateTime,
+  formatEntryDateTime,
 } from '../lib/serviceLogSchema';
+import {
+  isFinancialCredential,
+  getFinancialDisplayTitle,
+  getFinancialDetailLines,
+  pickFinancialFields,
+  buildCredentialDedupKey,
+} from '../lib/credentialSchema';
 import { insertTicketEvent, updateTicketEvent, deleteTicketEvent, uploadTicketFile } from '../api/data';
 import './PortalComponents.css';
 
@@ -45,7 +57,11 @@ function renderEventIcon(iconKey, size = 13) {
 
 function buildDefaultMeta(eventType) {
   const cfg = getEventTypeConfig(eventType);
-  const meta = {};
+  const meta = {
+    entryDate: getCurrentLocalDate(),
+    entryTime: getCurrentLocalTime(),
+    attachments: [],
+  };
   cfg.fields.forEach((f) => {
     if (f.defaultValue !== undefined) meta[f.key] = f.defaultValue;
     else if (f.type === 'checkbox') meta[f.key] = false;
@@ -132,8 +148,14 @@ function deriveCardHeadline(ev) {
   const m = ev.metadata || {};
   switch (ev.event_type) {
     case 'Account':
+      if (isFinancialCredential(m)) {
+        return `${getFinancialDisplayTitle(m)}${m.accountStatus ? ` (${m.accountStatus})` : ''}`;
+      }
       return m.appSite ? `${m.appSite}${m.accountStatus ? ` (${m.accountStatus})` : ''}` : null;
     case 'Credentials':
+      if (isFinancialCredential(m)) {
+        return `${getFinancialDisplayTitle(m)}${m.action ? ` (${m.action})` : ''}`;
+      }
       return m.accountName || (m.userId ? `Credentials for ${m.userId}` : null);
     case 'Communication':
       return [m.contactMethod, m.contactTarget].filter(Boolean).join(' — ') || null;
@@ -172,30 +194,44 @@ function getMetadataChips(ev) {
   };
 
   if (ev.event_type === 'Account') {
-    push('Status', m.accountStatus);
-    push('User ID', m.userId);
-    push('Password/PIN', m.password);
-    push('Recovery', m.recoveryInfo);
-    if (m.requires2FA) push('2FA', 'Required');
+    if (isFinancialCredential(m)) {
+      push('Category', `Financial (${m.financialSubType || 'Account'})`);
+      push('Status', m.accountStatus);
+      getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
+      if (m.requires2FA) push('2FA', 'Required');
+    } else {
+      push('Status', m.accountStatus);
+      push('User ID', m.userId);
+      push('Password/PIN', m.password);
+      push('Recovery', m.recoveryInfo);
+      if (m.requires2FA) push('2FA', 'Required');
+    }
   } else if (ev.event_type === 'Credentials') {
-    push('Action', m.action);
-    push('User ID', m.userId);
-    push('Password/PIN', m.password);
-    if (m.requires2FA) push('2FA', 'Required');
+    if (isFinancialCredential(m)) {
+      push('Category', `Financial (${m.financialSubType || 'Account'})`);
+      push('Action', m.action);
+      getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
+      if (m.requires2FA) push('2FA', 'Required');
+    } else {
+      push('Action', m.action);
+      push('User ID', m.userId);
+      push('Password/PIN', m.password);
+      if (m.requires2FA) push('2FA', 'Required');
+    }
   } else if (ev.event_type === 'Communication') {
     push('Agent', [m.agentType, m.agentRef].filter(Boolean).join(' • '));
     push('Other Parties', m.otherParties);
     push('Outcome', m.communicationSuccessful ? `Successful: ${m.communicationSuccessful}` : '');
-    if (m.dateTime) push('When', m.dateTime.replace('T', ' '));
   } else if (ev.event_type === 'Advocacy') {
+    if (m.formId) push('Form ID', m.formId);
     push('Auth Basis', m.authorizationBasis);
     push('Ref / Case #', m.referenceNumber);
     push('Parties', m.partiesPresent);
-    if (m.dateTime) push('When', m.dateTime.replace('T', ' '));
   } else {
     const cfg = getEventTypeConfig(ev.event_type);
     cfg.fields.forEach((f) => {
       if (f.type === 'textarea' || f.type === 'file') return;
+      if (f.when && !f.when(m)) return;
       if (['subject', 'topic', 'area', 'target', 'label', 'headline', 'issueResolved', 'recommendation', 'issueTitle', 'appName', 'partName', 'programOrPlan', 'authScope'].includes(f.key)) {
         return;
       }
@@ -212,11 +248,13 @@ function DynamicFieldsForm({
   onMetaChange,
   knownAccounts,
   ticketId,
+  ticketFiles = [],
   onStatusSuggest,
   onFileUploaded,
 }) {
   const cfg = getEventTypeConfig(eventType);
   const [uploadingTranscript, setUploadingTranscript] = useState(false);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
 
   const showAccountPicker =
     eventType === 'Credentials' ||
@@ -225,9 +263,15 @@ function DynamicFieldsForm({
   const handlePickAccount = (key) => {
     const acc = knownAccounts.find((a) => a.key === key);
     if (!acc) return;
+    const isFin = isFinancialCredential(acc);
+    const finPatch = isFin
+      ? { accountCategory: 'Financial Account', ...pickFinancialFields(acc) }
+      : { accountCategory: 'Standard Account', category: '', financialSubType: '' };
+
     if (eventType === 'Credentials') {
       onMetaChange({
         ...meta,
+        ...finPatch,
         selectedAccountKey: key,
         accountName: acc.appSite,
         userId: acc.userId,
@@ -238,6 +282,7 @@ function DynamicFieldsForm({
     } else if (eventType === 'Account') {
       onMetaChange({
         ...meta,
+        ...finPatch,
         selectedAccountKey: key,
         appSite: acc.appSite,
         userId: acc.userId,
@@ -266,6 +311,57 @@ function DynamicFieldsForm({
     }
   };
 
+  const attachedList = Array.isArray(meta.attachments) ? meta.attachments : [];
+  const availableTicketFiles = (Array.isArray(ticketFiles) ? ticketFiles : []).filter(
+    (f) => !attachedList.some((a) => (a.id && f.id && a.id === f.id) || (a.url && (a.url === f.storage_path || a.url === f.url)))
+  );
+
+  const handleCrossLinkFile = (fileId) => {
+    if (!fileId) return;
+    const found = (ticketFiles || []).find((f) => String(f.id) === String(fileId));
+    if (!found) return;
+    const nextAtt = {
+      id: found.id,
+      fileName: found.file_name || found.name || 'Attachment',
+      url: found.storage_path || found.url || '',
+    };
+    onMetaChange({ ...meta, attachments: [...attachedList, nextAtt] });
+  };
+
+  const handleAttachmentUpload = async (e) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (!selectedFiles.length || !ticketId) return;
+    setUploadingAttachment(true);
+    try {
+      const uploadedEntries = [];
+      for (const file of selectedFiles) {
+        const uploaded = await uploadTicketFile(ticketId, file);
+        uploadedEntries.push({
+          id: uploaded.id,
+          fileName: uploaded.file_name,
+          url: uploaded.storage_path,
+        });
+      }
+      onMetaChange({
+        ...meta,
+        attachments: [...attachedList, ...uploadedEntries],
+      });
+      if (onFileUploaded) await onFileUploaded();
+    } catch (err) {
+      alert(err.message || 'Could not upload attachment');
+    } finally {
+      setUploadingAttachment(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAttachment = (idx) => {
+    onMetaChange({
+      ...meta,
+      attachments: attachedList.filter((_, i) => i !== idx),
+    });
+  };
+
   const insertBullet = (fieldKey, prefix) => {
     const cur = meta[fieldKey] || '';
     const next = cur ? `${cur.replace(/\s*$/, '')}\n${prefix}` : prefix;
@@ -274,6 +370,54 @@ function DynamicFieldsForm({
 
   return (
     <div className="slog-composer-grid">
+      {/* Unified Date & Optional Time Controls */}
+      <div className="slog-datetime-row slog-span-full">
+        <div className="slog-datetime-field">
+          <label className="form-label text-xs" style={{ marginBottom: '0.2rem' }}>Entry Date</label>
+          <input
+            type="date"
+            className="form-input text-xs"
+            value={meta.entryDate || ''}
+            onChange={(e) => onMetaChange({ ...meta, entryDate: e.target.value })}
+          />
+        </div>
+        <div className="slog-datetime-field">
+          <label className="form-label text-xs" style={{ marginBottom: '0.2rem' }}>
+            Time <span className="text-muted" style={{ fontWeight: 400 }}>(optional)</span>
+          </label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <input
+              type="time"
+              className="form-input text-xs"
+              value={meta.entryTime || ''}
+              onChange={(e) => onMetaChange({ ...meta, entryTime: e.target.value })}
+            />
+            {meta.entryTime && (
+              <button
+                type="button"
+                className="slog-mini-btn"
+                onClick={() => onMetaChange({ ...meta, entryTime: '' })}
+                title="Clear time (keep date only)"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="slog-mini-btn"
+              onClick={() => onMetaChange({
+                ...meta,
+                entryDate: getCurrentLocalDate(),
+                entryTime: getCurrentLocalTime(),
+              })}
+              title="Reset to current local date & time"
+            >
+              Now
+            </button>
+          </div>
+        </div>
+      </div>
+
       {showAccountPicker && (
         <div className="slog-account-picker slog-span-full">
           <label className="form-label text-xs" style={{ color: '#38bdf8', fontWeight: 700, marginBottom: '0.35rem' }}>
@@ -301,8 +445,10 @@ function DynamicFieldsForm({
       )}
 
       {cfg.fields.map((field) => {
+        if (field.when && !field.when(meta)) return null;
         const label = field.getLabel ? field.getLabel(meta) : field.label;
         const placeholder = field.getPlaceholder ? field.getPlaceholder(meta) : field.placeholder;
+        const isRequired = field.isRequired ? field.isRequired(meta) : field.required;
 
         if (field.type === 'checkbox') {
           return (
@@ -349,7 +495,22 @@ function DynamicFieldsForm({
                 value={meta[field.key] ?? field.defaultValue ?? ''}
                 onChange={(e) => {
                   const val = e.target.value;
-                  onMetaChange({ ...meta, [field.key]: val });
+                  const nextMeta = { ...meta, [field.key]: val };
+                  if (eventType === 'Advocacy' && field.key === 'actionType' && !requiresAdvocacyFormId({ actionType: val })) {
+                    nextMeta.formId = '';
+                  }
+                  if (field.key === 'accountCategory') {
+                    if (val === 'Financial Account') {
+                      nextMeta.category = 'Financial';
+                      nextMeta.financialSubType = nextMeta.financialSubType || 'Bank Account';
+                      nextMeta.accountType = nextMeta.accountType || 'Checking';
+                      nextMeta.payAppProvider = nextMeta.payAppProvider || 'Venmo';
+                    } else {
+                      nextMeta.category = '';
+                      nextMeta.financialSubType = '';
+                    }
+                  }
+                  onMetaChange(nextMeta);
                   if (field.key === 'communicationSuccessful' && onStatusSuggest) {
                     if (val === 'Yes') onStatusSuggest('Successful');
                     else if (val === 'No') onStatusSuggest('Unsuccessful');
@@ -380,7 +541,7 @@ function DynamicFieldsForm({
                 rows={field.key === 'transcriptText' ? 3 : 3}
                 placeholder={placeholder || ''}
                 value={meta[field.key] || ''}
-                required={field.required}
+                required={isRequired}
                 onChange={(e) => onMetaChange({ ...meta, [field.key]: e.target.value })}
               />
             </div>
@@ -395,12 +556,75 @@ function DynamicFieldsForm({
               className={`form-input text-xs ${field.monospace ? 'monospace' : ''}`}
               placeholder={placeholder || ''}
               value={meta[field.key] || ''}
-              required={field.required}
+              required={isRequired}
               onChange={(e) => onMetaChange({ ...meta, [field.key]: e.target.value })}
             />
           </div>
         );
       })}
+
+      {/* Cross-link Existing Ticket Attachments or Upload Document/PDF/Image */}
+      <div className="slog-attachments-box slog-span-full">
+        <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#c084fc', fontWeight: 700, marginBottom: '0.45rem' }}>
+          <Paperclip size={13} /> Attachments — Cross-link Ticket Files or Upload (Document, PDF, Image)
+        </label>
+        <div className="slog-attachments-controls">
+          <select
+            className="form-input text-xs"
+            value=""
+            onChange={(e) => handleCrossLinkFile(e.target.value)}
+            style={{ flex: '1 1 220px' }}
+          >
+            <option value="">
+              {availableTicketFiles.length > 0
+                ? '-- Cross-link existing ticket attachment --'
+                : (ticketFiles.length > 0 ? 'All ticket files already linked' : 'No existing ticket attachments')}
+            </option>
+            {availableTicketFiles.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.file_name || f.name}
+              </option>
+            ))}
+          </select>
+          <label
+            className="button secondary small-btn"
+            style={{ cursor: uploadingAttachment ? 'wait' : 'pointer', padding: '0.38rem 0.75rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+          >
+            <Paperclip size={13} />
+            {uploadingAttachment ? 'Uploading...' : 'Upload & Attach to Ticket'}
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.xls,.xlsx,.csv,image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={handleAttachmentUpload}
+              disabled={uploadingAttachment}
+            />
+          </label>
+        </div>
+        {attachedList.length > 0 && (
+          <div className="slog-attachment-chips">
+            {attachedList.map((att, idx) => (
+              <span key={`${att.id || att.fileName}-${idx}`} className="slog-attachment-chip">
+                <Paperclip size={11} />
+                {att.url ? (
+                  <a href={att.url} target="_blank" rel="noreferrer">{att.fileName}</a>
+                ) : (
+                  <span>{att.fileName}</span>
+                )}
+                <button
+                  type="button"
+                  className="slog-attachment-remove"
+                  onClick={() => handleRemoveAttachment(idx)}
+                  title="Unlink from this log entry"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -409,6 +633,7 @@ export default function ServiceLogPanel({
   ticket,
   events = [],
   clientProfile = null,
+  ticketFiles = [],
   onEventsChanged,
   onCredentialsSynced,
   onFilesChanged,
@@ -439,38 +664,47 @@ export default function ServiceLogPanel({
 
   const handleTypeChange = (nextType) => {
     setEventType(nextType);
-    setMeta(buildDefaultMeta(nextType));
+    const nextDefaults = buildDefaultMeta(nextType);
+    setMeta({
+      ...nextDefaults,
+      entryDate: meta.entryDate || nextDefaults.entryDate,
+      entryTime: meta.entryTime !== undefined ? meta.entryTime : nextDefaults.entryTime,
+      attachments: Array.isArray(meta.attachments) ? meta.attachments : [],
+    });
   };
 
   const syncAccountToTicketAndProfile = async (type, m) => {
     if (type !== 'Account' && type !== 'Credentials') return;
     const isAccount = type === 'Account';
+    const isFin = isFinancialCredential(m);
     const statusTag = isAccount ? (m.accountStatus || 'New') : (m.action || 'Updated');
-    const appLabel = isAccount ? (m.appSite || 'Account') : (m.accountName || 'Credentials');
+    const appLabel = isFin
+      ? getFinancialDisplayTitle(m)
+      : (isAccount ? (m.appSite || 'Account') : (m.accountName || 'Credentials'));
     const userId = (m.userId || '').trim();
     const password = (m.password || '').trim();
 
-    if (!userId && !password && !appLabel) return;
+    if (!userId && !password && !appLabel && !isFin) return;
 
     const currentCreds = Array.isArray(ticket?.intake?.credentials)
       ? [...ticket.intake.credentials]
       : [];
 
-    const existingIdx = currentCreds.findIndex((c) => {
-      const cApp = String(c.accountName || c.type || '').replace(/\s*\([^)]*\)\s*$/g, '').trim().toLowerCase();
-      const cUser = String(c.username || '').trim().toLowerCase();
-      return (appLabel && cApp === appLabel.toLowerCase()) && (!userId || cUser === userId.toLowerCase());
-    });
-
     const newCredObj = {
-      type: isAccount ? `${appLabel} (${statusTag})` : (appLabel || 'Credentials'),
+      type: isFin
+        ? appLabel
+        : (isAccount ? `${appLabel} (${statusTag})` : (appLabel || 'Credentials')),
       accountName: appLabel,
       accountStatus: statusTag,
       username: userId,
       password,
       notes: (m.notes || '').trim(),
       requires2FA: !!m.requires2FA,
+      ...(isFin ? { ...pickFinancialFields(m), category: 'Financial' } : {}),
     };
+
+    const incomingKey = buildCredentialDedupKey(newCredObj);
+    const existingIdx = currentCreds.findIndex((c) => buildCredentialDedupKey(c) === incomingKey);
 
     const updatedCreds = existingIdx >= 0
       ? currentCreds.map((c, idx) => (idx === existingIdx ? { ...c, ...newCredObj } : c))
@@ -526,18 +760,51 @@ export default function ServiceLogPanel({
 
     const defaults = buildDefaultMeta(ev.event_type);
     const existingMeta = ev.metadata && typeof ev.metadata === 'object' ? ev.metadata : {};
-    const hasStructured = Object.keys(existingMeta).some((k) => k !== 'includeInSummary' && existingMeta[k] !== '');
+    const hasStructured = Object.keys(existingMeta).some(
+      (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments'].includes(k) && existingMeta[k] !== ''
+    );
 
-    if (hasStructured) {
-      setEditMeta({ ...defaults, ...existingMeta });
-    } else {
-      setEditMeta({ ...defaults, notes: stripLegacyPrefixes(ev.note) });
+    let resolvedDate = existingMeta.entryDate || '';
+    let resolvedTime = existingMeta.entryTime ?? '';
+    if (!resolvedDate && existingMeta.dateTime) {
+      const parsed = parseLegacyDateTime(existingMeta.dateTime);
+      resolvedDate = parsed.entryDate;
+      if (resolvedTime === '') resolvedTime = parsed.entryTime;
     }
+    if (!resolvedDate && ev.created_at) {
+      const dt = new Date(ev.created_at);
+      if (!Number.isNaN(dt.getTime())) {
+        resolvedDate = getCurrentLocalDate(dt);
+        if (resolvedTime === '' && existingMeta.entryTime !== '') {
+          resolvedTime = getCurrentLocalTime(dt);
+        }
+      }
+    }
+
+    const base = hasStructured
+      ? { ...defaults, ...existingMeta }
+      : { ...defaults, notes: stripLegacyPrefixes(ev.note) };
+
+    if (isFinancialCredential(base) && !base.accountCategory) {
+      base.accountCategory = 'Financial Account';
+    }
+
+    setEditMeta({
+      ...base,
+      entryDate: resolvedDate || defaults.entryDate,
+      entryTime: existingMeta.entryTime === '' ? '' : (resolvedTime ?? defaults.entryTime),
+      attachments: Array.isArray(existingMeta.attachments) ? existingMeta.attachments : [],
+    });
   };
 
   const handleSaveEdit = async (e, id) => {
     e.preventDefault();
-    const readableNote = buildReadableNote(editType, editMeta);
+    const cleanedEditMeta = {
+      ...editMeta,
+      dateTime: editMeta.entryDate ? '' : (editMeta.dateTime || ''),
+      includeInSummary: editIncludeInSummary,
+    };
+    const readableNote = buildReadableNote(editType, cleanedEditMeta);
     if (!readableNote) {
       alert('Please enter note details.');
       return;
@@ -548,12 +815,12 @@ export default function ServiceLogPanel({
         event_type: editType,
         note: readableNote,
         status: editStatus && editStatus !== 'None' ? editStatus : null,
-        metadata: { ...editMeta, includeInSummary: editIncludeInSummary },
+        metadata: cleanedEditMeta,
         include_in_summary: editIncludeInSummary,
       });
 
       if (editType === 'Account' || editType === 'Credentials') {
-        await syncAccountToTicketAndProfile(editType, editMeta);
+        await syncAccountToTicketAndProfile(editType, cleanedEditMeta);
       }
 
       setEditingId(null);
@@ -657,8 +924,15 @@ export default function ServiceLogPanel({
                             value={editType}
                             onChange={(e) => {
                               const nextT = e.target.value;
+                              const nextDef = buildDefaultMeta(nextT);
                               setEditType(nextT);
-                              setEditMeta({ ...buildDefaultMeta(nextT), notes: editMeta.notes || '' });
+                              setEditMeta({
+                                ...nextDef,
+                                entryDate: editMeta.entryDate || nextDef.entryDate,
+                                entryTime: editMeta.entryTime !== undefined ? editMeta.entryTime : nextDef.entryTime,
+                                attachments: Array.isArray(editMeta.attachments) ? editMeta.attachments : [],
+                                notes: editMeta.notes || '',
+                              });
                             }}
                           >
                             {EVENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -688,6 +962,7 @@ export default function ServiceLogPanel({
                           onMetaChange={setEditMeta}
                           knownAccounts={knownAccounts}
                           ticketId={ticket?.id}
+                          ticketFiles={ticketFiles}
                           onStatusSuggest={(s) => setEditStatus(s)}
                           onFileUploaded={onFilesChanged}
                         />
@@ -708,11 +983,21 @@ export default function ServiceLogPanel({
                 const headline = deriveCardHeadline(ev);
                 const chips = getMetadataChips(ev);
                 const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
+                const nonMetaKeys = Object.keys(ev.metadata || {}).filter(
+                  (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime'].includes(k)
+                );
                 const bodyText = hasMetaNotes
                   ? ev.metadata.notes
-                  : (Object.keys(ev.metadata || {}).length > 1 ? '' : ev.note);
+                  : (nonMetaKeys.length > 0 ? '' : ev.note);
                 const transcriptText = ev.metadata?.transcriptText || '';
                 const transcriptFile = ev.metadata?.transcriptFile;
+                const entryAttachments = Array.isArray(ev.metadata?.attachments) ? ev.metadata.attachments : [];
+                const displayDateTime = formatEntryDateTime(
+                  ev.metadata?.entryDate,
+                  ev.metadata?.entryTime,
+                  ev.metadata?.dateTime,
+                  ev.created_at
+                );
 
                 return (
                   <div
@@ -738,6 +1023,12 @@ export default function ServiceLogPanel({
                           {ev.event_type}
                         </span>
                         {headline && <span className="slog-entry-title">{headline}</span>}
+                        {displayDateTime && (
+                          <span className="slog-date-badge">
+                            <Calendar size={11} />
+                            {displayDateTime}
+                          </span>
+                        )}
                       </div>
 
                       {chips.length > 0 && (
@@ -752,17 +1043,31 @@ export default function ServiceLogPanel({
 
                       {bodyText && <BulletTree text={bodyText} />}
 
-                      {transcriptFile?.fileName && (
-                        <div style={{ marginTop: '0.5rem' }}>
-                          <a
-                            href={transcriptFile.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="dev-badge blue"
-                            style={{ textDecoration: 'none' }}
-                          >
-                            <Paperclip size={12} /> Transcript: {transcriptFile.fileName}
-                          </a>
+                      {(entryAttachments.length > 0 || transcriptFile?.fileName) && (
+                        <div style={{ marginTop: '0.5rem', display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                          {entryAttachments.map((att, aIdx) => (
+                            <a
+                              key={`${att.id || att.fileName}-${aIdx}`}
+                              href={att.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="dev-badge blue"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              <Paperclip size={12} /> {att.fileName}
+                            </a>
+                          ))}
+                          {transcriptFile?.fileName && (
+                            <a
+                              href={transcriptFile.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="dev-badge blue"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              <Paperclip size={12} /> Transcript: {transcriptFile.fileName}
+                            </a>
+                          )}
                         </div>
                       )}
 
@@ -860,6 +1165,7 @@ export default function ServiceLogPanel({
               onMetaChange={setMeta}
               knownAccounts={knownAccounts}
               ticketId={ticket?.id}
+              ticketFiles={ticketFiles}
               onStatusSuggest={(s) => setEventStatus(s)}
               onFileUploaded={onFilesChanged}
             />

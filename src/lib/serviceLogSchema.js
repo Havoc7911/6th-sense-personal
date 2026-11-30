@@ -1,3 +1,14 @@
+import {
+  FINANCIAL_SUBTYPES,
+  BANK_ACCOUNT_TYPES,
+  PAY_APP_PROVIDERS,
+  isFinancialCredential,
+  getFinancialDisplayTitle,
+  getFinancialDetailLines,
+  pickFinancialFields,
+  buildCredentialDedupKey,
+} from './credentialSchema.js';
+
 export const EVENT_TYPES = [
   'Account',
   'Advocacy',
@@ -57,19 +68,256 @@ function getContactTargetPlaceholder(meta = {}) {
   return 'Contact identifier...';
 }
 
+export const ADVOCACY_FORM_ACTION_TYPES = [
+  'Online Form Submission',
+  'Application Submission',
+  'Official Document Submission',
+];
+
+export function requiresAdvocacyFormId(meta = {}) {
+  return ADVOCACY_FORM_ACTION_TYPES.includes(meta?.actionType);
+}
+
+export function getCurrentLocalDate(dateObj = new Date()) {
+  const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getCurrentLocalTime(dateObj = new Date()) {
+  const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function parseLegacyDateTime(dateTimeStr = '') {
+  const raw = String(dateTimeStr || '').trim();
+  if (!raw) return { entryDate: '', entryTime: '' };
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+  if (match) {
+    return { entryDate: match[1] || '', entryTime: match[2] || '' };
+  }
+  return { entryDate: '', entryTime: '' };
+}
+
+export function formatEntryDateTime(entryDate = '', entryTime = '', legacyDateTime = '', fallbackIso = '') {
+  let dateStr = String(entryDate || '').trim();
+  let timeStr = String(entryTime || '').trim();
+
+  if (!dateStr && legacyDateTime) {
+    const parsed = parseLegacyDateTime(legacyDateTime);
+    dateStr = parsed.entryDate;
+    if (!timeStr) timeStr = parsed.entryTime;
+  }
+
+  if (!dateStr && fallbackIso) {
+    const dt = new Date(fallbackIso);
+    if (!Number.isNaN(dt.getTime())) {
+      dateStr = getCurrentLocalDate(dt);
+      if (!timeStr) timeStr = getCurrentLocalTime(dt);
+    }
+  }
+
+  if (!dateStr) return '';
+
+  let formattedDate = dateStr;
+  const dateParts = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateParts) {
+    const localDate = new Date(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3]));
+    if (!Number.isNaN(localDate.getTime())) {
+      formattedDate = localDate.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+  }
+
+  let formattedTime = '';
+  const timeParts = timeStr.match(/^(\d{1,2}):(\d{2})/);
+  if (timeParts) {
+    const hour24 = Number(timeParts[1]);
+    const minute = Number(timeParts[2]);
+    if (hour24 >= 0 && hour24 <= 23 && minute >= 0 && minute <= 59) {
+      const period = hour24 >= 12 ? 'PM' : 'AM';
+      const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+      formattedTime = `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+    }
+  }
+
+  return formattedTime ? `${formattedDate} • ${formattedTime}` : formattedDate;
+}
+
+const isFinancialMeta = (m = {}) => m.accountCategory === 'Financial Account' || isFinancialCredential(m);
+const isStandardMeta = (m = {}) => !isFinancialMeta(m);
+const isPayAppMeta = (m = {}) => isFinancialMeta(m) && m.financialSubType === 'Pay App / BNPL';
+const isBankMeta = (m = {}) => isFinancialMeta(m) && (!m.financialSubType || m.financialSubType === 'Bank Account');
+const isCardMeta = (m = {}) => isFinancialMeta(m) && (m.financialSubType === 'Debit Card' || m.financialSubType === 'Credit Card');
+const isDebitCardMeta = (m = {}) => isFinancialMeta(m) && m.financialSubType === 'Debit Card';
+
+function buildFinancialLogFields() {
+  return [
+    {
+      key: 'financialSubType',
+      label: 'Financial Account Type',
+      type: 'select',
+      options: FINANCIAL_SUBTYPES,
+      defaultValue: 'Bank Account',
+      when: isFinancialMeta,
+    },
+    {
+      key: 'payAppProvider',
+      label: 'Pay App / Platform',
+      type: 'select',
+      options: PAY_APP_PROVIDERS,
+      defaultValue: 'Venmo',
+      when: isPayAppMeta,
+    },
+    {
+      key: 'customPayApp',
+      label: 'Custom Pay App Name',
+      type: 'text',
+      placeholder: 'Enter pay app or BNPL name',
+      when: (m) => isPayAppMeta(m) && m.payAppProvider === 'Other',
+    },
+    {
+      key: 'institution',
+      label: 'Bank / Institution Name',
+      getLabel: (m) => {
+        if (m.financialSubType === 'Debit Card') return 'Bank / Card Name';
+        if (m.financialSubType === 'Credit Card') return 'Issuer / Card Name';
+        return 'Bank / Institution Name';
+      },
+      getPlaceholder: (m) => {
+        if (m.financialSubType === 'Debit Card') return 'e.g. Chase Debit, Chime Visa';
+        if (m.financialSubType === 'Credit Card') return 'e.g. Chase Sapphire, Capital One';
+        return 'e.g. Chase, PNC, Bank of America';
+      },
+      type: 'text',
+      when: (m) => isFinancialMeta(m) && !isPayAppMeta(m),
+    },
+    {
+      key: 'accountType',
+      label: 'Bank Account Type',
+      type: 'select',
+      options: BANK_ACCOUNT_TYPES,
+      defaultValue: 'Checking',
+      when: isBankMeta,
+    },
+    {
+      key: 'accountHolder',
+      label: 'Account / Cardholder Name',
+      type: 'text',
+      placeholder: 'Full name on account or card',
+      when: (m) => isFinancialMeta(m) && !isPayAppMeta(m),
+    },
+    {
+      key: 'routingNumber',
+      label: 'Routing Number',
+      type: 'text',
+      placeholder: '9-digit routing #',
+      monospace: true,
+      when: isBankMeta,
+    },
+    {
+      key: 'accountNumber',
+      label: 'Account Number',
+      type: 'text',
+      placeholder: 'Account number',
+      monospace: true,
+      when: isBankMeta,
+    },
+    {
+      key: 'cardNumber',
+      label: 'Card Number',
+      type: 'text',
+      placeholder: 'Card number or last 4',
+      monospace: true,
+      when: isCardMeta,
+    },
+    {
+      key: 'expiration',
+      label: 'Expiration (MM/YY)',
+      type: 'text',
+      placeholder: 'MM/YY',
+      monospace: true,
+      when: isCardMeta,
+    },
+    {
+      key: 'cvv',
+      label: 'CVV / Security Code',
+      type: 'text',
+      placeholder: '3 or 4 digits',
+      monospace: true,
+      when: isCardMeta,
+    },
+    {
+      key: 'cardPin',
+      label: 'Card PIN',
+      type: 'text',
+      placeholder: '4-digit ATM / debit PIN',
+      monospace: true,
+      when: isDebitCardMeta,
+    },
+    {
+      key: 'billingZip',
+      label: 'Billing ZIP Code',
+      type: 'text',
+      placeholder: 'e.g. 15424',
+      when: isCardMeta,
+    },
+    {
+      key: 'linkedSource',
+      label: 'Linked Bank / Card',
+      type: 'text',
+      placeholder: 'e.g. Chase Checking / Visa *1234',
+      when: isPayAppMeta,
+    },
+  ];
+}
+
 export const EVENT_TYPE_CONFIG = {
   Account: {
     color: '#38bdf8',
     bg: 'rgba(56, 189, 248, 0.08)',
     border: 'rgba(56, 189, 248, 0.35)',
     icon: 'user',
-    description: 'Create, update, recover, or verify a client online account and sync credentials.',
+    description: 'Create, update, recover, or verify a client online or financial account and sync credentials.',
     fields: [
       { key: 'accountStatus', label: 'Account Status', type: 'select', options: ['New', 'Updated', 'Recovered', 'Verified', 'Closed'], defaultValue: 'New' },
-      { key: 'appSite', label: 'App / Site / Service', type: 'text', placeholder: 'e.g. Gmail, Verizon, Apple ID', required: true },
-      { key: 'userId', label: 'User ID / Email / Username', type: 'text', placeholder: 'Login ID or email', required: true },
-      { key: 'password', label: 'Password / PIN', type: 'text', placeholder: 'Password or PIN', monospace: true },
-      { key: 'recoveryInfo', label: 'Recovery Email / Phone / Backup', type: 'text', placeholder: 'Optional recovery method' },
+      { key: 'accountCategory', label: 'Account Category', type: 'select', options: ['Standard Account', 'Financial Account'], defaultValue: 'Standard Account' },
+      { key: 'appSite', label: 'App / Site / Service', type: 'text', placeholder: 'e.g. Gmail, Verizon, Apple ID', isRequired: isStandardMeta, when: isStandardMeta },
+      ...buildFinancialLogFields(),
+      {
+        key: 'userId',
+        label: 'User ID / Email / Username',
+        getLabel: (m) => {
+          if (isPayAppMeta(m)) return 'Handle / $Cashtag / Email / Phone';
+          if (isFinancialMeta(m)) return 'Online Login ID (optional)';
+          return 'User ID / Email / Username';
+        },
+        getPlaceholder: (m) => {
+          if (isPayAppMeta(m)) return 'e.g. @username, $cashtag, or email';
+          if (isFinancialMeta(m)) return 'Optional online banking/card login';
+          return 'Login ID or email';
+        },
+        type: 'text',
+        isRequired: isStandardMeta,
+        when: (m) => !isDebitCardMeta(m),
+      },
+      {
+        key: 'password',
+        label: 'Password / PIN',
+        getLabel: (m) => (isFinancialMeta(m) ? 'Online Password / App PIN (optional)' : 'Password / PIN'),
+        getPlaceholder: (m) => (isFinancialMeta(m) ? 'Optional password or PIN' : 'Password or PIN'),
+        type: 'text',
+        monospace: true,
+        when: (m) => !isDebitCardMeta(m),
+      },
+      { key: 'recoveryInfo', label: 'Recovery Email / Phone / Backup', type: 'text', placeholder: 'Optional recovery method', when: isStandardMeta },
       { key: 'requires2FA', label: 'Requires Two-Factor Authentication (2FA)', type: 'checkbox' },
       { key: 'notes', label: 'Account Notes (supports - bullets & indented sub-bullets)', type: 'textarea', spanFull: true, placeholder: '- Account created with client present\n  - Enabled 2FA via SMS' },
     ],
@@ -96,6 +344,13 @@ export const EVENT_TYPE_CONFIG = {
         ],
         defaultValue: 'Online Form Submission',
       },
+      {
+        key: 'formId',
+        label: 'Form / Document ID',
+        type: 'text',
+        placeholder: 'e.g. PA-600, SSA-3288, Online Form ID or Name',
+        when: requiresAdvocacyFormId,
+      },
       { key: 'organization', label: 'Organization / Agency / Provider', type: 'text', placeholder: 'e.g. Carrier, Medicaid, Benefit Portal, Utility', required: true },
       {
         key: 'authorizationBasis',
@@ -111,7 +366,6 @@ export const EVENT_TYPE_CONFIG = {
       },
       { key: 'referenceNumber', label: 'Reference / Confirmation / Case #', type: 'text', placeholder: 'Confirmation or case number' },
       { key: 'partiesPresent', label: 'Parties Present / Representative', type: 'text', placeholder: 'e.g. Client, Caseworker Jane D.' },
-      { key: 'dateTime', label: 'Date & Time', type: 'datetime-local' },
       { key: 'notes', label: 'Action Details & Outcomes', type: 'textarea', spanFull: true, required: true, placeholder: '- Submitted application with client review\n  - Uploaded supporting ID documents' },
     ],
   },
@@ -192,7 +446,6 @@ export const EVENT_TYPE_CONFIG = {
         options: ['Yes', 'Partial', 'No'],
         defaultValue: 'Yes',
       },
-      { key: 'dateTime', label: 'Date & Time', type: 'datetime-local' },
       { key: 'transcriptFile', label: 'Transcript File Attachment', type: 'file' },
       { key: 'transcriptText', label: 'Pasted Transcript / Transcript Summary', type: 'textarea', spanFull: true, placeholder: 'Paste call/chat transcript or summarize key points...' },
       { key: 'notes', label: 'Additional Communication Notes', type: 'textarea', spanFull: true, placeholder: '- Next steps agreed upon\n  - Follow-up reference details' },
@@ -252,12 +505,39 @@ export const EVENT_TYPE_CONFIG = {
     bg: 'rgba(255, 107, 0, 0.09)',
     border: 'rgba(255, 140, 51, 0.38)',
     icon: 'key',
-    description: 'Record or update passwords, PINs, and login details (auto-syncs to Credentials).',
+    description: 'Record or update passwords, PINs, login details, or financial accounts (auto-syncs to Credentials).',
     fields: [
       { key: 'action', label: 'Credential Action', type: 'select', options: ['Updated', 'New', 'Password Reset', 'PIN Changed', '2FA Updated', 'Verified'], defaultValue: 'Updated' },
-      { key: 'accountName', label: 'Account / Service Name', type: 'text', placeholder: 'e.g. Google, Windows Login, Verizon PIN' },
-      { key: 'userId', label: 'User ID / Login', type: 'text', placeholder: 'Username or email', required: true },
-      { key: 'password', label: 'Password / PIN', type: 'text', placeholder: 'Password or PIN', monospace: true, required: true },
+      { key: 'accountCategory', label: 'Account Category', type: 'select', options: ['Standard Account', 'Financial Account'], defaultValue: 'Standard Account' },
+      { key: 'accountName', label: 'Account / Service Name', type: 'text', placeholder: 'e.g. Google, Windows Login, Verizon PIN', when: isStandardMeta },
+      ...buildFinancialLogFields(),
+      {
+        key: 'userId',
+        label: 'User ID / Login',
+        getLabel: (m) => {
+          if (isPayAppMeta(m)) return 'Handle / $Cashtag / Email / Phone';
+          if (isFinancialMeta(m)) return 'Online Login ID (optional)';
+          return 'User ID / Login';
+        },
+        getPlaceholder: (m) => {
+          if (isPayAppMeta(m)) return 'e.g. @username, $cashtag, or email';
+          if (isFinancialMeta(m)) return 'Optional online banking/card login';
+          return 'Username or email';
+        },
+        type: 'text',
+        isRequired: isStandardMeta,
+        when: (m) => !isDebitCardMeta(m),
+      },
+      {
+        key: 'password',
+        label: 'Password / PIN',
+        getLabel: (m) => (isFinancialMeta(m) ? 'Online Password / App PIN (optional)' : 'Password / PIN'),
+        getPlaceholder: (m) => (isFinancialMeta(m) ? 'Optional password or PIN' : 'Password or PIN'),
+        type: 'text',
+        monospace: true,
+        isRequired: isStandardMeta,
+        when: (m) => !isDebitCardMeta(m),
+      },
       { key: 'requires2FA', label: 'Requires Two-Factor Authentication (2FA)', type: 'checkbox' },
       { key: 'notes', label: 'Notes / Details', type: 'textarea', spanFull: true, placeholder: '- Updated login and verified access' },
     ],
@@ -296,7 +576,6 @@ export const EVENT_TYPE_CONFIG = {
     fields: [
       { key: 'location', label: 'Location / Format', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom' },
       { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Tech' },
-      { key: 'dateTime', label: 'Date & Time', type: 'datetime-local' },
       { key: 'notes', label: 'Meeting Notes & Decisions', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed devices and signed intake' },
     ],
   },
@@ -508,19 +787,42 @@ export function buildReadableNote(eventType, metadata = {}) {
   const cfg = getEventTypeConfig(eventType);
   const parts = [];
 
+  const formattedDate = formatEntryDateTime(metadata.entryDate, metadata.entryTime, metadata.dateTime);
+  if (formattedDate) {
+    parts.push(`Date: ${formattedDate}`);
+  }
+
   if (eventType === 'Account') {
-    if (metadata.appSite) parts.push(`App/Site: ${metadata.appSite}`);
-    if (metadata.accountStatus) parts.push(`Account Status: ${metadata.accountStatus}`);
-    if (metadata.userId) parts.push(`User ID: ${metadata.userId}`);
-    if (metadata.password) parts.push(`Password: ${metadata.password}`);
-    if (metadata.recoveryInfo) parts.push(`Recovery: ${metadata.recoveryInfo}`);
-    if (metadata.requires2FA) parts.push('2FA: Enabled/Required');
+    if (isFinancialCredential(metadata)) {
+      parts.push(`Category: Financial — ${getFinancialDisplayTitle(metadata)}`);
+      if (metadata.accountStatus) parts.push(`Account Status: ${metadata.accountStatus}`);
+      getFinancialDetailLines(metadata).forEach((line) => {
+        parts.push(`${line.label}: ${line.value}`);
+      });
+      if (metadata.requires2FA) parts.push('2FA: Enabled/Required');
+    } else {
+      if (metadata.appSite) parts.push(`App/Site: ${metadata.appSite}`);
+      if (metadata.accountStatus) parts.push(`Account Status: ${metadata.accountStatus}`);
+      if (metadata.userId) parts.push(`User ID: ${metadata.userId}`);
+      if (metadata.password) parts.push(`Password: ${metadata.password}`);
+      if (metadata.recoveryInfo) parts.push(`Recovery: ${metadata.recoveryInfo}`);
+      if (metadata.requires2FA) parts.push('2FA: Enabled/Required');
+    }
   } else if (eventType === 'Credentials') {
-    if (metadata.accountName) parts.push(`Account: ${metadata.accountName}`);
-    if (metadata.action) parts.push(`Action: ${metadata.action}`);
-    if (metadata.userId) parts.push(`User ID: ${metadata.userId}`);
-    if (metadata.password) parts.push(`Password: ${metadata.password}`);
-    if (metadata.requires2FA) parts.push('2FA: Required');
+    if (isFinancialCredential(metadata)) {
+      parts.push(`Category: Financial — ${getFinancialDisplayTitle(metadata)}`);
+      if (metadata.action) parts.push(`Action: ${metadata.action}`);
+      getFinancialDetailLines(metadata).forEach((line) => {
+        parts.push(`${line.label}: ${line.value}`);
+      });
+      if (metadata.requires2FA) parts.push('2FA: Required');
+    } else {
+      if (metadata.accountName) parts.push(`Account: ${metadata.accountName}`);
+      if (metadata.action) parts.push(`Action: ${metadata.action}`);
+      if (metadata.userId) parts.push(`User ID: ${metadata.userId}`);
+      if (metadata.password) parts.push(`Password: ${metadata.password}`);
+      if (metadata.requires2FA) parts.push('2FA: Required');
+    }
   } else if (eventType === 'Communication') {
     if (metadata.contactMethod) parts.push(`Method: ${metadata.contactMethod}`);
     if (metadata.contactTarget) parts.push(`${getContactTargetLabel(metadata)}: ${metadata.contactTarget}`);
@@ -529,19 +831,19 @@ export function buildReadableNote(eventType, metadata = {}) {
     }
     if (metadata.otherParties) parts.push(`Other Parties: ${metadata.otherParties}`);
     if (metadata.communicationSuccessful) parts.push(`Successful: ${metadata.communicationSuccessful}`);
-    if (metadata.dateTime) parts.push(`Date/Time: ${metadata.dateTime.replace('T', ' ')}`);
     if (metadata.transcriptFile?.fileName) parts.push(`Transcript File: ${metadata.transcriptFile.fileName}`);
     if (metadata.transcriptText) parts.push(`Transcript Summary: ${metadata.transcriptText}`);
   } else if (eventType === 'Advocacy') {
     if (metadata.actionType) parts.push(`Action: ${metadata.actionType}`);
+    if (metadata.formId && requiresAdvocacyFormId(metadata)) parts.push(`Form ID: ${metadata.formId}`);
     if (metadata.organization) parts.push(`Organization: ${metadata.organization}`);
     if (metadata.authorizationBasis) parts.push(`Authorization: ${metadata.authorizationBasis}`);
     if (metadata.referenceNumber) parts.push(`Reference #: ${metadata.referenceNumber}`);
     if (metadata.partiesPresent) parts.push(`Parties: ${metadata.partiesPresent}`);
-    if (metadata.dateTime) parts.push(`Date/Time: ${metadata.dateTime.replace('T', ' ')}`);
   } else {
     cfg.fields.forEach((f) => {
       if (f.type === 'textarea' || f.type === 'file') return;
+      if (f.when && !f.when(metadata)) return;
       const val = metadata[f.key];
       if (val !== undefined && val !== null && val !== '' && val !== false) {
         parts.push(`${f.label}: ${val === true ? 'Yes' : val}`);
@@ -553,6 +855,14 @@ export function buildReadableNote(eventType, metadata = {}) {
   if (notesText) {
     parts.push(notesText);
   }
+
+  if (Array.isArray(metadata.attachments) && metadata.attachments.length > 0) {
+    const names = metadata.attachments.map((a) => a?.fileName).filter(Boolean);
+    if (names.length > 0) {
+      parts.push(`Attachments: ${names.join(', ')}`);
+    }
+  }
+
   return parts.join('\n').trim();
 }
 
@@ -560,10 +870,14 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
   const map = new Map();
 
   const register = (entry) => {
-    const appSite = String(entry.appSite || entry.accountName || entry.type || '').trim();
+    const financial = isFinancialCredential(entry);
+    const appSite = financial
+      ? getFinancialDisplayTitle(entry)
+      : String(entry.appSite || entry.accountName || entry.type || '').trim();
     const userId = String(entry.userId || entry.username || '').trim();
     if (!appSite && !userId) return;
-    const normKey = `${appSite.toLowerCase()}|${userId.toLowerCase()}`;
+    const normKey = buildCredentialDedupKey({ ...entry, appSite, userId });
+    const finFields = financial ? pickFinancialFields(entry) : {};
     const existing = map.get(normKey);
     if (!existing) {
       map.set(normKey, {
@@ -575,10 +889,12 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
         notes: entry.notes || '',
         status: entry.status || '',
         source: entry.source || 'Ticket',
+        ...finFields,
       });
     } else {
       map.set(normKey, {
         ...existing,
+        ...finFields,
         password: entry.password || existing.password,
         requires2FA: Boolean(entry.requires2FA || existing.requires2FA),
         notes: entry.notes || existing.notes,
@@ -590,6 +906,7 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
   // 1. From client profile saved accounts
   (Array.isArray(clientProfile?.accounts) ? clientProfile.accounts : []).forEach((acc) => {
     register({
+      ...acc,
       appSite: acc.appSite || acc.type || acc.accountName,
       userId: acc.userId || acc.username,
       password: acc.password,
@@ -603,6 +920,7 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
   // 2. From ticket credentials
   (Array.isArray(ticket?.intake?.credentials) ? ticket.intake.credentials : []).forEach((cred) => {
     register({
+      ...cred,
       appSite: cred.accountName || cred.type,
       userId: cred.username,
       password: cred.password,
@@ -618,6 +936,7 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
     const m = ev.metadata || {};
     if (ev.event_type === 'Account') {
       register({
+        ...m,
         appSite: m.appSite || ev.note?.match(/App\/Site:\s*([^|\n]+)/i)?.[1],
         userId: m.userId || ev.note?.match(/User ID:\s*([^|\n]+)/i)?.[1],
         password: m.password || ev.note?.match(/Password:\s*([^|\n]+)/i)?.[1],
@@ -628,6 +947,7 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
       });
     } else if (ev.event_type === 'Credentials') {
       register({
+        ...m,
         appSite: m.accountName || ev.note?.match(/Account:\s*([^|\n]+)/i)?.[1] || 'Credentials',
         userId: m.userId || ev.note?.match(/User ID:\s*([^|\n]+)/i)?.[1],
         password: m.password || ev.note?.match(/Password:\s*([^|\n]+)/i)?.[1],
@@ -639,27 +959,53 @@ export function collectKnownAccounts(ticket, events = [], clientProfile = null) 
     }
   });
 
-  return Array.from(map.values()).map((item) => ({
-    ...item,
-    label: `${item.appSite}${item.userId ? ` — ${item.userId}` : ''}${item.status ? ` [${item.status}]` : ''} (${item.source})`,
-  }));
+  return Array.from(map.values()).map((item) => {
+    const finTag = isFinancialCredential(item) ? '[Financial] ' : '';
+    const identifier = item.userId || item.accountNumber || item.cardNumber || '';
+    return {
+      ...item,
+      label: `${finTag}${item.appSite}${identifier ? ` — ${identifier}` : ''}${item.status ? ` [${item.status}]` : ''} (${item.source})`,
+    };
+  });
 }
 
 export function extractAccountChangesForSummary(ticket, events = []) {
   const map = new Map();
 
   const upsert = (acc) => {
-    const app = String(acc.appSite || acc.accountName || '').trim();
-    const userId = String(acc.userId || '').trim();
+    const financial = isFinancialCredential(acc);
+    const app = financial
+      ? getFinancialDisplayTitle(acc)
+      : String(acc.appSite || acc.accountName || '').trim();
+    let userId = String(acc.userId || acc.username || '').trim();
+    let password = String(acc.password || '').trim();
+    let notes = String(acc.notes || '').trim();
+
+    if (financial) {
+      const detailParts = getFinancialDetailLines(acc)
+        .filter((d) => !['Institution', 'Card / Bank', 'Card / Issuer', 'Provider', 'Online Login', 'Handle / Email / Phone', 'Password / PIN', 'Password'].includes(d.label))
+        .map((d) => `${d.label}: ${d.value}`);
+      if (!userId) {
+        userId = acc.accountNumber || acc.cardNumber || '';
+      }
+      if (!password && acc.cardPin) {
+        password = `PIN: ${acc.cardPin}`;
+      }
+      if (detailParts.length > 0) {
+        const joined = detailParts.join(' • ');
+        notes = notes ? `${joined} | ${notes}` : joined;
+      }
+    }
+
     if (!app && !userId) return;
-    const key = `${app.toLowerCase()}|${userId.toLowerCase()}`;
+    const key = buildCredentialDedupKey({ ...acc, appSite: app, userId });
     map.set(key, {
       status: acc.status || 'Updated',
       appSite: app || 'Account',
       userId,
-      password: acc.password || '',
+      password,
       requires2FA: Boolean(acc.requires2FA),
-      notes: acc.notes || '',
+      notes,
     });
   };
 
@@ -672,6 +1018,7 @@ export function extractAccountChangesForSummary(ticket, events = []) {
       const acctStatus = m.accountStatus || statusMatch || 'New';
       if (['New', 'Updated', 'Recovered'].includes(acctStatus)) {
         upsert({
+          ...m,
           status: acctStatus,
           appSite: m.appSite || ev.note?.match(/App\/Site:\s*([^|\n]+)/i)?.[1],
           userId: m.userId || ev.note?.match(/User ID:\s*([^|\n]+)/i)?.[1],
@@ -684,6 +1031,7 @@ export function extractAccountChangesForSummary(ticket, events = []) {
       const action = m.action || 'Updated';
       if (['New', 'Updated', 'Password Reset', 'PIN Changed', '2FA Updated'].includes(action)) {
         upsert({
+          ...m,
           status: action,
           accountName: m.accountName || ev.note?.match(/Account:\s*([^|\n]+)/i)?.[1] || 'Account Credentials',
           userId: m.userId || ev.note?.match(/User ID:\s*([^|\n]+)/i)?.[1],
@@ -703,6 +1051,7 @@ export function extractAccountChangesForSummary(ticket, events = []) {
       const cleanedType = String(cred.type || '').replace(/\s*\((New|Updated|Recovered)\)\s*/i, '').trim();
       const extractedStatus = st || (cred.type?.match(/\((New|Updated|Recovered)\)/i)?.[1]) || 'Updated';
       upsert({
+        ...cred,
         status: extractedStatus,
         appSite: cred.accountName || cleanedType || 'Account',
         userId: cred.username,

@@ -11,6 +11,15 @@ import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConf
 import DeviceLineEditor from '../components/DeviceLineEditor';
 import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import ServiceLogPanel from '../components/ServiceLogPanel';
+import FinancialCredentialFields from '../components/FinancialCredentialFields';
+import {
+  createEmptyFinancialCredential,
+  isFinancialCredential,
+  getFinancialDisplayTitle,
+  getFinancialDetailLines,
+  hasFinancialContent,
+  pickFinancialFields,
+} from '../lib/credentialSchema';
 import {
   fetchAllTickets,
   fetchMessages,
@@ -1080,6 +1089,12 @@ export default function TechDashboard() {
     setCredForm(next);
   };
 
+  const updateCredFormRow = (index, nextObj) => {
+    const next = [...credForm];
+    next[index] = nextObj;
+    setCredForm(next);
+  };
+
   const deleteCredFormRow = (index) => {
     setCredForm(credForm.filter((_, i) => i !== index));
   };
@@ -1088,21 +1103,38 @@ export default function TechDashboard() {
     setCredForm([...credForm, { type: 'Device Account', username: '', password: '', notes: '', requires2FA: false }]);
   };
 
+  const addFinancialCredFormRow = () => {
+    setCredForm([...credForm, createEmptyFinancialCredential('Bank Account')]);
+  };
+
   const handleSaveCreds = async () => {
     if (!selectedTicket) return;
     setSavingCreds(true);
     try {
-      await updateTicketInfo(selectedTicket.id, { credentials: credForm });
+      const normalizedCreds = credForm.map((c) => {
+        if (isFinancialCredential(c)) {
+          const title = getFinancialDisplayTitle(c);
+          return {
+            ...c,
+            ...pickFinancialFields(c),
+            category: 'Financial',
+            type: title,
+            accountName: title,
+          };
+        }
+        return c;
+      });
+      await updateTicketInfo(selectedTicket.id, { credentials: normalizedCreds });
       setSelectedTicket(t => t ? {
         ...t,
-        intake: { ...t.intake, credentials: credForm }
+        intake: { ...t.intake, credentials: normalizedCreds }
       } : t);
       setTickets(list => list.map(t => t.id === selectedTicket.id ? {
         ...t,
-        intake: { ...t.intake, credentials: credForm }
+        intake: { ...t.intake, credentials: normalizedCreds }
       } : t));
       if (clientProfile) {
-        const synced = await syncAccountsToClientProfile(selectedTicket.email, credForm);
+        const synced = await syncAccountsToClientProfile(selectedTicket.email, normalizedCreds);
         if (synced) setClientProfile(synced);
       }
       setEditingCreds(false);
@@ -1116,14 +1148,32 @@ export default function TechDashboard() {
 
   const handleAddNewCred = async (e) => {
     e.preventDefault();
-    if (!newCredItem.type || (!newCredItem.username && !newCredItem.password && !newCredItem.accountName)) {
+    const isFin = isFinancialCredential(newCredItem);
+    if (isFin) {
+      if (!hasFinancialContent(newCredItem)) {
+        alert('Please fill in financial account or card details.');
+        return;
+      }
+    } else if (!newCredItem.type || (!newCredItem.username && !newCredItem.password && !newCredItem.accountName)) {
       alert('Please fill in credential details.');
       return;
     }
+
+    const credToSave = isFin
+      ? {
+          ...newCredItem,
+          ...pickFinancialFields(newCredItem),
+          category: 'Financial',
+          type: getFinancialDisplayTitle(newCredItem),
+          accountName: getFinancialDisplayTitle(newCredItem),
+          id: Date.now(),
+        }
+      : { ...newCredItem, id: Date.now() };
+
     const current = Array.isArray(selectedTicket?.intake?.credentials) 
       ? [...selectedTicket.intake.credentials] 
       : [];
-    const updated = [...current, { ...newCredItem, id: Date.now() }];
+    const updated = [...current, credToSave];
     
     setSavingCreds(true);
     try {
@@ -1137,7 +1187,7 @@ export default function TechDashboard() {
         intake: { ...t.intake, credentials: updated }
       } : t));
       if (clientProfile) {
-        const synced = await syncAccountsToClientProfile(selectedTicket.email, [newCredItem]);
+        const synced = await syncAccountsToClientProfile(selectedTicket.email, [credToSave]);
         if (synced) setClientProfile(synced);
       }
       setNewCredItem({
@@ -2098,62 +2148,106 @@ export default function TechDashboard() {
                           <span className="text-xs font-bold text-primary">Add New Credential</span>
                           <button type="button" onClick={() => setShowAddCredModal(false)} className="text-muted hover:text-white"><X size={14}/></button>
                         </div>
-                        <div className="form-grid grid-cols-2 gap-2 mb-2">
-                          <div>
-                            <label className="form-label text-xs">Type / Account</label>
-                            <input
-                              type="text"
-                              className="form-input text-xs"
-                              placeholder="e.g. Google, Screen PIN, iCloud"
-                              value={newCredItem.type}
-                              onChange={e => setNewCredItem({ ...newCredItem, type: e.target.value })}
-                              required
-                            />
-                          </div>
-                          <div>
-                            <label className="form-label text-xs">Username / Email / App</label>
-                            <input
-                              type="text"
-                              className="form-input text-xs"
-                              placeholder="e.g. user@gmail.com"
-                              value={newCredItem.username}
-                              onChange={e => setNewCredItem({ ...newCredItem, username: e.target.value })}
-                            />
-                          </div>
-                          <div>
-                            <label className="form-label text-xs">Password / PIN</label>
-                            <input
-                              type="text"
-                              className="form-input text-xs monospace"
-                              placeholder="Password or PIN"
-                              value={newCredItem.password}
-                              onChange={e => setNewCredItem({ ...newCredItem, password: e.target.value })}
-                            />
-                          </div>
-                          <div>
-                            <label className="form-label text-xs">Notes (optional)</label>
-                            <input
-                              type="text"
-                              className="form-input text-xs"
-                              placeholder="e.g. Recovery email, hints"
-                              value={newCredItem.notes}
-                              onChange={e => setNewCredItem({ ...newCredItem, notes: e.target.value })}
-                            />
-                          </div>
+
+                        <div className="form-group mb-2">
+                          <label className="form-label text-xs">Credential Category</label>
+                          <select
+                            className="form-input text-xs"
+                            value={isFinancialCredential(newCredItem) ? 'Financial' : 'Standard'}
+                            onChange={(e) => {
+                              if (e.target.value === 'Financial') {
+                                setNewCredItem(createEmptyFinancialCredential('Bank Account'));
+                              } else {
+                                setNewCredItem({
+                                  type: 'Device Account',
+                                  accountName: '',
+                                  username: '',
+                                  password: '',
+                                  notes: '',
+                                  requires2FA: false,
+                                  targetDevice: 'all',
+                                });
+                              }
+                            }}
+                          >
+                            <option value="Standard">Standard Account / Login / PIN</option>
+                            <option value="Financial">Financial Account (Bank / Debit / Credit / Pay App)</option>
+                          </select>
                         </div>
-                        <div className="flex justify-between items-center">
-                          <label className="checkbox-label text-xs flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={newCredItem.requires2FA}
-                              onChange={e => setNewCredItem({ ...newCredItem, requires2FA: e.target.checked })}
+
+                        {isFinancialCredential(newCredItem) ? (
+                          <div>
+                            <FinancialCredentialFields
+                              value={newCredItem}
+                              onChange={setNewCredItem}
+                              compact
                             />
-                            <span>Requires 2FA</span>
-                          </label>
-                          <button type="submit" disabled={savingCreds} className="button small-btn">
-                            Add Credential
-                          </button>
-                        </div>
+                            <div className="flex justify-end mt-2">
+                              <button type="submit" disabled={savingCreds} className="button small-btn">
+                                Add Financial Account
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="form-grid grid-cols-2 gap-2 mb-2">
+                              <div>
+                                <label className="form-label text-xs">Type / Account</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs"
+                                  placeholder="e.g. Google, Screen PIN, iCloud"
+                                  value={newCredItem.type}
+                                  onChange={e => setNewCredItem({ ...newCredItem, type: e.target.value })}
+                                  required
+                                />
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Username / Email / App</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs"
+                                  placeholder="e.g. user@gmail.com"
+                                  value={newCredItem.username}
+                                  onChange={e => setNewCredItem({ ...newCredItem, username: e.target.value })}
+                                />
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Password / PIN</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs monospace"
+                                  placeholder="Password or PIN"
+                                  value={newCredItem.password}
+                                  onChange={e => setNewCredItem({ ...newCredItem, password: e.target.value })}
+                                />
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Notes (optional)</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs"
+                                  placeholder="e.g. Recovery email, hints"
+                                  value={newCredItem.notes}
+                                  onChange={e => setNewCredItem({ ...newCredItem, notes: e.target.value })}
+                                />
+                              </div>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <label className="checkbox-label text-xs flex items-center gap-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={newCredItem.requires2FA}
+                                  onChange={e => setNewCredItem({ ...newCredItem, requires2FA: e.target.checked })}
+                                />
+                                <span>Requires 2FA</span>
+                              </label>
+                              <button type="submit" disabled={savingCreds} className="button small-btn">
+                                Add Credential
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </form>
                     )}
 
@@ -2171,94 +2265,148 @@ export default function TechDashboard() {
                             {(!selectedTicket.intake?.credentials || selectedTicket.intake.credentials.length === 0) ? (
                               <tr><td colSpan={3} className="text-muted py-3 text-center">No credentials saved for this ticket.</td></tr>
                             ) : (
-                              selectedTicket.intake.credentials.map((cred, idx) => (
-                                <tr key={idx}>
-                                  <td>
-                                    <span className="font-bold text-gray-200">{cred.type || cred.accountName || 'Credential'}</span>
-                                    {cred.targetDevice && cred.targetDevice !== 'all' && (
-                                      <div className="text-muted text-xs" style={{ fontSize: '0.7rem' }}>{cred.targetDevice}</div>
-                                    )}
-                                  </td>
-                                  <td className="monospace sensitive">
-                                    {cred.username && <div><span className="text-muted">User:</span> {cred.username}</div>}
-                                    {cred.password && <div><span className="text-muted">Pass:</span> {cred.password}</div>}
-                                    {cred.notes && <div className="text-muted text-xs" style={{ fontSize: '0.7rem', fontFamily: 'sans-serif' }}>Note: {cred.notes}</div>}
-                                  </td>
-                                  <td>
-                                    {cred.requires2FA ? (
-                                      <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px' }}>2FA</span>
-                                    ) : (
-                                      <span className="text-muted text-xs">—</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))
+                              selectedTicket.intake.credentials.map((cred, idx) => {
+                                const isFin = isFinancialCredential(cred);
+                                const finLines = isFin ? getFinancialDetailLines(cred) : [];
+                                return (
+                                  <tr key={idx}>
+                                    <td>
+                                      {isFin && (
+                                        <div className="mb-1">
+                                          <span className="cred-financial-badge">
+                                            <CreditCard size={10} /> {cred.financialSubType || 'Financial'}
+                                          </span>
+                                        </div>
+                                      )}
+                                      <span className="font-bold text-gray-200">
+                                        {isFin ? getFinancialDisplayTitle(cred) : (cred.type || cred.accountName || 'Credential')}
+                                      </span>
+                                      {cred.targetDevice && cred.targetDevice !== 'all' && (
+                                        <div className="text-muted text-xs" style={{ fontSize: '0.7rem' }}>{cred.targetDevice}</div>
+                                      )}
+                                    </td>
+                                    <td className="monospace sensitive">
+                                      {isFin ? (
+                                        <>
+                                          {finLines.map((line, lIdx) => (
+                                            <div key={lIdx} style={{ fontFamily: line.monospace ? 'monospace' : 'sans-serif' }}>
+                                              <span className="text-muted">{line.label}:</span> {line.value}
+                                            </div>
+                                          ))}
+                                          {cred.notes && (
+                                            <div className="text-muted text-xs" style={{ fontSize: '0.7rem', fontFamily: 'sans-serif' }}>
+                                              Note: {cred.notes}
+                                            </div>
+                                          )}
+                                        </>
+                                      ) : (
+                                        <>
+                                          {cred.username && <div><span className="text-muted">User:</span> {cred.username}</div>}
+                                          {cred.password && <div><span className="text-muted">Pass:</span> {cred.password}</div>}
+                                          {cred.notes && <div className="text-muted text-xs" style={{ fontSize: '0.7rem', fontFamily: 'sans-serif' }}>Note: {cred.notes}</div>}
+                                        </>
+                                      )}
+                                    </td>
+                                    <td>
+                                      {cred.requires2FA ? (
+                                        <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px' }}>2FA</span>
+                                      ) : (
+                                        <span className="text-muted text-xs">—</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })
                             )}
                           </tbody>
                         </table>
                       ) : (
                         <div>
-                          <table className="creds-table w-full text-xs mb-2">
-                            <thead>
-                              <tr>
-                                <th>Type</th>
-                                <th>Username / ID</th>
-                                <th>Password / PIN</th>
-                                <th>Notes</th>
-                                <th style={{ width: '30px' }}></th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {credForm.map((c, i) => (
-                                <tr key={i}>
-                                  <td>
-                                    <input
-                                      type="text"
-                                      className="form-input text-xs w-full"
-                                      value={c.type || ''}
-                                      onChange={e => updateCredFormField(i, 'type', e.target.value)}
-                                      placeholder="Type"
-                                    />
-                                  </td>
-                                  <td>
-                                    <input
-                                      type="text"
-                                      className="form-input text-xs w-full"
-                                      value={c.username || ''}
-                                      onChange={e => updateCredFormField(i, 'username', e.target.value)}
-                                      placeholder="Username"
-                                    />
-                                  </td>
-                                  <td>
-                                    <input
-                                      type="text"
-                                      className="form-input text-xs w-full monospace"
-                                      value={c.password || ''}
-                                      onChange={e => updateCredFormField(i, 'password', e.target.value)}
-                                      placeholder="Password"
-                                    />
-                                  </td>
-                                  <td>
-                                    <input
-                                      type="text"
-                                      className="form-input text-xs w-full"
-                                      value={c.notes || ''}
-                                      onChange={e => updateCredFormField(i, 'notes', e.target.value)}
-                                      placeholder="Notes"
-                                    />
-                                  </td>
-                                  <td className="text-center">
-                                    <button type="button" onClick={() => deleteCredFormRow(i)} className="text-red-400 hover:text-red-300">
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
+                          {credForm.some((c) => !isFinancialCredential(c)) && (
+                            <table className="creds-table w-full text-xs mb-2">
+                              <thead>
+                                <tr>
+                                  <th>Type</th>
+                                  <th>Username / ID</th>
+                                  <th>Password / PIN</th>
+                                  <th>Notes</th>
+                                  <th style={{ width: '30px' }}></th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                          <button type="button" onClick={addCredFormRow} className="text-emerald-400 hover:text-emerald-300 text-xs font-semibold">
-                            + Add Credential Row
-                          </button>
+                              </thead>
+                              <tbody>
+                                {credForm.map((c, i) => !isFinancialCredential(c) && (
+                                  <tr key={i}>
+                                    <td>
+                                      <input
+                                        type="text"
+                                        className="form-input text-xs w-full"
+                                        value={c.type || ''}
+                                        onChange={e => updateCredFormField(i, 'type', e.target.value)}
+                                        placeholder="Type"
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        type="text"
+                                        className="form-input text-xs w-full"
+                                        value={c.username || ''}
+                                        onChange={e => updateCredFormField(i, 'username', e.target.value)}
+                                        placeholder="Username"
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        type="text"
+                                        className="form-input text-xs w-full monospace"
+                                        value={c.password || ''}
+                                        onChange={e => updateCredFormField(i, 'password', e.target.value)}
+                                        placeholder="Password"
+                                      />
+                                    </td>
+                                    <td>
+                                      <input
+                                        type="text"
+                                        className="form-input text-xs w-full"
+                                        value={c.notes || ''}
+                                        onChange={e => updateCredFormField(i, 'notes', e.target.value)}
+                                        placeholder="Notes"
+                                      />
+                                    </td>
+                                    <td className="text-center">
+                                      <button type="button" onClick={() => deleteCredFormRow(i)} className="text-red-400 hover:text-red-300">
+                                        <Trash2 size={14} />
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                          {credForm.map((c, i) => isFinancialCredential(c) && (
+                            <div key={i} className="cred-edit-card">
+                              <div className="flex justify-between items-center mb-2">
+                                <span className="cred-financial-badge">
+                                  <CreditCard size={11} /> Financial Account
+                                </span>
+                                <button type="button" onClick={() => deleteCredFormRow(i)} className="text-red-400 hover:text-red-300" title="Remove financial account">
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                              <FinancialCredentialFields
+                                value={c}
+                                onChange={(updated) => updateCredFormRow(i, updated)}
+                                compact
+                              />
+                            </div>
+                          ))}
+                          <div className="flex gap-3 flex-wrap mt-2">
+                            <button type="button" onClick={addCredFormRow} className="text-emerald-400 hover:text-emerald-300 text-xs font-semibold">
+                              + Add Standard Credential
+                            </button>
+                            <button type="button" onClick={addFinancialCredFormRow} className="text-emerald-400 hover:text-emerald-300 text-xs font-semibold">
+                              + Add Financial Account / Card / Pay App
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2269,6 +2417,7 @@ export default function TechDashboard() {
                     ticket={selectedTicket}
                     events={events}
                     clientProfile={clientProfile}
+                    ticketFiles={files}
                     onEventsChanged={() => fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {})}
                     onCredentialsSynced={handleCredentialsSyncedFromLog}
                     onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
@@ -2297,12 +2446,28 @@ export default function TechDashboard() {
                     <div className="mt-2">
                       <p className="text-muted text-xs mb-2">Ticket Attachments</p>
                       <ul className="file-list">
-                         {files.length === 0 ? <li className="text-muted text-xs py-2">No files attached yet.</li> : files.map(f => (
-                           <li key={f.id} className="file-item p-2 flex justify-between items-center">
-                             <span className="file-name text-xs truncate max-w-[200px]" title={f.file_name || f.name}>{f.file_name || f.name}</span>
-                             <a href={f.storage_path || f.url} target="_blank" rel="noreferrer" className="icon-button" title="Download"><Download size={14}/></a>
-                           </li>
-                         ))}
+                         {files.length === 0 ? <li className="text-muted text-xs py-2">No files attached yet.</li> : files.map(f => {
+                           const fileUrl = f.storage_path || f.url;
+                           const linkedCount = events.filter((ev) => {
+                             const atts = Array.isArray(ev.metadata?.attachments) ? ev.metadata.attachments : [];
+                             const inAtts = atts.some((a) => (a.id && f.id && a.id === f.id) || (a.url && fileUrl && a.url === fileUrl));
+                             const inTrans = ev.metadata?.transcriptFile?.url && fileUrl && ev.metadata.transcriptFile.url === fileUrl;
+                             return inAtts || inTrans;
+                           }).length;
+                           return (
+                             <li key={f.id} className="file-item p-2 flex justify-between items-center gap-2">
+                               <span className="file-name text-xs truncate max-w-[200px]" title={f.file_name || f.name}>{f.file_name || f.name}</span>
+                               <div className="flex items-center gap-2">
+                                 {linkedCount > 0 && (
+                                   <span className="dev-badge purple" title="Cross-linked in Service Progress Log">
+                                     Log ×{linkedCount}
+                                   </span>
+                                 )}
+                                 <a href={fileUrl} target="_blank" rel="noreferrer" className="icon-button" title="Download"><Download size={14}/></a>
+                               </div>
+                             </li>
+                           );
+                         })}
                       </ul>
                     </div>
                   </div>

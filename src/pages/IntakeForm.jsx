@@ -13,6 +13,15 @@ import { formatPhone } from '../lib/formatPhone';
 import { generateTicketCode } from '../lib/ticketCode';
 import { useAuth } from '../context/AuthContext.jsx';
 import DeviceLineEditor from '../components/DeviceLineEditor';
+import FinancialCredentialFields from '../components/FinancialCredentialFields';
+import {
+  STANDARD_CREDENTIAL_TYPES,
+  FINANCIAL_CREDENTIAL_OPTION,
+  createEmptyFinancialCredential,
+  isFinancialCredential,
+  getFinancialDisplayTitle,
+  pickFinancialFields,
+} from '../lib/credentialSchema';
 import {
   createInitialDeviceLine,
   normalizeDeviceLine,
@@ -24,16 +33,8 @@ import AuditWizard from '../components/CostSavingAudit/AuditWizard';
 import './IntakeForm.css';
 
 const CREDENTIAL_TYPES = [
-  'Device screen lock PIN',
-  'Windows Login',
-  'Mac OS login',
-  'Account security PIN',
-  'Device Account',
-  'Google',
-  'Outlook',
-  'iCloud',
-  'Yahoo',
-  'Other',
+  ...STANDARD_CREDENTIAL_TYPES,
+  FINANCIAL_CREDENTIAL_OPTION,
 ];
 
 const EMAIL_DOMAINS = {
@@ -177,6 +178,16 @@ export default function IntakeForm() {
   const set = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
 
   const addCredential = (type = 'Device screen lock PIN') => {
+    if (type === FINANCIAL_CREDENTIAL_OPTION) {
+      setCredentials([
+        ...credentials,
+        {
+          id: Date.now() + Math.random(),
+          ...createEmptyFinancialCredential('Bank Account'),
+        },
+      ]);
+      return;
+    }
     setCredentials([...credentials, createInitialCredential(type)]);
   };
 
@@ -231,8 +242,15 @@ export default function IntakeForm() {
   const updateCredential = (id, field, value) => {
     setCredentials(credentials.map(c => {
       if (c.id !== id) return c;
-      const updated = { ...c, [field]: value };
       if (field === 'type') {
+        if (value === FINANCIAL_CREDENTIAL_OPTION) {
+          return {
+            ...createEmptyFinancialCredential('Bank Account'),
+            id: c.id,
+            targetDevice: c.targetDevice || 'all',
+          };
+        }
+        const updated = { ...c, category: '', financialSubType: '', type: value };
         const domain = EMAIL_DOMAINS[value];
         if (domain) {
           const cur = c.username || '';
@@ -241,8 +259,9 @@ export default function IntakeForm() {
             updated.username = prefix ? `${prefix}${domain}` : domain;
           }
         }
+        return updated;
       }
-      return updated;
+      return { ...c, [field]: value };
     }));
   };
 
@@ -272,14 +291,30 @@ export default function IntakeForm() {
         : null;
       const ticketCode = generateTicketCode();
       const childInfo = extractChildList(auditData.lines);
-      const credPayload = credentials.map((c) => ({
-        type: c.type,
-        accountName: c.accountName || null,
-        username: c.username,
-        password: c.password,
-        requires2FA: c.requires2FA || false,
-        targetDevice: c.targetDevice || 'all',
-      }));
+      const credPayload = credentials.map((c) => {
+        if (isFinancialCredential(c)) {
+          const title = getFinancialDisplayTitle(c);
+          return {
+            ...pickFinancialFields(c),
+            category: 'Financial',
+            type: title,
+            accountName: title,
+            username: c.username || '',
+            password: c.password || '',
+            notes: c.notes || '',
+            requires2FA: c.requires2FA || false,
+            targetDevice: c.targetDevice || 'all',
+          };
+        }
+        return {
+          type: c.type,
+          accountName: c.accountName || null,
+          username: c.username,
+          password: c.password,
+          requires2FA: c.requires2FA || false,
+          targetDevice: c.targetDevice || 'all',
+        };
+      });
       const isMobileSvc = ['switch-carriers', 'psim-esim-install', 'activate-mobile', 'carrier-unlocking', 'number-porting'].includes(formData.serviceType);
       let finalNotes = formData.notes || '';
       if (isMobileSvc) {
@@ -622,13 +657,18 @@ export default function IntakeForm() {
 
           {/* ─── Credentials ─── */}
           <div className="credentials-section">
-            <div className="credentials-header">
-              <h2 className="form-section-title" style={{marginBottom: 0}}>Login Credentials</h2>
-              <button type="button" onClick={() => addCredential('Login')} className="button secondary small-btn">
-                <Plus size={16} /> Add Credential
-              </button>
+            <div className="credentials-header" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+              <h2 className="form-section-title" style={{marginBottom: 0}}>Login &amp; Account Credentials</h2>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button type="button" onClick={() => addCredential('Device screen lock PIN')} className="button secondary small-btn">
+                  <Plus size={16} /> Add Credential
+                </button>
+                <button type="button" onClick={() => addCredential(FINANCIAL_CREDENTIAL_OPTION)} className="button secondary small-btn">
+                  <Plus size={16} /> Add Financial Account
+                </button>
+              </div>
             </div>
-            <p className="helper-text">Add any passwords, PINs, or accounts needed to service the device.</p>
+            <p className="helper-text">Add any passwords, PINs, accounts, or financial/pay app details needed to service the device or assist with your request.</p>
             
             {/* Suggested Credentials */}
             {(() => {
@@ -674,9 +714,10 @@ export default function IntakeForm() {
             })()}
             
             {credentials.map((cred, credIdx) => {
-              const isDomainEmail = ['Google', 'Outlook', 'iCloud', 'Yahoo'].includes(cred.type);
-              const isOther = cred.type === 'Other';
-              const isSecurityPin = cred.type === 'Account security PIN';
+              const isFin = isFinancialCredential(cred);
+              const isDomainEmail = !isFin && ['Google', 'Outlook', 'iCloud', 'Yahoo'].includes(cred.type);
+              const isOther = !isFin && cred.type === 'Other';
+              const isSecurityPin = !isFin && cred.type === 'Account security PIN';
               const hasMultipleDevices = auditData.lines.length > 1;
 
               return (
@@ -684,12 +725,17 @@ export default function IntakeForm() {
                   marginBottom: '1.25rem',
                   padding: '1.25rem',
                   borderRadius: '8px',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)'
+                  background: isFin ? 'rgba(16, 185, 129, 0.05)' : 'rgba(255, 255, 255, 0.02)',
+                  border: isFin ? '1px solid rgba(52, 211, 153, 0.28)' : '1px solid rgba(255, 255, 255, 0.08)'
                 }}>
                   <div className="flex justify-between items-center mb-3">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-primary uppercase tracking-wider">Credential #{credIdx + 1}</span>
+                      {isFin && (
+                        <span className="cred-financial-badge">
+                          Financial — {cred.financialSubType || 'Account'}
+                        </span>
+                      )}
                       {isDomainEmail && (
                         <span className="badge" style={{ background: 'rgba(255,107,0,0.12)', color: 'var(--primary)', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>
                           {EMAIL_DOMAINS[cred.type]}
@@ -703,115 +749,157 @@ export default function IntakeForm() {
                     )}
                   </div>
 
-                  <div className="form-grid grid-cols-3">
-                    {/* Dropdown in place of login text input */}
-                    <div className="form-group">
-                      <label className="form-label text-xs">Credential Type</label>
-                      <select
-                        className="form-input text-sm"
-                        value={cred.type}
-                        onChange={(e) => updateCredential(cred.id, 'type', e.target.value)}
-                      >
-                        {CREDENTIAL_TYPES.map((t) => (
-                          <option key={t} value={t}>{t}</option>
-                        ))}
-                      </select>
+                  {isFin ? (
+                    <div>
+                      <div className="form-grid grid-cols-3" style={{ marginBottom: '0.85rem' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label text-xs">Credential Category</label>
+                          <select
+                            className="form-input text-sm"
+                            value={FINANCIAL_CREDENTIAL_OPTION}
+                            onChange={(e) => updateCredential(cred.id, 'type', e.target.value)}
+                          >
+                            {CREDENTIAL_TYPES.map((t) => (
+                              <option key={t} value={t}>{t}</option>
+                            ))}
+                          </select>
+                        </div>
+                        {hasMultipleDevices && (
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label text-xs">Applies to Device</label>
+                            <select
+                              className="form-input text-sm"
+                              value={cred.targetDevice || 'all'}
+                              onChange={(e) => updateCredential(cred.id, 'targetDevice', e.target.value)}
+                            >
+                              <option value="all">All Devices</option>
+                              {auditData.lines.map((l, i) => (
+                                <option key={l.id} value={`device-${i + 1}`}>
+                                  Device #{i + 1}: {l.brand ? `${l.brand} ${l.model || ''}`.trim() : l.type || `Device ${i + 1}`}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                      <FinancialCredentialFields
+                        value={cred}
+                        onChange={(updated) => setCredentials((prev) => prev.map((x) => (x.id === cred.id ? { ...x, ...updated } : x)))}
+                      />
                     </div>
+                  ) : (
+                    <>
+                      <div className="form-grid grid-cols-3">
+                        {/* Dropdown in place of login text input */}
+                        <div className="form-group">
+                          <label className="form-label text-xs">Credential Type</label>
+                          <select
+                            className="form-input text-sm"
+                            value={cred.type}
+                            onChange={(e) => updateCredential(cred.id, 'type', e.target.value)}
+                          >
+                            {CREDENTIAL_TYPES.map((t) => (
+                              <option key={t} value={t}>{t}</option>
+                            ))}
+                          </select>
+                        </div>
 
-                    {/* If Account security PIN is selected: Account Name input */}
-                    {isSecurityPin && (
-                      <div className="form-group">
-                        <label className="form-label text-xs">Account Name</label>
-                        <input
-                          type="text"
-                          className="form-input text-sm"
-                          placeholder="e.g. Verizon, AT&T, Bank"
-                          value={cred.accountName || ''}
-                          onChange={(e) => updateCredential(cred.id, 'accountName', e.target.value)}
-                          required
-                        />
+                        {/* If Account security PIN is selected: Account Name input */}
+                        {isSecurityPin && (
+                          <div className="form-group">
+                            <label className="form-label text-xs">Account Name</label>
+                            <input
+                              type="text"
+                              className="form-input text-sm"
+                              placeholder="e.g. Verizon, AT&T, Bank"
+                              value={cred.accountName || ''}
+                              onChange={(e) => updateCredential(cred.id, 'accountName', e.target.value)}
+                              required
+                            />
+                          </div>
+                        )}
+
+                        {/* If Other is selected: App / Service / Account Name */}
+                        {isOther && (
+                          <div className="form-group">
+                            <label className="form-label text-xs">App / Service / Account</label>
+                            <input
+                              type="text"
+                              className="form-input text-sm"
+                              placeholder="e.g. Netflix, Banking, WiFi"
+                              value={cred.accountName || ''}
+                              onChange={(e) => updateCredential(cred.id, 'accountName', e.target.value)}
+                              required
+                            />
+                          </div>
+                        )}
+
+                        {/* Username / Email field */}
+                        {!isSecurityPin && (
+                          <div className="form-group">
+                            <label className="form-label text-xs">
+                              {isDomainEmail ? `${cred.type} Email / Username` : 'Username / Login ID'}
+                            </label>
+                            <input
+                              type="text"
+                              className="form-input text-sm"
+                              placeholder={isDomainEmail ? `username${EMAIL_DOMAINS[cred.type]}` : 'Username or Email'}
+                              value={cred.username}
+                              onChange={(e) => updateCredential(cred.id, 'username', e.target.value)}
+                              required={!['Device screen lock PIN'].includes(cred.type)}
+                            />
+                          </div>
+                        )}
+
+                        {/* Password / PIN field */}
+                        <div className="form-group">
+                          <label className="form-label text-xs">
+                            {cred.type.includes('PIN') ? 'PIN / Passcode' : 'Password / PIN'}
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input text-sm monospace"
+                            placeholder={cred.type.includes('PIN') ? 'Enter PIN/Passcode' : 'Password'}
+                            value={cred.password}
+                            onChange={(e) => updateCredential(cred.id, 'password', e.target.value)}
+                            required
+                          />
+                        </div>
+
+                        {/* Multi-device selector if more than 1 device exists */}
+                        {hasMultipleDevices && (
+                          <div className="form-group">
+                            <label className="form-label text-xs">Applies to Device</label>
+                            <select
+                              className="form-input text-sm"
+                              value={cred.targetDevice || 'all'}
+                              onChange={(e) => updateCredential(cred.id, 'targetDevice', e.target.value)}
+                            >
+                              <option value="all">All Devices</option>
+                              {auditData.lines.map((l, i) => (
+                                <option key={l.id} value={`device-${i + 1}`}>
+                                  Device #{i + 1}: {l.brand ? `${l.brand} ${l.model || ''}`.trim() : l.type || `Device ${i + 1}`}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                       </div>
-                    )}
 
-                    {/* If Other is selected: App / Service / Account Name */}
-                    {isOther && (
-                      <div className="form-group">
-                        <label className="form-label text-xs">App / Service / Account</label>
-                        <input
-                          type="text"
-                          className="form-input text-sm"
-                          placeholder="e.g. Netflix, Banking, WiFi"
-                          value={cred.accountName || ''}
-                          onChange={(e) => updateCredential(cred.id, 'accountName', e.target.value)}
-                          required
-                        />
-                      </div>
-                    )}
-
-                    {/* Username / Email field */}
-                    {!isSecurityPin && (
-                      <div className="form-group">
-                        <label className="form-label text-xs">
-                          {isDomainEmail ? `${cred.type} Email / Username` : 'Username / Login ID'}
+                      {/* Keep 2FA Checkbox */}
+                      <div className="mt-2 pt-2" style={{ borderTop: '1px dashed rgba(255,255,255,0.06)' }}>
+                        <label className="checkbox-label" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={cred.requires2FA || false} 
+                            onChange={(e) => updateCredential(cred.id, 'requires2FA', e.target.checked)} 
+                            style={{ width: '16px', height: '16px' }}
+                          />
+                          <span>This account requires Two-Factor Authentication (2FA)</span>
                         </label>
-                        <input
-                          type="text"
-                          className="form-input text-sm"
-                          placeholder={isDomainEmail ? `username${EMAIL_DOMAINS[cred.type]}` : 'Username or Email'}
-                          value={cred.username}
-                          onChange={(e) => updateCredential(cred.id, 'username', e.target.value)}
-                          required={!['Device screen lock PIN'].includes(cred.type)}
-                        />
                       </div>
-                    )}
-
-                    {/* Password / PIN field */}
-                    <div className="form-group">
-                      <label className="form-label text-xs">
-                        {cred.type.includes('PIN') ? 'PIN / Passcode' : 'Password / PIN'}
-                      </label>
-                      <input
-                        type="text"
-                        className="form-input text-sm monospace"
-                        placeholder={cred.type.includes('PIN') ? 'Enter PIN/Passcode' : 'Password'}
-                        value={cred.password}
-                        onChange={(e) => updateCredential(cred.id, 'password', e.target.value)}
-                        required
-                      />
-                    </div>
-
-                    {/* Multi-device selector if more than 1 device exists */}
-                    {hasMultipleDevices && (
-                      <div className="form-group">
-                        <label className="form-label text-xs">Applies to Device</label>
-                        <select
-                          className="form-input text-sm"
-                          value={cred.targetDevice || 'all'}
-                          onChange={(e) => updateCredential(cred.id, 'targetDevice', e.target.value)}
-                        >
-                          <option value="all">All Devices</option>
-                          {auditData.lines.map((l, i) => (
-                            <option key={l.id} value={`device-${i + 1}`}>
-                              Device #{i + 1}: {l.brand ? `${l.brand} ${l.model || ''}`.trim() : l.type || `Device ${i + 1}`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Keep 2FA Checkbox */}
-                  <div className="mt-2 pt-2" style={{ borderTop: '1px dashed rgba(255,255,255,0.06)' }}>
-                    <label className="checkbox-label" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={cred.requires2FA || false} 
-                        onChange={(e) => updateCredential(cred.id, 'requires2FA', e.target.checked)} 
-                        style={{ width: '16px', height: '16px' }}
-                      />
-                      <span>This account requires Two-Factor Authentication (2FA)</span>
-                    </label>
-                  </div>
+                    </>
+                  )}
                 </div>
               );
             })}
