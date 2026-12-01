@@ -2,21 +2,26 @@ import { useState, useMemo, useEffect } from 'react';
 import {
   Target, Plus, Pencil, Trash2, CheckCircle, Circle, ChevronUp, ChevronDown,
   FileSpreadsheet, FileText, Download, Printer, Package, ExternalLink, Eye, EyeOff,
-  User, Calendar, CornerDownRight,
+  User, Calendar, CornerDownRight, Bell, Sparkles, CalendarCheck, MessageSquare, Mail,
 } from 'lucide-react';
 import {
+  TECHNICIAN_NAME,
+  TECHNICIAN_EMAIL,
   OBJECTIVE_TIERS,
   OBJECTIVE_ORIGINS,
   OBJECTIVE_STATUSES,
   RESOURCE_CATEGORIES,
   RESOURCE_STATUSES,
-  ASSIGNEE_PRESETS,
   isConsultingService,
   createObjective,
   createObjectiveStep,
   createResource,
   getTicketObjectives,
   getTicketResources,
+  getTicketNotificationPrefs,
+  resolveAssigneeDisplay,
+  inferAssigneeRole,
+  buildAssigneeOptions,
 } from '../lib/consultingSchema';
 import {
   exportConsultingCSV,
@@ -24,6 +29,14 @@ import {
   exportConsultingJSON,
   generateConsultingActionPlanPrint,
 } from '../lib/consultingExport';
+import {
+  buildMeetingInterval,
+  buildGoogleCalendarUrl,
+  downloadMeetingIcs,
+  checkCalendarAvailability,
+} from '../lib/calendarUtils';
+import { generateStepByStepGuide } from '../lib/guideGenerator';
+import { sendAssignmentNotification, fetchAllScheduledMeetings } from '../api/data';
 import './PortalComponents.css';
 
 function buildHierarchy(objectives = []) {
@@ -44,9 +57,66 @@ function buildHierarchy(objectives = []) {
   return { roots, childrenMap, byId };
 }
 
-export default function ConsultingObjectivesPanel({ ticket, onSave }) {
+function AssigneeSelector({ value, onChange, clientName }) {
+  const options = buildAssigneeOptions(clientName);
+  const resolved = resolveAssigneeDisplay(value, clientName);
+  const isPreset = options.some((o) => o.value === resolved);
+  const [customMode, setCustomMode] = useState(!isPreset && Boolean(resolved));
+
+  useEffect(() => {
+    const r = resolveAssigneeDisplay(value, clientName);
+    const matched = buildAssigneeOptions(clientName).some((o) => o.value === r);
+    if (matched) setCustomMode(false);
+  }, [value, clientName]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+      <select
+        className="form-input text-sm"
+        value={customMode ? '__custom__' : (isPreset ? resolved : options[0].value)}
+        onChange={(e) => {
+          if (e.target.value === '__custom__') {
+            setCustomMode(true);
+            onChange('');
+          } else {
+            setCustomMode(false);
+            onChange(e.target.value);
+          }
+        }}
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>{opt.label}</option>
+        ))}
+        <option value="__custom__">Other / Custom Person...</option>
+      </select>
+      {customMode && (
+        <input
+          type="text"
+          className="form-input text-xs"
+          placeholder="Enter person or partner name..."
+          value={value || ''}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function ConsultingObjectivesPanel({
+  ticket,
+  events = [],
+  previousTickets = [],
+  onSave,
+  onUpdateNotificationPrefs,
+  onChatMessageSent,
+}) {
   const objectives = useMemo(() => getTicketObjectives(ticket), [ticket]);
   const resources = useMemo(() => getTicketResources(ticket), [ticket]);
+  const notifPrefs = useMemo(() => getTicketNotificationPrefs(ticket), [ticket]);
+  const clientName = ticket?.client || ticket?.name || ticket?.raw?.name || 'Client';
+  const clientEmail = ticket?.email || ticket?.raw?.email || '';
+  const ticketCode = ticket?.ticket_code || ticket?.raw?.ticket_code || ticket?.displayId || '';
+
   const isConsulting = isConsultingService(ticket?.rawService || ticket?.raw?.service || ticket?.raw?.job_type);
   const hasAnyPlanData = objectives.length > 0 || resources.length > 0;
 
@@ -54,21 +124,37 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
   const [activeView, setActiveView] = useState('all'); // 'all' | 'objectives' | 'resources'
   const [filterMode, setFilterMode] = useState('All');
   const [saving, setSaving] = useState(false);
+  const [notifyToast, setNotifyToast] = useState('');
 
   // Objective Add/Edit state
   const [showObjForm, setShowObjForm] = useState(false);
   const [editingObjId, setEditingObjId] = useState(null);
   const [objForm, setObjForm] = useState(() => createObjective());
+  const [notifyOnObjSave, setNotifyOnObjSave] = useState(true);
 
-  // Step Add/Edit state (scoped to an objectiveId)
+  // Step Add/Edit state
   const [stepTargetObjId, setStepTargetObjId] = useState(null);
   const [editingStepId, setEditingStepId] = useState(null);
   const [stepForm, setStepForm] = useState(() => createObjectiveStep());
+  const [notifyOnStepSave, setNotifyOnStepSave] = useState(false);
 
   // Resource Add/Edit state
   const [showResForm, setShowResForm] = useState(false);
   const [editingResId, setEditingResId] = useState(null);
-  const [resForm, setResForm] = useState(() => createResource());
+  const [resForm, setResForm] = useState(() => createResource({ assignedTo: clientName }));
+  const [notifyOnResSave, setNotifyOnResSave] = useState(true);
+
+  // Objective Due-Date Conflict Check state
+  const [objCalCheck, setObjCalCheck] = useState(null);
+  const [checkingObjCalId, setCheckingObjCalId] = useState(null);
+
+  // Auto-Generate Guide state
+  const [generatingGuide, setGeneratingGuide] = useState(false);
+  const [generatedGuide, setGeneratedGuide] = useState(null);
+  const [guideApplyMode, setGuideApplyMode] = useState('append'); // 'append' | 'replace'
+  const [selectedGuideSteps, setSelectedGuideSteps] = useState({});
+  const [selectedGuideObjs, setSelectedGuideObjs] = useState({});
+  const [selectedGuideRes, setSelectedGuideRes] = useState({});
 
   useEffect(() => {
     setExpanded(isConsulting || objectives.length > 0 || resources.length > 0);
@@ -78,7 +164,14 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
     setEditingStepId(null);
     setShowResForm(false);
     setEditingResId(null);
+    setGeneratedGuide(null);
+    setObjCalCheck(null);
   }, [ticket?.id]);
+
+  const showToast = (msg) => {
+    setNotifyToast(msg);
+    setTimeout(() => setNotifyToast(''), 3500);
+  };
 
   const persist = async (nextObjectives, nextResources) => {
     if (!onSave) return;
@@ -90,6 +183,42 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
     }
   };
 
+  const dispatchNotification = async ({
+    itemType,
+    itemCode,
+    itemTitle,
+    details,
+    dueDate,
+    assignedTo,
+  }) => {
+    const assigneeName = resolveAssigneeDisplay(assignedTo, clientName);
+    const assigneeRole = inferAssigneeRole(assignedTo, clientName);
+    const res = await sendAssignmentNotification({
+      ticketId: ticket?.id,
+      ticketCode,
+      itemType,
+      itemCode,
+      itemTitle,
+      details,
+      dueDate,
+      assigneeRole,
+      assigneeName,
+      clientName,
+      clientEmail,
+      clientEmailAuthorized: notifPrefs.emailClientAuthorized,
+      inTicketChat: notifPrefs.inTicketChat,
+      techEmail: TECHNICIAN_EMAIL,
+    });
+    if (res?.chatMessage && onChatMessageSent) {
+      onChatMessageSent(res.chatMessage);
+    }
+    const emailTargets = res?.emailResult?.sentTo || [];
+    const parts = [];
+    if (res?.chatMessage) parts.push('Ticket Chat');
+    if (emailTargets.length > 0) parts.push(`Email (${emailTargets.join(', ')})`);
+    showToast(parts.length > 0 ? `Notified via ${parts.join(' + ')}` : 'Notification logged');
+  };
+
   // ── Objective CRUD ───────────────────────────────────────────────────────
   const openAddObjective = (overrides = {}) => {
     setEditingObjId(null);
@@ -99,18 +228,21 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
           tier: overrides.tier || 'Primary',
           origin: overrides.origin || 'Technician-Identified',
           parentObjectiveId: overrides.parentObjectiveId || '',
+          assignedTo: overrides.assignedTo || TECHNICIAN_NAME,
           ...overrides,
         },
         objectives
       )
     );
+    setNotifyOnObjSave(true);
     setShowObjForm(true);
     setActiveView((prev) => (prev === 'resources' ? 'all' : prev));
   };
 
   const openEditObjective = (obj) => {
     setEditingObjId(obj.id);
-    setObjForm({ ...obj });
+    setObjForm({ ...obj, assignedTo: resolveAssigneeDisplay(obj.assignedTo, clientName) });
+    setNotifyOnObjSave(false);
     setShowObjForm(true);
   };
 
@@ -121,12 +253,22 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
       ...objForm,
       title: String(objForm.title || '').trim(),
       description: String(objForm.description || '').trim(),
-      assignedTo: String(objForm.assignedTo || 'Technician').trim() || 'Technician',
+      assignedTo: resolveAssigneeDisplay(objForm.assignedTo || TECHNICIAN_NAME, clientName),
     };
     const nextObjectives = editingObjId
       ? objectives.map((o) => (o.id === editingObjId ? { ...o, ...cleaned } : o))
       : [...objectives, cleaned];
     await persist(nextObjectives, resources);
+    if (notifyOnObjSave) {
+      await dispatchNotification({
+        itemType: 'objective',
+        itemCode: cleaned.code,
+        itemTitle: cleaned.title,
+        details: cleaned.description,
+        dueDate: cleaned.dueDate,
+        assignedTo: cleaned.assignedTo,
+      });
+    }
     setShowObjForm(false);
     setEditingObjId(null);
   };
@@ -155,31 +297,53 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
     await persist(nextObjectives, resources);
   };
 
+  const handleCheckObjectiveConflicts = async (obj) => {
+    if (!obj?.dueDate) return;
+    setCheckingObjCalId(obj.id);
+    try {
+      const iv = buildMeetingInterval(obj.dueDate, '09:00', 60);
+      const internalMeetings = await fetchAllScheduledMeetings();
+      const res = await checkCalendarAvailability({
+        startIso: iv.startIso,
+        endIso: iv.endIso,
+        internalMeetings,
+      });
+      setObjCalCheck({ objId: obj.id, ...res });
+    } catch (err) {
+      setObjCalCheck({ objId: obj.id, error: err?.message || 'Could not check calendar' });
+    } finally {
+      setCheckingObjCalId(null);
+    }
+  };
+
   // ── Step CRUD ────────────────────────────────────────────────────────────
   const openAddStep = (obj) => {
     setStepTargetObjId(obj.id);
     setEditingStepId(null);
-    setStepForm(createObjectiveStep({}, obj.steps || []));
+    setStepForm(createObjectiveStep({ assignedTo: TECHNICIAN_NAME }, obj.steps || []));
+    setNotifyOnStepSave(false);
   };
 
   const openEditStep = (obj, step) => {
     setStepTargetObjId(obj.id);
     setEditingStepId(step.id);
-    setStepForm({ ...step });
+    setStepForm({ ...step, assignedTo: resolveAssigneeDisplay(step.assignedTo, clientName) });
+    setNotifyOnStepSave(false);
   };
 
   const handleSaveStep = async (e) => {
     e.preventDefault();
     if (!stepTargetObjId || !String(stepForm.title || '').trim()) return;
+    const targetObj = objectives.find((o) => o.id === stepTargetObjId);
+    const cleanedStep = {
+      ...stepForm,
+      title: String(stepForm.title || '').trim(),
+      instructions: String(stepForm.instructions || '').trim(),
+      assignedTo: resolveAssigneeDisplay(stepForm.assignedTo || TECHNICIAN_NAME, clientName),
+    };
     const nextObjectives = objectives.map((o) => {
       if (o.id !== stepTargetObjId) return o;
       const existingSteps = Array.isArray(o.steps) ? o.steps : [];
-      const cleanedStep = {
-        ...stepForm,
-        title: String(stepForm.title || '').trim(),
-        instructions: String(stepForm.instructions || '').trim(),
-        assignedTo: String(stepForm.assignedTo || 'Technician').trim() || 'Technician',
-      };
       const updatedSteps = editingStepId
         ? existingSteps.map((s) => (s.id === editingStepId ? cleanedStep : s))
         : [...existingSteps, { ...cleanedStep, order: existingSteps.length + 1 }];
@@ -189,6 +353,16 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
       };
     });
     await persist(nextObjectives, resources);
+    if (notifyOnStepSave) {
+      await dispatchNotification({
+        itemType: 'step',
+        itemCode: targetObj ? `${targetObj.code}-S${cleanedStep.order}` : '',
+        itemTitle: cleanedStep.title,
+        details: cleanedStep.instructions,
+        dueDate: targetObj?.dueDate || '',
+        assignedTo: cleanedStep.assignedTo,
+      });
+    }
     setStepTargetObjId(null);
     setEditingStepId(null);
   };
@@ -241,18 +415,21 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
     setResForm(
       createResource(
         {
+          assignedTo: clientName,
           linkedObjectiveIds: prelinkedObjId ? [prelinkedObjId] : [],
         },
         resources
       )
     );
+    setNotifyOnResSave(true);
     setShowResForm(true);
     setActiveView((prev) => (prev === 'objectives' ? 'all' : prev));
   };
 
   const openEditResource = (res) => {
     setEditingResId(res.id);
-    setResForm({ ...res });
+    setResForm({ ...res, assignedTo: resolveAssigneeDisplay(res.assignedTo, clientName) });
+    setNotifyOnResSave(false);
     setShowResForm(true);
   };
 
@@ -262,7 +439,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
     const cleaned = {
       ...resForm,
       name: String(resForm.name || '').trim(),
-      assignedTo: String(resForm.assignedTo || 'Client').trim() || 'Client',
+      assignedTo: resolveAssigneeDisplay(resForm.assignedTo || clientName, clientName),
       contactOrLocation: String(resForm.contactOrLocation || '').trim(),
       notes: String(resForm.notes || '').trim(),
     };
@@ -270,6 +447,15 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
       ? resources.map((r) => (r.id === editingResId ? cleaned : r))
       : [...resources, cleaned];
     await persist(objectives, nextResources);
+    if (notifyOnResSave) {
+      await dispatchNotification({
+        itemType: 'resource',
+        itemCode: cleaned.code,
+        itemTitle: cleaned.name,
+        details: [cleaned.contactOrLocation, cleaned.notes].filter(Boolean).join('\n'),
+        assignedTo: cleaned.assignedTo,
+      });
+    }
     setShowResForm(false);
     setEditingResId(null);
   };
@@ -302,6 +488,126 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
     const cur = stepForm.linkedResourceIds || [];
     const next = cur.includes(resId) ? cur.filter((x) => x !== resId) : [...cur, resId];
     setStepForm({ ...stepForm, linkedResourceIds: next });
+  };
+
+  // ── Auto-Generate Step-by-Step Guide ─────────────────────────────────────
+  const handleAutoGenerateGuide = async () => {
+    if (objectives.length === 0) {
+      alert('Add at least one objective first so the guide generator knows what to build.');
+      return;
+    }
+    setGeneratingGuide(true);
+    setGeneratedGuide(null);
+    try {
+      const devices = ticket?.raw?.intake?.lines || ticket?.intake?.rawIntake?.lines || [];
+      const result = await generateStepByStepGuide({
+        ticket,
+        objectives,
+        resources,
+        devices,
+        serviceLogEvents: events,
+        previousTickets,
+        useWebSearch: true,
+      });
+      setGeneratedGuide(result);
+
+      const stepSel = {};
+      (result.objectiveSteps || []).forEach((os) => {
+        (os.steps || []).forEach((st, idx) => {
+          stepSel[`${os.objectiveId}::${idx}`] = true;
+        });
+      });
+      setSelectedGuideSteps(stepSel);
+
+      const objSel = {};
+      (result.suggestedObjectives || []).forEach((_, idx) => {
+        objSel[idx] = true;
+      });
+      setSelectedGuideObjs(objSel);
+
+      const resSel = {};
+      (result.suggestedResources || []).forEach((_, idx) => {
+        resSel[idx] = true;
+      });
+      setSelectedGuideRes(resSel);
+    } catch (err) {
+      alert(err?.message || 'Could not auto-generate step-by-step guide');
+    } finally {
+      setGeneratingGuide(false);
+    }
+  };
+
+  const handleApplyGeneratedGuide = async () => {
+    if (!generatedGuide) return;
+    let nextObjectives = [...objectives];
+    let nextResources = [...resources];
+
+    // 1. Add selected suggested objectives
+    (generatedGuide.suggestedObjectives || []).forEach((so, idx) => {
+      if (!selectedGuideObjs[idx] || !String(so?.title || '').trim()) return;
+      nextObjectives.push(
+        createObjective(
+          {
+            title: so.title,
+            description: so.description || '',
+            tier: so.tier || 'Secondary',
+            origin: 'Technician-Identified',
+            parentObjectiveId: so.parentObjectiveId || '',
+            assignedTo: resolveAssigneeDisplay(so.assignedTo || TECHNICIAN_NAME, clientName),
+          },
+          nextObjectives
+        )
+      );
+    });
+
+    // 2. Add selected suggested resources
+    (generatedGuide.suggestedResources || []).forEach((sr, idx) => {
+      if (!selectedGuideRes[idx] || !String(sr?.name || '').trim()) return;
+      nextResources.push(
+        createResource(
+          {
+            name: sr.name,
+            category: sr.category || 'Other',
+            linkedObjectiveIds: Array.isArray(sr.linkedObjectiveIds) ? sr.linkedObjectiveIds : [],
+            assignedTo: resolveAssigneeDisplay(sr.assignedTo || clientName, clientName),
+            contactOrLocation: sr.contactOrLocation || '',
+            notes: sr.notes || '',
+          },
+          nextResources
+        )
+      );
+    });
+
+    // 3. Apply selected steps per objective
+    nextObjectives = nextObjectives.map((obj) => {
+      const match = (generatedGuide.objectiveSteps || []).find(
+        (os) => os.objectiveId === obj.id || (os.objectiveCode && os.objectiveCode === obj.code)
+      );
+      if (!match) return obj;
+      const incoming = (match.steps || [])
+        .filter((_, idx) => selectedGuideSteps[`${match.objectiveId}::${idx}`])
+        .map((st) =>
+          createObjectiveStep(
+            {
+              title: st.title,
+              instructions: st.instructions || '',
+              assignedTo: resolveAssigneeDisplay(st.assignedTo || TECHNICIAN_NAME, clientName),
+              linkedResourceIds: Array.isArray(st.linkedResourceIds) ? st.linkedResourceIds : [],
+            },
+            []
+          )
+        );
+      if (incoming.length === 0) return obj;
+      const combined = guideApplyMode === 'replace' ? incoming : [...(obj.steps || []), ...incoming];
+      return {
+        ...obj,
+        steps: combined.map((s, i) => ({ ...s, order: i + 1 })),
+      };
+    });
+
+    await persist(nextObjectives, nextResources);
+    setGeneratedGuide(null);
+    showToast('Step-by-step guide applied to ticket');
   };
 
   // ── Filtering & Hierarchy ────────────────────────────────────────────────
@@ -355,6 +661,19 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
 
     const completedSteps = (obj.steps || []).filter((s) => s.completed).length;
     const totalSteps = (obj.steps || []).length;
+    const displayOwner = resolveAssigneeDisplay(obj.assignedTo, clientName);
+
+    const dueInterval = obj.dueDate ? buildMeetingInterval(obj.dueDate, '09:00', 60) : null;
+    const objGcalUrl =
+      dueInterval && dueInterval.isValid
+        ? buildGoogleCalendarUrl({
+            title: `${obj.code}: ${obj.title}`,
+            start: dueInterval.start,
+            end: dueInterval.end,
+            description: obj.description || '',
+            attendees: clientEmail || '',
+          })
+        : '';
 
     return (
       <div key={obj.id} className={`obj-tree-node ${isChild ? 'obj-tree-child' : ''}`}>
@@ -400,6 +719,23 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                 <button
                   type="button"
                   className="slog-icon-btn"
+                  title={`Notify ${displayOwner} via Ticket Chat & Email`}
+                  onClick={() =>
+                    dispatchNotification({
+                      itemType: 'objective',
+                      itemCode: obj.code,
+                      itemTitle: obj.title,
+                      details: obj.description,
+                      dueDate: obj.dueDate,
+                      assignedTo: obj.assignedTo,
+                    })
+                  }
+                >
+                  <Bell size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="slog-icon-btn"
                   title={obj.clientVisible === false ? 'Make visible to client' : 'Hide from client'}
                   onClick={() => handleToggleObjectiveVisible(obj.id)}
                 >
@@ -435,7 +771,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
             )}
 
             <div className="obj-meta-strip">
-              <span><User size={12} /> Assigned: <strong>{obj.assignedTo || 'Technician'}</strong></span>
+              <span><User size={12} /> Assigned: <strong>{displayOwner}</strong></span>
               {obj.dueDate && <span><Calendar size={12} /> Target: <strong>{obj.dueDate}</strong></span>}
               {totalSteps > 0 && (
                 <span>
@@ -443,6 +779,67 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                 </span>
               )}
             </div>
+
+            {dueInterval && dueInterval.isValid && (
+              <div className="slog-meeting-cal-strip">
+                <a
+                  href={objGcalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="slog-mini-btn"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={11} /> Google Cal
+                </a>
+                <button
+                  type="button"
+                  className="slog-mini-btn"
+                  onClick={() =>
+                    downloadMeetingIcs({
+                      uid: `obj-${obj.id}@6thsensepersonal`,
+                      title: `${obj.code}: ${obj.title}`,
+                      start: dueInterval.start,
+                      end: dueInterval.end,
+                      description: obj.description || '',
+                      attendees: clientEmail || '',
+                    })
+                  }
+                >
+                  <Download size={11} /> .ics
+                </button>
+                <button
+                  type="button"
+                  className="slog-mini-btn"
+                  onClick={() => handleCheckObjectiveConflicts(obj)}
+                  disabled={checkingObjCalId === obj.id}
+                >
+                  <CalendarCheck size={11} /> {checkingObjCalId === obj.id ? 'Checking...' : 'Check Conflicts'}
+                </button>
+              </div>
+            )}
+
+            {objCalCheck && objCalCheck.objId === obj.id && (
+              <div className="cal-result-wrap animate-fade-in">
+                {objCalCheck.error ? (
+                  <div className="text-xs" style={{ color: '#fca5a5' }}>{objCalCheck.error}</div>
+                ) : (
+                  <div className="cal-provider-pills">
+                    {Object.entries(objCalCheck.providers || {}).map(([k, info]) => (
+                      <span key={k} className={`cal-provider-pill cal-status-${info.status || 'unconfigured'}`}>
+                        <strong>{info.label || k}:</strong>{' '}
+                        {info.status === 'clear'
+                          ? 'Clear'
+                          : info.status === 'conflict'
+                            ? `${info.conflictCount} Conflict(s)`
+                            : info.status === 'error'
+                              ? 'Unavailable'
+                              : 'Not Configured'}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {linkedResources.length > 0 && (
               <div className="obj-linked-res-row">
@@ -463,6 +860,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                   const stepResources = (step.linkedResourceIds || [])
                     .map((rid) => resById.get(rid))
                     .filter(Boolean);
+                  const stepOwner = resolveAssigneeDisplay(step.assignedTo, clientName);
                   return (
                     <div key={step.id} className={`obj-step-row ${step.completed ? 'completed' : ''}`}>
                       <button
@@ -477,7 +875,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                         <div className="obj-step-title-line">
                           <span className="obj-step-num">Step {step.order}:</span>
                           <span className="obj-step-title">{step.title}</span>
-                          <span className="obj-step-owner">{step.assignedTo || 'Technician'}</span>
+                          <span className="obj-step-owner">{stepOwner}</span>
                         </div>
                         {step.instructions && (
                           <div className="obj-step-inst">{step.instructions}</div>
@@ -552,13 +950,10 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label text-xs">Assigned To</label>
-                    <input
-                      type="text"
-                      className="form-input text-xs"
-                      list="consulting-assignee-presets"
-                      placeholder="e.g., Client, Technician, Ride Coordinator"
+                    <AssigneeSelector
                       value={stepForm.assignedTo}
-                      onChange={(e) => setStepForm({ ...stepForm, assignedTo: e.target.value })}
+                      onChange={(val) => setStepForm({ ...stepForm, assignedTo: val })}
+                      clientName={clientName}
                     />
                   </div>
                 </div>
@@ -589,17 +984,28 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                     </div>
                   </div>
                 )}
-                <div className="flex gap-2 mt-2 justify-end">
-                  <button type="submit" className="button small-btn" disabled={saving}>
-                    {editingStepId ? 'Update Step' : 'Add Step'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary small-btn"
-                    onClick={() => { setStepTargetObjId(null); setEditingStepId(null); }}
-                  >
-                    Cancel
-                  </button>
+                <div className="flex justify-between items-center flex-wrap gap-2 mt-2">
+                  <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={notifyOnStepSave}
+                      onChange={(e) => setNotifyOnStepSave(e.target.checked)}
+                      style={{ width: '15px', height: '15px' }}
+                    />
+                    <span>Notify via Ticket Chat &amp; Email</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <button type="submit" className="button small-btn" disabled={saving}>
+                      {editingStepId ? 'Update Step' : 'Add Step'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small-btn"
+                      onClick={() => { setStepTargetObjId(null); setEditingStepId(null); }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               </form>
             )}
@@ -647,12 +1053,6 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
 
   return (
     <div className="detail-panel glass-panel span-3 consulting-planner-panel">
-      <datalist id="consulting-assignee-presets">
-        {ASSIGNEE_PRESETS.map((p) => (
-          <option key={p} value={p} />
-        ))}
-      </datalist>
-
       {/* Header & Export Toolbar */}
       <div className="consulting-planner-header">
         <div>
@@ -660,11 +1060,20 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
             <Target size={19} /> Consulting Objectives &amp; Required Resources
           </h3>
           <p className="text-xs text-muted" style={{ margin: '0.25rem 0 0 0' }}>
-            Identify Primary, Secondary, and Tertiary objectives (Client-Specified or Technician-Identified), track required resources, build step-by-step guides, and export to spreadsheets or databases.
+            Assign objectives &amp; resources to <strong>{TECHNICIAN_NAME}</strong> or <strong>{clientName}</strong>, notify via ticket chat &amp; email, auto-generate step-by-step guides with live web search, and export.
           </p>
         </div>
 
         <div className="consulting-export-toolbar">
+          <button
+            type="button"
+            className="button small-btn"
+            onClick={handleAutoGenerateGuide}
+            disabled={generatingGuide || objectives.length === 0}
+            title="Auto-generate step-by-step guide from objectives, resources, devices, prior history & live web search"
+          >
+            <Sparkles size={14} /> {generatingGuide ? 'Researching & Building...' : 'Auto-Generate Guide'}
+          </button>
           <button
             type="button"
             className="button secondary small-btn"
@@ -694,7 +1103,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
           </button>
           <button
             type="button"
-            className="button small-btn"
+            className="button secondary small-btn"
             onClick={() => generateConsultingActionPlanPrint(ticket, objectives, resources)}
             disabled={objectives.length === 0 && resources.length === 0}
             title="Open printable / save-as-PDF Step-by-Step Guide"
@@ -703,6 +1112,167 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
           </button>
         </div>
       </div>
+
+      {/* Notification Routing Bar (Defaults to In-Ticket Chat + Email) */}
+      <div className="consulting-notify-bar">
+        <div className="consulting-notify-pills">
+          <span className="notify-pill active">
+            <MessageSquare size={12} /> Default: In-Ticket Chat
+          </span>
+          <span className="notify-pill">
+            <Mail size={12} /> Tech: {TECHNICIAN_NAME} ({TECHNICIAN_EMAIL})
+          </span>
+          <span className="notify-pill">
+            <User size={12} /> Client: {clientName}{clientEmail ? ` (${clientEmail})` : ''}
+          </span>
+        </div>
+
+        <label className="checkbox-label text-xs" style={{ marginBottom: 0, gap: '0.4rem' }}>
+          <input
+            type="checkbox"
+            checked={Boolean(notifPrefs.emailClientAuthorized)}
+            onChange={(e) =>
+              onUpdateNotificationPrefs &&
+              onUpdateNotificationPrefs({ emailClientAuthorized: e.target.checked })
+            }
+            style={{ width: '15px', height: '15px' }}
+          />
+          <span>Client Email Notifications Authorized</span>
+        </label>
+      </div>
+
+      {notifyToast && (
+        <div className="notify-toast animate-fade-in">
+          <Bell size={13} /> {notifyToast}
+        </div>
+      )}
+
+      {/* Auto-Generated Guide Review Panel */}
+      {generatedGuide && (
+        <div className="guide-preview-panel animate-fade-in">
+          <div className="flex justify-between items-center flex-wrap gap-2 mb-3">
+            <div>
+              <h4 style={{ margin: 0, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.96rem' }}>
+                <Sparkles size={16} /> Auto-Generated Step-by-Step Guide Preview
+              </h4>
+              <div className="text-xs text-muted mt-1">
+                Mode: <strong>{generatedGuide.mode}</strong> • Review items below before applying to ticket.
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <select
+                className="form-input text-xs"
+                style={{ width: 'auto', padding: '0.28rem 0.55rem' }}
+                value={guideApplyMode}
+                onChange={(e) => setGuideApplyMode(e.target.value)}
+              >
+                <option value="append">Append to existing steps</option>
+                <option value="replace">Replace existing steps</option>
+              </select>
+              <button type="button" className="button small-btn" onClick={handleApplyGeneratedGuide} disabled={saving}>
+                Apply Selected to Ticket
+              </button>
+              <button type="button" className="button secondary small-btn" onClick={() => setGeneratedGuide(null)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+
+          {Array.isArray(generatedGuide.webSources) && generatedGuide.webSources.length > 0 && (
+            <div className="guide-sources-list mb-3">
+              <div className="text-xs font-bold mb-1" style={{ color: '#7dd3fc' }}>
+                Live Web Sources Found:
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {generatedGuide.webSources.slice(0, 6).map((ws, idx) => (
+                  <a
+                    key={idx}
+                    href={ws.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="guide-source-chip"
+                  >
+                    <ExternalLink size={11} /> {ws.title || ws.url}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(generatedGuide.suggestedObjectives || []).length > 0 && (
+            <div className="mb-3">
+              <div className="text-xs font-bold mb-1" style={{ color: '#fcd34d' }}>
+                Suggested Supporting Objectives:
+              </div>
+              {generatedGuide.suggestedObjectives.map((so, idx) => (
+                <label key={idx} className="guide-check-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedGuideObjs[idx])}
+                    onChange={(e) => setSelectedGuideObjs({ ...selectedGuideObjs, [idx]: e.target.checked })}
+                  />
+                  <span>
+                    <strong>[{so.tier || 'Secondary'}]</strong> {so.title}
+                    {so.description ? ` — ${so.description}` : ''}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          {(generatedGuide.suggestedResources || []).length > 0 && (
+            <div className="mb-3">
+              <div className="text-xs font-bold mb-1" style={{ color: '#7dd3fc' }}>
+                Suggested Required Resources:
+              </div>
+              {generatedGuide.suggestedResources.map((sr, idx) => (
+                <label key={idx} className="guide-check-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedGuideRes[idx])}
+                    onChange={(e) => setSelectedGuideRes({ ...selectedGuideRes, [idx]: e.target.checked })}
+                  />
+                  <span>
+                    <strong>[{sr.category}]</strong> {sr.name}
+                    {sr.notes ? ` — ${sr.notes}` : ''}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2">
+            {(generatedGuide.objectiveSteps || []).map((os) => (
+              <div key={os.objectiveId} className="guide-obj-block">
+                <div className="text-xs font-bold mb-1" style={{ color: '#f8fafc' }}>
+                  {os.objectiveCode}: Proposed Steps
+                </div>
+                {(os.steps || []).map((st, idx) => {
+                  const k = `${os.objectiveId}::${idx}`;
+                  return (
+                    <label key={k} className="guide-check-row">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedGuideSteps[k])}
+                        onChange={(e) => setSelectedGuideSteps({ ...selectedGuideSteps, [k]: e.target.checked })}
+                      />
+                      <span>
+                        <strong>Step {idx + 1}: {st.title}</strong>{' '}
+                        <span className="text-muted">({resolveAssigneeDisplay(st.assignedTo, clientName)})</span>
+                        {st.instructions && (
+                          <div className="text-xs text-muted" style={{ marginTop: '0.15rem', whiteSpace: 'pre-line' }}>
+                            {st.instructions}
+                          </div>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Sub-navigation & Filters */}
       <div className="consulting-controls-bar">
@@ -811,13 +1381,10 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label text-xs">Assigned To</label>
-              <input
-                type="text"
-                className="form-input text-sm"
-                list="consulting-assignee-presets"
-                placeholder="Technician, Client, or person's name"
+              <AssigneeSelector
                 value={objForm.assignedTo}
-                onChange={(e) => setObjForm({ ...objForm, assignedTo: e.target.value })}
+                onChange={(val) => setObjForm({ ...objForm, assignedTo: val })}
+                clientName={clientName}
               />
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
@@ -843,15 +1410,26 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
           </div>
 
           <div className="flex justify-between items-center flex-wrap gap-3 mt-3">
-            <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
-              <input
-                type="checkbox"
-                checked={objForm.clientVisible !== false}
-                onChange={(e) => setObjForm({ ...objForm, clientVisible: e.target.checked })}
-                style={{ width: '16px', height: '16px' }}
-              />
-              <span>Visible to client in Client Portal &amp; Client Action Plan</span>
-            </label>
+            <div className="flex gap-4 flex-wrap">
+              <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={objForm.clientVisible !== false}
+                  onChange={(e) => setObjForm({ ...objForm, clientVisible: e.target.checked })}
+                  style={{ width: '16px', height: '16px' }}
+                />
+                <span>Visible in Client Portal</span>
+              </label>
+              <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={notifyOnObjSave}
+                  onChange={(e) => setNotifyOnObjSave(e.target.checked)}
+                  style={{ width: '16px', height: '16px' }}
+                />
+                <span>Notify via Ticket Chat &amp; Email</span>
+              </label>
+            </div>
             <div className="flex gap-2">
               <button type="submit" className="button small-btn" disabled={saving}>
                 {saving ? 'Saving...' : editingObjId ? 'Update Objective' : 'Save Objective'}
@@ -944,13 +1522,10 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label text-xs">Responsible / Assigned To</label>
-              <input
-                type="text"
-                className="form-input text-sm"
-                list="consulting-assignee-presets"
-                placeholder="e.g., Client, Technician, Ride Service"
+              <AssigneeSelector
                 value={resForm.assignedTo}
-                onChange={(e) => setResForm({ ...resForm, assignedTo: e.target.value })}
+                onChange={(val) => setResForm({ ...resForm, assignedTo: val })}
+                clientName={clientName}
               />
             </div>
             <div className="form-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
@@ -994,17 +1569,28 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
             />
           </div>
 
-          <div className="flex gap-2 mt-3 justify-end">
-            <button type="submit" className="button small-btn" disabled={saving}>
-              {saving ? 'Saving...' : editingResId ? 'Update Resource' : 'Save Resource'}
-            </button>
-            <button
-              type="button"
-              className="button secondary small-btn"
-              onClick={() => { setShowResForm(false); setEditingResId(null); }}
-            >
-              Cancel
-            </button>
+          <div className="flex justify-between items-center flex-wrap gap-2 mt-3">
+            <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
+              <input
+                type="checkbox"
+                checked={notifyOnResSave}
+                onChange={(e) => setNotifyOnResSave(e.target.checked)}
+                style={{ width: '16px', height: '16px' }}
+              />
+              <span>Notify via Ticket Chat &amp; Email</span>
+            </label>
+            <div className="flex gap-2">
+              <button type="submit" className="button small-btn" disabled={saving}>
+                {saving ? 'Saving...' : editingResId ? 'Update Resource' : 'Save Resource'}
+              </button>
+              <button
+                type="button"
+                className="button secondary small-btn"
+                onClick={() => { setShowResForm(false); setEditingResId(null); }}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -1029,6 +1615,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                   .map((oid) => byId.get(oid))
                   .filter(Boolean);
                 const isUrl = /^https?:\/\//i.test(res.contactOrLocation || '');
+                const resOwner = resolveAssigneeDisplay(res.assignedTo, clientName);
                 return (
                   <div key={res.id} className="res-card">
                     <div className="res-card-top">
@@ -1050,6 +1637,22 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
                         <button
                           type="button"
                           className="slog-icon-btn"
+                          onClick={() =>
+                            dispatchNotification({
+                              itemType: 'resource',
+                              itemCode: res.code,
+                              itemTitle: res.name,
+                              details: [res.contactOrLocation, res.notes].filter(Boolean).join('\n'),
+                              assignedTo: res.assignedTo,
+                            })
+                          }
+                          title={`Notify ${resOwner} via Ticket Chat & Email`}
+                        >
+                          <Bell size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="slog-icon-btn"
                           onClick={() => openEditResource(res)}
                           title="Edit resource"
                         >
@@ -1068,7 +1671,7 @@ export default function ConsultingObjectivesPanel({ ticket, onSave }) {
 
                     <div className="res-name">{res.name}</div>
                     <div className="res-meta">
-                      <span><User size={12} /> Owner: <strong>{res.assignedTo || 'Client'}</strong></span>
+                      <span><User size={12} /> Assigned: <strong>{resOwner}</strong></span>
                     </div>
 
                     {res.contactOrLocation && (

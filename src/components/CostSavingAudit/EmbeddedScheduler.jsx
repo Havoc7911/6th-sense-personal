@@ -1,8 +1,18 @@
 import React, { useState } from 'react';
-import { Calendar, Clock, CheckCircle, ExternalLink, Shield } from 'lucide-react';
+import { Calendar, Clock, CheckCircle, ExternalLink, Shield, Download } from 'lucide-react';
+import {
+  buildMeetingInterval,
+  buildGoogleCalendarUrl,
+  downloadMeetingIcs,
+} from '../../lib/calendarUtils';
 
 export default function EmbeddedScheduler({ user, ticketCode, bookingUrl }) {
   const [scheduledSlot, setScheduledSlot] = useState(null);
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   
   // Default to organizational booking or configured calendar
   const defaultUrl = bookingUrl || import.meta.env.VITE_SCHEDULING_URL || '';
@@ -65,11 +75,70 @@ export default function EmbeddedScheduler({ user, ticketCode, bookingUrl }) {
               </button>
             ))}
           </div>
-          {scheduledSlot && (
-            <p className="text-xs text-emerald-400 mt-3 animate-fade-in font-semibold">
-              ✓ Window recorded: A certified technician will contact you during the {scheduledSlot} window.
-            </p>
-          )}
+          {scheduledSlot && (() => {
+            const slotStartTime = scheduledSlot.includes('Morning')
+              ? '09:30'
+              : scheduledSlot.includes('Afternoon')
+                ? '13:00'
+                : '16:30';
+            const iv = buildMeetingInterval(selectedDate, slotStartTime, 30);
+            const title = `6th Sense Personal Review (${ticketCode || 'Audit'})`;
+            const gcalUrl = iv.isValid
+              ? buildGoogleCalendarUrl({
+                  title,
+                  start: iv.start,
+                  end: iv.end,
+                  description: `Cost-Saving Audit Review with Jonathan McCulley. Preferred window: ${scheduledSlot}.`,
+                  attendees: user?.email || '',
+                })
+              : '';
+            return (
+              <div className="mt-3 animate-fade-in">
+                <p className="text-xs text-emerald-400 font-semibold mb-2">
+                  ✓ Window recorded: Jonathan McCulley will contact you during the {scheduledSlot} window.
+                </p>
+                <div className="flex flex-wrap justify-center items-center gap-2">
+                  <input
+                    type="date"
+                    className="form-input text-xs"
+                    style={{ width: 'auto', padding: '0.25rem 0.5rem' }}
+                    value={selectedDate}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                  />
+                  {iv.isValid && (
+                    <>
+                      <a
+                        href={gcalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="button secondary small-btn"
+                        style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem' }}
+                      >
+                        <ExternalLink size={12} /> Google Calendar
+                      </a>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem' }}
+                        onClick={() =>
+                          downloadMeetingIcs({
+                            uid: `audit-${ticketCode || 'new'}@6thsensepersonal`,
+                            title,
+                            start: iv.start,
+                            end: iv.end,
+                            description: `Cost-Saving Audit Review with Jonathan McCulley (${scheduledSlot}).`,
+                            attendees: user?.email || '',
+                          })
+                        }
+                      >
+                        <Download size={12} /> Download .ics
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

@@ -85,6 +85,7 @@ export default function IntakeForm() {
     snapMedicaid: '',
     hardshipFinancing: false,
     hardshipDetails: '',
+    emailNotificationsAuthorized: false,
     notes: '',
     eligibleForUnlock: '',
     servicePin: '',
@@ -464,6 +465,11 @@ export default function IntakeForm() {
           childInfo,
           objectives: normalizedObjectives,
           resources: [],
+          notificationPrefs: {
+            inTicketChat: true,
+            emailClientAuthorized: Boolean(formData.emailNotificationsAuthorized),
+            emailTech: true,
+          },
           authorizationStatus: isAudit ? 'Pending Authorization' : 'Not Required',
         }
       });
@@ -616,6 +622,23 @@ export default function IntakeForm() {
                 <option value="other">Other / Custom</option>
               </select>
             </div>
+          </div>
+
+          {/* ─── Client Email Notification Authorization ─── */}
+          <div className="form-group">
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={Boolean(formData.emailNotificationsAuthorized)}
+                onChange={e => set('emailNotificationsAuthorized', e.target.checked)}
+              />
+              <span>
+                Authorize email notifications for ticket updates, assigned tasks, and required resources{' '}
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
+                  (otherwise updates default to your ticket chat)
+                </span>
+              </span>
+            </label>
           </div>
 
           {/* ─── Public Assistance ─── */}

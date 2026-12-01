@@ -2,6 +2,7 @@ import {
   normalizeObjectives,
   normalizeResources,
   CLIENT_TIER_DISPLAY,
+  resolveAssigneeDisplay,
 } from './consultingSchema.js';
 
 function getTicketMeta(ticket = {}) {
@@ -136,7 +137,7 @@ export function buildConsultingCsvString(ticket, rawObjectives = [], rawResource
       '',
       obj.description,
       obj.status,
-      obj.assignedTo,
+      resolveAssigneeDisplay(obj.assignedTo, meta.clientName),
       obj.dueDate,
       '',
       linkedResCodes,
@@ -165,7 +166,7 @@ export function buildConsultingCsvString(ticket, rawObjectives = [], rawResource
         'Action Step',
         step.instructions,
         step.completed ? 'Completed' : 'Open',
-        step.assignedTo,
+        resolveAssigneeDisplay(step.assignedTo, meta.clientName),
         obj.dueDate,
         obj.code,
         stepResCodes,
@@ -191,7 +192,7 @@ export function buildConsultingCsvString(ticket, rawObjectives = [], rawResource
       res.category,
       '',
       res.status,
-      res.assignedTo,
+      resolveAssigneeDisplay(res.assignedTo, meta.clientName),
       '',
       linkedObjCodes,
       '',
@@ -493,7 +494,7 @@ export function generateConsultingActionPlanPrint(
             <span class="badge badge-status">${escapeHtml(obj.status)}</span>
           </div>
           <div class="obj-meta-right">
-            <span><strong>Owner:</strong> ${escapeHtml(obj.assignedTo || 'Technician')}</span>
+            <span><strong>Owner:</strong> ${escapeHtml(resolveAssigneeDisplay(obj.assignedTo, meta.clientName))}</span>
             ${obj.dueDate ? `<span><strong>Target Date:</strong> ${escapeHtml(obj.dueDate)}</span>` : ''}
           </div>
         </div>
@@ -531,7 +532,7 @@ export function generateConsultingActionPlanPrint(
                           <div class="step-body">
                             <div class="step-top">
                               <strong>Step ${s.order}: ${escapeHtml(s.title)}</strong>
-                              <span class="step-owner">Assigned: ${escapeHtml(s.assignedTo || 'Technician')}</span>
+                              <span class="step-owner">Assigned: ${escapeHtml(resolveAssigneeDisplay(s.assignedTo, meta.clientName))}</span>
                             </div>
                             ${s.instructions ? `<div class="step-inst">${escapeHtml(s.instructions).replace(/\n/g, '<br/>')}</div>` : ''}
                             ${
@@ -683,7 +684,7 @@ export function generateConsultingActionPlanPrint(
                     <td>${escapeHtml(r.category)}</td>
                     <td>${escapeHtml(r.status)}</td>
                     <td style="font-family:monospace;">${escapeHtml(linkedCodes || 'General')}</td>
-                    <td>${escapeHtml(r.assignedTo || '—')}</td>
+                    <td>${escapeHtml(resolveAssigneeDisplay(r.assignedTo, meta.clientName))}</td>
                     <td>${escapeHtml(details || '—')}</td>
                   </tr>
                 `;

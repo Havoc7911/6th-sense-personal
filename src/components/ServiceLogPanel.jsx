@@ -3,6 +3,7 @@ import {
   Clock, Calendar, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip, X,
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
   Sparkles, DollarSign, Search, Camera, Tag, RefreshCw, Smartphone, Monitor, HardDrive, FileText, MessageSquare, Cpu,
+  Download, ExternalLink, CalendarCheck,
 } from 'lucide-react';
 import {
   EVENT_TYPES,
@@ -18,6 +19,9 @@ import {
   getCurrentLocalTime,
   parseLegacyDateTime,
   formatEntryDateTime,
+  parseMultiLevelBullets,
+  deriveCardHeadline,
+  getMetadataChips,
 } from '../lib/serviceLogSchema';
 import {
   isFinancialCredential,
@@ -26,7 +30,20 @@ import {
   pickFinancialFields,
   buildCredentialDedupKey,
 } from '../lib/credentialSchema';
-import { insertTicketEvent, updateTicketEvent, deleteTicketEvent, uploadTicketFile } from '../api/data';
+import {
+  insertTicketEvent,
+  updateTicketEvent,
+  deleteTicketEvent,
+  uploadTicketFile,
+  fetchAllScheduledMeetings,
+} from '../api/data';
+import {
+  buildMeetingInterval,
+  buildGoogleCalendarUrl,
+  downloadMeetingIcs,
+  checkCalendarAvailability,
+  loadCalendarSettings,
+} from '../lib/calendarUtils';
 import './PortalComponents.css';
 
 function renderEventIcon(iconKey, size = 13) {
@@ -70,49 +87,6 @@ function buildDefaultMeta(eventType) {
   return meta;
 }
 
-/**
- * Parse lines of text into a nested 3-level bullet tree for structured display.
- */
-function parseMultiLevelBullets(text) {
-  const raw = stripLegacyPrefixes(text);
-  if (!raw) return [];
-
-  // Split lines; if a legacy single line uses " | " separators, expand into bullets
-  let lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length === 1 && lines[0].includes(' | ')) {
-    lines = lines[0].split(/\s*\|\s*/).map((s) => `- ${s.trim()}`);
-  }
-
-  const root = [];
-  let lastL1 = null;
-  let lastL2 = null;
-
-  lines.forEach((line) => {
-    const leadingSpaces = (line.match(/^(\s*)/)?.[1] || '').replace(/\t/g, '  ').length;
-    const isDoubleDash = /^\s*--\s+/.test(line);
-    const cleaned = line
-      .replace(/^\s*--\s+/, '')
-      .replace(/^\s*[-*•]\s+/, '')
-      .trim();
-    if (!cleaned) return;
-
-    if ((leadingSpaces >= 4 || /^\s{4,}[-*•]/.test(line)) && lastL2) {
-      lastL2.children.push({ text: cleaned, children: [] });
-    } else if ((leadingSpaces >= 2 || isDoubleDash) && lastL1) {
-      const node = { text: cleaned, children: [] };
-      lastL1.children.push(node);
-      lastL2 = node;
-    } else {
-      const node = { text: cleaned, children: [] };
-      root.push(node);
-      lastL1 = node;
-      lastL2 = null;
-    }
-  });
-
-  return root;
-}
-
 function BulletTree({ text }) {
   const tree = useMemo(() => parseMultiLevelBullets(text), [text]);
   if (!tree.length) return null;
@@ -144,110 +118,14 @@ function BulletTree({ text }) {
   );
 }
 
-function deriveCardHeadline(ev) {
-  const m = ev.metadata || {};
-  switch (ev.event_type) {
-    case 'Account':
-      if (isFinancialCredential(m)) {
-        return `${getFinancialDisplayTitle(m)}${m.accountStatus ? ` (${m.accountStatus})` : ''}`;
-      }
-      return m.appSite ? `${m.appSite}${m.accountStatus ? ` (${m.accountStatus})` : ''}` : null;
-    case 'Credentials':
-      if (isFinancialCredential(m)) {
-        return `${getFinancialDisplayTitle(m)}${m.action ? ` (${m.action})` : ''}`;
-      }
-      return m.accountName || (m.userId ? `Credentials for ${m.userId}` : null);
-    case 'Communication':
-      return [m.contactMethod, m.contactTarget].filter(Boolean).join(' — ') || null;
-    case 'Advocacy':
-      return [m.actionType, m.organization].filter(Boolean).join(' — ') || null;
-    case 'Outcome':
-      return m.headline || null;
-    case 'Resolution':
-      return m.issueResolved || null;
-    case 'Recommendations':
-      return m.recommendation || null;
-    case 'Issue Found':
-      return m.issueTitle || null;
-    case 'App':
-      return [m.action, m.appName].filter(Boolean).join(': ') || null;
-    case 'Mobile Service':
-      return [m.action, m.carrier].filter(Boolean).join(' — ') || null;
-    case 'Part Used':
-      return m.partName || null;
-    case 'Cost Savings':
-      return m.programOrPlan || null;
-    case 'Client Authorization':
-      return m.authScope || null;
-    default:
-      return m.subject || m.topic || m.area || m.target || m.label || null;
-  }
-}
-
-function getMetadataChips(ev) {
-  const m = ev.metadata || {};
-  const chips = [];
-  const push = (label, val) => {
-    if (val !== undefined && val !== null && val !== '' && val !== false) {
-      chips.push({ label, value: val === true ? 'Yes' : String(val) });
-    }
-  };
-
-  if (ev.event_type === 'Account') {
-    if (isFinancialCredential(m)) {
-      push('Category', `Financial (${m.financialSubType || 'Account'})`);
-      push('Status', m.accountStatus);
-      getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
-      if (m.requires2FA) push('2FA', 'Required');
-    } else {
-      push('Status', m.accountStatus);
-      push('User ID', m.userId);
-      push('Password/PIN', m.password);
-      push('Recovery', m.recoveryInfo);
-      if (m.requires2FA) push('2FA', 'Required');
-    }
-  } else if (ev.event_type === 'Credentials') {
-    if (isFinancialCredential(m)) {
-      push('Category', `Financial (${m.financialSubType || 'Account'})`);
-      push('Action', m.action);
-      getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
-      if (m.requires2FA) push('2FA', 'Required');
-    } else {
-      push('Action', m.action);
-      push('User ID', m.userId);
-      push('Password/PIN', m.password);
-      if (m.requires2FA) push('2FA', 'Required');
-    }
-  } else if (ev.event_type === 'Communication') {
-    push('Agent', [m.agentType, m.agentRef].filter(Boolean).join(' • '));
-    push('Other Parties', m.otherParties);
-    push('Outcome', m.communicationSuccessful ? `Successful: ${m.communicationSuccessful}` : '');
-  } else if (ev.event_type === 'Advocacy') {
-    if (m.formId) push('Form ID', m.formId);
-    push('Auth Basis', m.authorizationBasis);
-    push('Ref / Case #', m.referenceNumber);
-    push('Parties', m.partiesPresent);
-  } else {
-    const cfg = getEventTypeConfig(ev.event_type);
-    cfg.fields.forEach((f) => {
-      if (f.type === 'textarea' || f.type === 'file') return;
-      if (f.when && !f.when(m)) return;
-      if (['subject', 'topic', 'area', 'target', 'label', 'headline', 'issueResolved', 'recommendation', 'issueTitle', 'appName', 'partName', 'programOrPlan', 'authScope'].includes(f.key)) {
-        return;
-      }
-      push(f.label, m[f.key]);
-    });
-  }
-
-  return chips;
-}
-
 function DynamicFieldsForm({
   eventType,
   meta,
   onMetaChange,
   knownAccounts,
   ticketId,
+  ticket = null,
+  eventId = null,
   ticketFiles = [],
   onStatusSuggest,
   onFileUploaded,
@@ -255,6 +133,9 @@ function DynamicFieldsForm({
   const cfg = getEventTypeConfig(eventType);
   const [uploadingTranscript, setUploadingTranscript] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [checkingCal, setCheckingCal] = useState(false);
+  const [calResult, setCalResult] = useState(null);
+  const [calError, setCalError] = useState('');
 
   const showAccountPicker =
     eventType === 'Credentials' ||
@@ -625,6 +506,174 @@ function DynamicFieldsForm({
           </div>
         )}
       </div>
+
+      {/* Calendar Sync & Multi-Calendar Conflict Check for Meetings */}
+      {eventType === 'Meeting' && (() => {
+        const meetingIv = buildMeetingInterval(meta.entryDate, meta.entryTime || '09:00', meta.durationMinutes || 60);
+        const meetingTitle = meta.meetingTitle || `6th Sense Personal Meeting — ${ticket?.client || ticket?.name || 'Client'}`;
+        const gcalUrl = meetingIv.isValid
+          ? buildGoogleCalendarUrl({
+              title: meetingTitle,
+              start: meetingIv.start,
+              end: meetingIv.end,
+              location: meta.location || '',
+              description: meta.notes || '',
+              attendees: meta.attendees || '',
+            })
+          : '';
+        const ncWebUrl = loadCalendarSettings()?.nextcloud?.webUrl || '';
+
+        const handleCheckConflicts = async () => {
+          if (!meetingIv.isValid) {
+            setCalError('Select an Entry Date first to check availability.');
+            return;
+          }
+          setCheckingCal(true);
+          setCalError('');
+          try {
+            const internalMeetings = await fetchAllScheduledMeetings();
+            const res = await checkCalendarAvailability({
+              startIso: meetingIv.startIso,
+              endIso: meetingIv.endIso,
+              excludeEventId: eventId,
+              internalMeetings,
+            });
+            setCalResult(res);
+          } catch (err) {
+            setCalError(err?.message || 'Could not check calendar availability');
+          } finally {
+            setCheckingCal(false);
+          }
+        };
+
+        return (
+          <div className="meeting-cal-box slog-span-full">
+            <div className="meeting-cal-header">
+              <div className="meeting-cal-title">
+                <CalendarCheck size={14} /> Calendar Actions &amp; Schedule Conflict Check
+              </div>
+              <div className="meeting-cal-actions">
+                <button
+                  type="button"
+                  className="slog-mini-btn"
+                  onClick={handleCheckConflicts}
+                  disabled={checkingCal || !meetingIv.isValid}
+                  title="Check Portal Meetings, Google Workspace, Samsung Calendar & Nextcloud"
+                >
+                  <RefreshCw size={12} /> {checkingCal ? 'Checking...' : 'Check Availability'}
+                </button>
+                {meetingIv.isValid && (
+                  <>
+                    <a
+                      href={gcalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="slog-mini-btn"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <ExternalLink size={12} /> Google Calendar
+                    </a>
+                    <button
+                      type="button"
+                      className="slog-mini-btn"
+                      onClick={() =>
+                        downloadMeetingIcs({
+                          uid: eventId ? `meeting-${eventId}@6thsensepersonal` : undefined,
+                          title: meetingTitle,
+                          start: meetingIv.start,
+                          end: meetingIv.end,
+                          location: meta.location || '',
+                          description: meta.notes || '',
+                          attendees: meta.attendees || '',
+                        })
+                      }
+                    >
+                      <Download size={12} /> Download .ics (Samsung / Nextcloud)
+                    </button>
+                    {ncWebUrl && (
+                      <a
+                        href={ncWebUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="slog-mini-btn"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={12} /> Nextcloud Calendar
+                      </a>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {!meta.entryTime && (
+              <div className="text-xs text-muted" style={{ marginTop: '0.35rem' }}>
+                Tip: Set a Meeting Time above (defaults to 9:00 AM if blank) for exact conflict checking &amp; calendar export.
+              </div>
+            )}
+
+            {calError && (
+              <div className="text-xs" style={{ color: '#fca5a5', marginTop: '0.4rem' }}>{calError}</div>
+            )}
+
+            {calResult && (
+              <div className="cal-result-wrap animate-fade-in">
+                <div className="cal-provider-pills">
+                  {Object.entries(calResult.providers || {}).map(([key, info]) => (
+                    <span
+                      key={key}
+                      className={`cal-provider-pill cal-status-${info.status || 'unconfigured'}`}
+                      title={info.message || info.status}
+                    >
+                      <strong>{info.label || key}:</strong>{' '}
+                      {info.status === 'clear'
+                        ? 'Clear'
+                        : info.status === 'conflict'
+                          ? `${info.conflictCount} Conflict(s)`
+                          : info.status === 'error'
+                            ? 'Check Unavailable'
+                            : 'Not Configured'}
+                    </span>
+                  ))}
+                </div>
+
+                {calResult.conflicts && calResult.conflicts.length > 0 && (
+                  <div className="cal-conflicts-list">
+                    <div className="text-xs font-bold" style={{ color: '#fca5a5', marginBottom: '0.25rem' }}>
+                      Schedule Conflicts Found:
+                    </div>
+                    {calResult.conflicts.map((c, idx) => (
+                      <div key={idx} className="cal-conflict-item">
+                        <span className="cal-conflict-provider">{c.provider}</span>
+                        <span>{c.summary}</span>
+                        <span className="text-muted">
+                          ({new Date(c.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} –{' '}
+                          {new Date(c.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})
+                        </span>
+                      </div>
+                    ))}
+                    {calResult.suggestedSlots && calResult.suggestedSlots.length > 0 && (
+                      <div className="cal-suggestions-row">
+                        <span className="text-xs text-muted">Open slots that day:</span>
+                        {calResult.suggestedSlots.map((slot) => (
+                          <button
+                            key={slot.time24}
+                            type="button"
+                            className="cal-slot-chip"
+                            onClick={() => onMetaChange({ ...meta, entryTime: slot.time24 })}
+                          >
+                            Use {slot.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -962,6 +1011,8 @@ export default function ServiceLogPanel({
                           onMetaChange={setEditMeta}
                           knownAccounts={knownAccounts}
                           ticketId={ticket?.id}
+                          ticket={ticket}
+                          eventId={ev.id}
                           ticketFiles={ticketFiles}
                           onStatusSuggest={(s) => setEditStatus(s)}
                           onFileUploaded={onFilesChanged}
@@ -1042,6 +1093,51 @@ export default function ServiceLogPanel({
                       )}
 
                       {bodyText && <BulletTree text={bodyText} />}
+
+                      {ev.event_type === 'Meeting' && ev.metadata?.entryDate && (() => {
+                        const m = ev.metadata || {};
+                        const iv = buildMeetingInterval(m.entryDate, m.entryTime || '09:00', m.durationMinutes || 60);
+                        if (!iv.isValid) return null;
+                        const title = m.meetingTitle || `6th Sense Personal Meeting — ${ticket?.client || ticket?.name || 'Client'}`;
+                        const gcalUrl = buildGoogleCalendarUrl({
+                          title,
+                          start: iv.start,
+                          end: iv.end,
+                          location: m.location || '',
+                          description: m.notes || ev.note || '',
+                          attendees: m.attendees || '',
+                        });
+                        return (
+                          <div className="slog-meeting-cal-strip">
+                            <a
+                              href={gcalUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="slog-mini-btn"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              <ExternalLink size={11} /> Add to Google Cal
+                            </a>
+                            <button
+                              type="button"
+                              className="slog-mini-btn"
+                              onClick={() =>
+                                downloadMeetingIcs({
+                                  uid: `meeting-${ev.id}@6thsensepersonal`,
+                                  title,
+                                  start: iv.start,
+                                  end: iv.end,
+                                  location: m.location || '',
+                                  description: m.notes || ev.note || '',
+                                  attendees: m.attendees || '',
+                                })
+                              }
+                            >
+                              <Download size={11} /> Download .ics
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {(entryAttachments.length > 0 || transcriptFile?.fileName) && (
                         <div style={{ marginTop: '0.5rem', display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -1165,6 +1261,7 @@ export default function ServiceLogPanel({
               onMetaChange={setMeta}
               knownAccounts={knownAccounts}
               ticketId={ticket?.id}
+              ticket={ticket}
               ticketFiles={ticketFiles}
               onStatusSuggest={(s) => setEventStatus(s)}
               onFileUploaded={onFilesChanged}

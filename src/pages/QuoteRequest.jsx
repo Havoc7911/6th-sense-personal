@@ -48,6 +48,7 @@ export default function QuoteRequest() {
     snapMedicaid: '',
     hardshipFinancing: false,
     hardshipDetails: '',
+    emailNotificationsAuthorized: false,
     description: '',
     landlineProvider: '',
     eligibleForUnlock: '',
@@ -164,6 +165,11 @@ export default function QuoteRequest() {
           landlineProvider: formData.landlineProvider || null,
           objectives: normalizedObjectives,
           resources: [],
+          notificationPrefs: {
+            inTicketChat: true,
+            emailClientAuthorized: Boolean(formData.emailNotificationsAuthorized),
+            emailTech: true,
+          },
         },
       });
 
@@ -279,6 +285,22 @@ export default function QuoteRequest() {
                 placeholder="e.g. 123 Main St, Confluence, PA 15424"
               />
             </div>
+          </div>
+
+          <div className="form-group">
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={Boolean(formData.emailNotificationsAuthorized)}
+                onChange={e => set('emailNotificationsAuthorized', e.target.checked)}
+              />
+              <span>
+                Authorize email notifications for updates, assigned tasks, and required resources{' '}
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
+                  (default is in-ticket chat)
+                </span>
+              </span>
+            </label>
           </div>
 
           {/* ─── Row 3: Service Type + Preferred Contact ─── */}

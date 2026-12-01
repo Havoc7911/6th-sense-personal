@@ -574,8 +574,10 @@ export const EVENT_TYPE_CONFIG = {
     icon: 'clock',
     description: 'In-person or virtual appointment, handoff, or working session.',
     fields: [
+      { key: 'meetingTitle', label: 'Meeting Title / Subject', type: 'text', placeholder: 'e.g. Digital Navigator Intake at Somerset Library' },
+      { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
       { key: 'location', label: 'Location / Format', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom' },
-      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Tech' },
+      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley' },
       { key: 'notes', label: 'Meeting Notes & Decisions', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed devices and signed intake' },
     ],
   },
@@ -1006,6 +1008,8 @@ export function extractAccountChangesForSummary(ticket, events = []) {
       password,
       requires2FA: Boolean(acc.requires2FA),
       notes,
+      isFinancial: Boolean(financial),
+      financialSubType: acc.financialSubType || '',
     });
   };
 
@@ -1063,4 +1067,150 @@ export function extractAccountChangesForSummary(ticket, events = []) {
   });
 
   return Array.from(map.values());
+}
+
+/**
+ * Parse lines of text into a nested 3-level bullet tree for structured display.
+ */
+export function parseMultiLevelBullets(text) {
+  const raw = stripLegacyPrefixes(text);
+  if (!raw) return [];
+
+  let lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length === 1 && lines[0].includes(' | ')) {
+    lines = lines[0].split(/\s*\|\s*/).map((s) => `- ${s.trim()}`);
+  }
+
+  const root = [];
+  let lastL1 = null;
+  let lastL2 = null;
+
+  lines.forEach((line) => {
+    const leadingSpaces = (line.match(/^(\s*)/)?.[1] || '').replace(/\t/g, '  ').length;
+    const isDoubleDash = /^\s*--\s+/.test(line);
+    const cleaned = line
+      .replace(/^\s*--\s+/, '')
+      .replace(/^\s*[-*•]\s+/, '')
+      .trim();
+    if (!cleaned) return;
+
+    if ((leadingSpaces >= 4 || /^\s{4,}[-*•]/.test(line)) && lastL2) {
+      lastL2.children.push({ text: cleaned, children: [] });
+    } else if ((leadingSpaces >= 2 || isDoubleDash) && lastL1) {
+      const node = { text: cleaned, children: [] };
+      lastL1.children.push(node);
+      lastL2 = node;
+    } else {
+      const node = { text: cleaned, children: [] };
+      root.push(node);
+      lastL1 = node;
+      lastL2 = null;
+    }
+  });
+
+  return root;
+}
+
+export function deriveCardHeadline(ev) {
+  const m = ev?.metadata || {};
+  switch (ev?.event_type) {
+    case 'Account':
+      if (isFinancialCredential(m)) {
+        return `${getFinancialDisplayTitle(m)}${m.accountStatus ? ` (${m.accountStatus})` : ''}`;
+      }
+      return m.appSite ? `${m.appSite}${m.accountStatus ? ` (${m.accountStatus})` : ''}` : null;
+    case 'Credentials':
+      if (isFinancialCredential(m)) {
+        return `${getFinancialDisplayTitle(m)}${m.action ? ` (${m.action})` : ''}`;
+      }
+      return m.accountName || (m.userId ? `Credentials for ${m.userId}` : null);
+    case 'Communication':
+      return [m.contactMethod, m.contactTarget].filter(Boolean).join(' — ') || null;
+    case 'Advocacy':
+      return [m.actionType, m.organization].filter(Boolean).join(' — ') || null;
+    case 'Meeting':
+      return m.meetingTitle || m.location || null;
+    case 'Outcome':
+      return m.headline || null;
+    case 'Resolution':
+      return m.issueResolved || null;
+    case 'Recommendations':
+      return m.recommendation || null;
+    case 'Issue Found':
+      return m.issueTitle || null;
+    case 'App':
+      return [m.action, m.appName].filter(Boolean).join(': ') || null;
+    case 'Mobile Service':
+      return [m.action, m.carrier].filter(Boolean).join(' — ') || null;
+    case 'Part Used':
+      return m.partName || null;
+    case 'Cost Savings':
+      return m.programOrPlan || null;
+    case 'Client Authorization':
+      return m.authScope || null;
+    default:
+      return m.subject || m.topic || m.area || m.target || m.label || null;
+  }
+}
+
+export function getMetadataChips(ev) {
+  const m = ev?.metadata || {};
+  const chips = [];
+  const push = (label, val) => {
+    if (val !== undefined && val !== null && val !== '' && val !== false) {
+      chips.push({ label, value: val === true ? 'Yes' : String(val) });
+    }
+  };
+
+  if (ev?.event_type === 'Account') {
+    if (isFinancialCredential(m)) {
+      push('Category', `Financial (${m.financialSubType || 'Account'})`);
+      push('Status', m.accountStatus);
+      getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
+      if (m.requires2FA) push('2FA', 'Required');
+    } else {
+      push('Status', m.accountStatus);
+      push('User ID', m.userId);
+      push('Password/PIN', m.password);
+      push('Recovery', m.recoveryInfo);
+      if (m.requires2FA) push('2FA', 'Required');
+    }
+  } else if (ev?.event_type === 'Credentials') {
+    if (isFinancialCredential(m)) {
+      push('Category', `Financial (${m.financialSubType || 'Account'})`);
+      push('Action', m.action);
+      getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
+      if (m.requires2FA) push('2FA', 'Required');
+    } else {
+      push('Action', m.action);
+      push('User ID', m.userId);
+      push('Password/PIN', m.password);
+      if (m.requires2FA) push('2FA', 'Required');
+    }
+  } else if (ev?.event_type === 'Communication') {
+    push('Agent', [m.agentType, m.agentRef].filter(Boolean).join(' • '));
+    push('Other Parties', m.otherParties);
+    push('Outcome', m.communicationSuccessful ? `Successful: ${m.communicationSuccessful}` : '');
+  } else if (ev?.event_type === 'Advocacy') {
+    if (m.formId) push('Form ID', m.formId);
+    push('Auth Basis', m.authorizationBasis);
+    push('Ref / Case #', m.referenceNumber);
+    push('Parties', m.partiesPresent);
+  } else {
+    const cfg = getEventTypeConfig(ev?.event_type);
+    cfg.fields.forEach((f) => {
+      if (f.type === 'textarea' || f.type === 'file') return;
+      if (f.when && !f.when(m)) return;
+      if (['subject', 'topic', 'area', 'target', 'label', 'headline', 'issueResolved', 'recommendation', 'issueTitle', 'appName', 'partName', 'programOrPlan', 'authScope', 'meetingTitle'].includes(f.key)) {
+        return;
+      }
+      if (f.key === 'durationMinutes' && m[f.key]) {
+        push('Duration', `${m[f.key]} mins`);
+        return;
+      }
+      push(f.label, m[f.key]);
+    });
+  }
+
+  return chips;
 }

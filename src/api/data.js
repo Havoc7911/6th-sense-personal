@@ -6,6 +6,12 @@ import {
   extractAccountChangesForSummary,
   stripLegacyPrefixes,
   isEventIncludedInSummary,
+  getEventTypeConfig,
+  formatEntryDateTime,
+  getEventStatus,
+  deriveCardHeadline,
+  getMetadataChips,
+  parseMultiLevelBullets,
 } from '../lib/serviceLogSchema';
 import {
   isFinancialCredential,
@@ -422,6 +428,21 @@ export async function fetchTicketEvents(ticketId) {
   return data || [];
 }
 
+export async function fetchAllScheduledMeetings() {
+  const sb = getSupabase();
+  if (!sb) return [];
+  try {
+    const { data, error } = await sb
+      .from('ticket_events')
+      .select('id, ticket_id, event_type, metadata, created_at')
+      .eq('event_type', 'Meeting');
+    if (error) return [];
+    return data || [];
+  } catch {
+    return [];
+  }
+}
+
 export async function insertTicketEvent(
   ticketId,
   eventType,
@@ -686,6 +707,71 @@ export async function insertMessage({ ticketId, sender, text, isTech }) {
     });
   }
   return data;
+}
+
+export async function sendAssignmentNotification({
+  ticketId,
+  ticketCode,
+  itemType = 'objective',
+  itemCode = '',
+  itemTitle = '',
+  details = '',
+  dueDate = '',
+  assigneeRole = 'technician',
+  assigneeName = 'Jonathan McCulley',
+  clientName = '',
+  clientEmail = '',
+  clientEmailAuthorized = false,
+  inTicketChat = true,
+  techEmail = 'jmcc5271@gmail.com',
+}) {
+  let chatMessage = null;
+  let emailResult = null;
+
+  const typeLabel = itemType === 'resource' ? 'Required Resource' : itemType === 'step' ? 'Action Step' : 'Objective';
+  const duePart = dueDate ? ` (Target Date: ${dueDate})` : '';
+  const chatText = `📌 ${typeLabel} Assigned${itemCode ? ` [${itemCode}]` : ''}: "${itemTitle}" → Assigned to ${assigneeName}${duePart}.${details ? `\n${details}` : ''}`;
+
+  if (inTicketChat !== false && ticketId) {
+    try {
+      chatMessage = await insertMessage({
+        ticketId,
+        sender: 'Jonathan McCulley',
+        text: chatText,
+        isTech: true,
+      });
+    } catch (err) {
+      console.warn('Could not post assignment message to ticket chat:', err);
+    }
+  }
+
+  try {
+    const res = await fetch('/api/send-assignment-notification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ticketCode,
+        itemType,
+        itemCode,
+        itemTitle,
+        details,
+        dueDate,
+        assigneeRole,
+        assigneeName,
+        clientName,
+        clientEmail,
+        clientEmailAuthorized: Boolean(clientEmailAuthorized),
+        techEmail,
+      }),
+    });
+    if (res.ok) {
+      emailResult = await res.json();
+    }
+  } catch (err) {
+    console.warn('Could not dispatch email assignment notification:', err);
+  }
+
+  return { chatMessage, emailResult };
 }
 
 // ─── Promotions ──────────────────────────────────────────────────────────
@@ -1041,6 +1127,37 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
 
 // ─── Branded Service Summary Generation (client-side print/save) ───────────
 
+function escapeHtmlPrint(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderBulletTreeHtml(text) {
+  const tree = parseMultiLevelBullets(text);
+  if (!tree.length) return '';
+  return `<ul class="slog-bullets-l1">${tree
+    .map((l1) => {
+      const l2Html = l1.children?.length
+        ? `<ul class="slog-bullets-l2">${l1.children
+            .map((l2) => {
+              const l3Html = l2.children?.length
+                ? `<ul class="slog-bullets-l3">${l2.children
+                    .map((l3) => `<li>${escapeHtmlPrint(l3.text)}</li>`)
+                    .join('')}</ul>`
+                : '';
+              return `<li><span>${escapeHtmlPrint(l2.text)}</span>${l3Html}</li>`;
+            })
+            .join('')}</ul>`
+        : '';
+      return `<li><span>${escapeHtmlPrint(l1.text)}</span>${l2Html}</li>`;
+    })
+    .join('')}</ul>`;
+}
+
 export function generateServiceSummaryPrint(ticket, summaryText, events = [], signatureOverride = null) {
   const summaryRef = `SUM-${ticket.ticket_code || ticket.displayId || ticket.id?.slice(0, 8).toUpperCase()}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -1101,11 +1218,89 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     ? recEvents.map(e => stripLegacyPrefixes(e.note)).join('\n')
     : 'Maintain regular data backups and update passwords and software periodically.');
 
+  const renderWorkEventCard = (ev) => {
+    const cfg = getEventTypeConfig(ev.event_type);
+    const status = getEventStatus(ev);
+    const headline = deriveCardHeadline(ev);
+    const chips = getMetadataChips(ev);
+    const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
+    const nonMetaKeys = Object.keys(ev.metadata || {}).filter(
+      (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime'].includes(k)
+    );
+    const bodyText = hasMetaNotes
+      ? ev.metadata.notes
+      : (nonMetaKeys.length > 0 ? '' : ev.note);
+    const displayDateTime = formatEntryDateTime(
+      ev.metadata?.entryDate,
+      ev.metadata?.entryTime,
+      ev.metadata?.dateTime,
+      ev.created_at
+    );
+    const entryAttachments = Array.isArray(ev.metadata?.attachments) ? ev.metadata.attachments : [];
+    const transcriptFile = ev.metadata?.transcriptFile;
+    const transcriptText = ev.metadata?.transcriptText || '';
+
+    return `
+      <div class="summary-slog-card" style="border-left: 4px solid ${cfg.color}; border-color: ${cfg.border}; border-left-color: ${cfg.color}; background: ${cfg.bg};">
+        <div class="summary-slog-main">
+          <div class="summary-slog-header">
+            <span class="summary-type-pill" style="color: ${cfg.color}; border-color: ${cfg.border};">
+              ${escapeHtmlPrint(ev.event_type)}
+            </span>
+            ${headline ? `<span class="summary-entry-title">${escapeHtmlPrint(headline)}</span>` : ''}
+            ${displayDateTime ? `<span class="summary-date-badge">${escapeHtmlPrint(displayDateTime)}</span>` : ''}
+            ${status ? `<span class="summary-status-badge">${escapeHtmlPrint(status)}</span>` : ''}
+          </div>
+          ${chips.length > 0 ? `
+            <div class="summary-meta-chips">
+              ${chips.map((c) => `<span class="summary-chip"><strong>${escapeHtmlPrint(c.label)}:</strong> ${escapeHtmlPrint(c.value)}</span>`).join('')}
+            </div>
+          ` : ''}
+          ${bodyText ? renderBulletTreeHtml(bodyText) : ''}
+          ${(entryAttachments.length > 0 || transcriptFile?.fileName) ? `
+            <div class="summary-att-row">
+              ${entryAttachments.map((att) => `<span class="summary-att-chip">📎 ${escapeHtmlPrint(att.fileName)}</span>`).join('')}
+              ${transcriptFile?.fileName ? `<span class="summary-att-chip">📎 Transcript: ${escapeHtmlPrint(transcriptFile.fileName)}</span>` : ''}
+            </div>
+          ` : ''}
+          ${transcriptText ? `
+            <div class="summary-transcript-box">
+              <strong>Transcript / Summary:</strong> ${escapeHtmlPrint(transcriptText)}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  const renderAccountCard = (a) => {
+    const isFin = Boolean(a.isFinancial);
+    return `
+      <div class="summary-cred-card ${isFin ? 'financial' : ''}">
+        <div class="summary-cred-header">
+          <div>
+            <div class="summary-cred-title">${escapeHtmlPrint(a.appSite || 'Account')}</div>
+            ${isFin ? `<span class="summary-fin-tag">Financial${a.financialSubType ? ` • ${escapeHtmlPrint(a.financialSubType)}` : ''}</span>` : ''}
+          </div>
+          <div class="summary-cred-badges">
+            <span class="summary-cred-status">${escapeHtmlPrint(a.status || 'Updated')}</span>
+            ${a.requires2FA ? '<span class="summary-2fa-badge">2FA</span>' : ''}
+          </div>
+        </div>
+        <div class="summary-cred-fields">
+          ${a.userId ? `<div class="summary-cred-row"><span class="summary-cred-label">Login / ID</span><span class="summary-cred-val mono">${escapeHtmlPrint(a.userId)}</span></div>` : ''}
+          ${a.password ? `<div class="summary-cred-row"><span class="summary-cred-label">Password / PIN</span><span class="summary-cred-val mono">${escapeHtmlPrint(a.password)}</span></div>` : ''}
+          ${a.notes ? `<div class="summary-cred-row"><span class="summary-cred-label">Notes</span><span class="summary-cred-val">${escapeHtmlPrint(a.notes)}</span></div>` : ''}
+        </div>
+      </div>
+    `;
+  };
+
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Service Summary - ${summaryRef}</title>
+  <title>Service Summary - ${escapeHtmlPrint(summaryRef)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 48px; line-height: 1.6; }
@@ -1129,12 +1324,38 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     .card.recs .card-title { color: #7e22ce; }
     .card.accounts .card-title { color: #1d4ed8; }
     .card-body { font-size: 14px; color: #334155; white-space: pre-line; line-height: 1.7; }
-    .log-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
-    .log-table th { background: #f1f5f9; padding: 10px 14px; text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; }
-    .log-table td { padding: 12px 14px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-    .event-tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; background: #e2e8f0; color: #475569; }
-    .signoff-section { margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-    .signature-line { margin-top: 36px; border-top: 1px solid #94a3b8; width: 80%; padding-top: 6px; font-size: 12px; color: #64748b; }
+    /* Card-based Accounts & Credentials */
+    .summary-cred-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .summary-cred-card { background: #ffffff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; border-radius: 8px; padding: 12px 14px; page-break-inside: avoid; }
+    .summary-cred-card.financial { border-color: #a7f3d0; border-left-color: #10b981; }
+    .summary-cred-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px dashed #e2e8f0; }
+    .summary-cred-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .summary-fin-tag { display: inline-block; font-size: 10px; font-weight: 700; color: #047857; background: #d1fae5; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
+    .summary-cred-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .summary-cred-status { font-size: 10px; font-weight: 700; background: #dbeafe; color: #1d4ed8; padding: 2px 7px; border-radius: 999px; text-transform: uppercase; }
+    .summary-2fa-badge { font-size: 10px; font-weight: 700; background: #fee2e2; color: #b91c1c; padding: 2px 6px; border-radius: 4px; }
+    .summary-cred-fields { display: flex; flex-direction: column; gap: 4px; }
+    .summary-cred-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+    .summary-cred-label { color: #64748b; font-weight: 600; flex-shrink: 0; }
+    .summary-cred-val { color: #1e293b; text-align: right; word-break: break-word; }
+    .summary-cred-val.mono { font-family: monospace; font-weight: 600; }
+    /* Card-based Service Log matching Ticket View */
+    .summary-slog-list { display: flex; flex-direction: column; gap: 10px; }
+    .summary-slog-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; page-break-inside: avoid; }
+    .summary-slog-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+    .summary-type-pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #ffffff; border: 1px solid #cbd5e1; }
+    .summary-entry-title { font-size: 13px; font-weight: 700; color: #0f172a; }
+    .summary-date-badge { font-size: 11px; color: #475569; background: rgba(255,255,255,0.75); border: 1px solid #e2e8f0; padding: 1px 7px; border-radius: 999px; }
+    .summary-status-badge { margin-left: auto; font-size: 10px; font-weight: 700; text-transform: uppercase; background: #e2e8f0; color: #334155; padding: 2px 8px; border-radius: 999px; }
+    .summary-meta-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .summary-chip { font-size: 11px; background: rgba(255,255,255,0.85); border: 1px solid #cbd5e1; color: #334155; padding: 2px 8px; border-radius: 5px; }
+    .slog-bullets-l1 { margin: 4px 0 0 18px; font-size: 13px; color: #334155; }
+    .slog-bullets-l2 { margin: 2px 0 2px 18px; font-size: 12px; color: #475569; list-style-type: circle; }
+    .slog-bullets-l3 { margin: 2px 0 2px 18px; font-size: 12px; color: #64748b; list-style-type: square; }
+    .summary-att-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .summary-att-chip { font-size: 11px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 999px; }
+    .summary-transcript-box { margin-top: 6px; padding: 8px 10px; background: rgba(255,255,255,0.8); border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 12px; color: #475569; white-space: pre-wrap; }
+    .signoff-section { margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; page-break-inside: avoid; }
     .footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center; }
     @media print { body { padding: 24px; } }
   </style>
@@ -1148,8 +1369,8 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     </div>
     <div class="report-meta">
       <h2>Service Summary</h2>
-      <p>${summaryRef}</p>
-      <p>Completion Date: ${today}</p>
+      <p>${escapeHtmlPrint(summaryRef)}</p>
+      <p>Completion Date: ${escapeHtmlPrint(today)}</p>
       <span class="badge">Verified Completion</span>
     </div>
   </div>
@@ -1157,86 +1378,54 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   <div class="two-col">
     <div>
       <p class="section-title">Client Information</p>
-      <div class="field-value">${ticket.client || ticket.name || '-'}</div>
-      ${(ticket.address || ticket.raw?.address) ? `<div class="field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${ticket.address || ticket.raw?.address}</div>` : ''}
-      <div class="field-label" style="margin-top:4px;">${ticket.email || '-'}</div>
-      <div class="field-label">${ticket.phone || '-'}</div>
+      <div class="field-value">${escapeHtmlPrint(ticket.client || ticket.name || '-')}</div>
+      ${(ticket.address || ticket.raw?.address) ? `<div class="field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${escapeHtmlPrint(ticket.address || ticket.raw?.address)}</div>` : ''}
+      <div class="field-label" style="margin-top:4px;">${escapeHtmlPrint(ticket.email || '-')}</div>
+      <div class="field-label">${escapeHtmlPrint(ticket.phone || '-')}</div>
     </div>
     <div>
       <p class="section-title">Device &amp; Service</p>
-      <div class="field-value">${ticket.service || ticket.job_type || 'Tech Support'}</div>
-      <div class="field-label" style="margin-top:4px;">${deviceInfo}</div>
-      ${!isComputer && ticket.intake?.imei ? `<div class="field-label" style="font-family:monospace;">IMEI: ${ticket.intake.imei}</div>` : ''}
-      ${isComputer && (primaryLine.cpu || primaryLine.ram) ? `<div class="field-label">${[primaryLine.cpu, primaryLine.ram, primaryLine.storage].filter(Boolean).join(' • ')}</div>` : ''}
-      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family:monospace; color:#ff6b00; font-weight:600;">Ticket Code: ${ticket.ticket_code}</div>` : ''}
+      <div class="field-value">${escapeHtmlPrint(ticket.service || ticket.job_type || 'Tech Support')}</div>
+      <div class="field-label" style="margin-top:4px;">${escapeHtmlPrint(deviceInfo)}</div>
+      ${!isComputer && ticket.intake?.imei ? `<div class="field-label" style="font-family:monospace;">IMEI: ${escapeHtmlPrint(ticket.intake.imei)}</div>` : ''}
+      ${isComputer && (primaryLine.cpu || primaryLine.ram) ? `<div class="field-label">${escapeHtmlPrint([primaryLine.cpu, primaryLine.ram, primaryLine.storage].filter(Boolean).join(' • '))}</div>` : ''}
+      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family:monospace; color:#ff6b00; font-weight:600;">Ticket Code: ${escapeHtmlPrint(ticket.ticket_code)}</div>` : ''}
     </div>
   </div>
-
-  ${(accountChanges.length > 0 || accountsText) ? `
-  <!-- Account & Credential Information -->
-  <div class="card accounts">
-    <div class="card-title">🔐 Account &amp; Credential Information (Created / Updated)</div>
-    ${accountChanges.length > 0 ? `
-      <table class="log-table">
-        <thead>
-          <tr>
-            <th style="width: 110px;">Action</th>
-            <th style="width: 160px;">App / Site</th>
-            <th>User ID / Login</th>
-            <th>Password / PIN</th>
-            <th>Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${accountChanges.map(a => `
-            <tr>
-              <td><span class="event-tag" style="background:#dbeafe; color:#1d4ed8;">${a.status}</span></td>
-              <td style="font-weight:600;">${a.appSite || '—'}</td>
-              <td style="font-family:monospace;">${a.userId || '—'}</td>
-              <td style="font-family:monospace;">${a.password || '—'}${a.requires2FA ? ' (2FA)' : ''}</td>
-              <td>${a.notes || '—'}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    ` : `<div class="card-body">${accountsText}</div>`}
-  </div>
-  ` : ''}
 
   <!-- Outcome & Resolution -->
   <div class="card outcome">
     <div class="card-title">✔ Service Outcome &amp; Resolution</div>
-    <div class="card-body">${displayOutcome}</div>
+    <div class="card-body">${escapeHtmlPrint(displayOutcome)}</div>
   </div>
 
   <!-- Follow-Up Recommendations -->
   <div class="card recs">
     <div class="card-title">💡 Follow-Up Recommendations &amp; Advice</div>
-    <div class="card-body">${displayRecs}</div>
+    <div class="card-body">${escapeHtmlPrint(displayRecs)}</div>
   </div>
 
-  <!-- Service Log & Actions -->
+  ${(accountChanges.length > 0 || accountsText) ? `
+  <!-- Account & Credential Information (Moved Below Outcome & Recommendations, Card Layout) -->
+  <div class="card accounts">
+    <div class="card-title">🔐 Account &amp; Credential Information (Created / Updated)</div>
+    ${accountChanges.length > 0 ? `
+      <div class="summary-cred-grid">
+        ${accountChanges.map(renderAccountCard).join('')}
+      </div>
+    ` : `<div class="card-body">${escapeHtmlPrint(accountsText)}</div>`}
+  </div>
+  ` : ''}
+
+  <!-- Service Log & Actions (Card Layout Matching Service Ticket View) -->
   <div class="card">
     <div class="card-title" style="color: #0284c7;">📋 Service Log &amp; Actions Performed</div>
     ${workEvents.length > 0 ? `
-      <table class="log-table">
-        <thead>
-          <tr>
-            <th style="width: 150px;">Type</th>
-            <th>Details</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${workEvents.map(e => `
-            <tr>
-              <td><span class="event-tag">${e.event_type}</span></td>
-              <td style="white-space:pre-line;">${stripLegacyPrefixes(e.note)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+      <div class="summary-slog-list">
+        ${workEvents.map(renderWorkEventCard).join('')}
+      </div>
     ` : `
-      <div class="card-body">${serviceLogText || 'All diagnostic steps, hardware/software procedures, and configurations were performed according to industry standards.'}</div>
+      <div class="card-body">${escapeHtmlPrint(serviceLogText || 'All diagnostic steps, hardware/software procedures, and configurations were performed according to industry standards.')}</div>
     `}
   </div>
 
@@ -1246,16 +1435,16 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
       <div style="font-size: 15px; font-weight: 700; color: #1e293b;">Jonathan McCulley</div>
       <div style="font-size: 12px; color: #64748b;">Lead Technician, 6th Sense Personal</div>
       <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        ${techSignatureImg ? `<img src="${techSignatureImg}" alt="Jonathan McCulley Signature" style="max-height: 50px; max-width: 220px; display: block; object-fit: contain;" />` : ''}
+        ${techSignatureImg ? `<img src="${escapeHtmlPrint(techSignatureImg)}" alt="Jonathan McCulley Signature" style="max-height: 50px; max-width: 220px; display: block; object-fit: contain;" />` : ''}
         <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: ${techSignatureImg ? '4px' : '36px'};">
-          Jonathan McCulley • Date: ${today}
+          Jonathan McCulley • Date: ${escapeHtmlPrint(today)}
         </div>
       </div>
     </div>
     <div>
       <div class="section-title">Client Confirmation</div>
-      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${ticket.client || ticket.name || 'Client'}</div>
-      <div class="field-label">${ticket.email || ''}</div>
+      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${escapeHtmlPrint(ticket.client || ticket.name || 'Client')}</div>
+      <div class="field-label">${escapeHtmlPrint(ticket.email || '')}</div>
       <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
         <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: 36px;">
           Client Signature / Acknowledgement • Date: ________

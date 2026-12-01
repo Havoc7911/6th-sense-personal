@@ -49,12 +49,61 @@ export const RESOURCE_CATEGORIES = [
 
 export const RESOURCE_STATUSES = ['Needed', 'In Progress', 'Obtained', 'N/A'];
 
+export const TECHNICIAN_NAME = 'Jonathan McCulley';
+export const TECHNICIAN_EMAIL = 'jmcc5271@gmail.com';
+
 export const ASSIGNEE_PRESETS = [
-  'Technician',
+  TECHNICIAN_NAME,
   'Client',
-  'Joint (Client + Tech)',
+  `Joint (${TECHNICIAN_NAME} & Client)`,
   'External / Partner',
 ];
+
+export function resolveAssigneeDisplay(assignee, clientName = '') {
+  const val = String(assignee || '').trim();
+  const safeClient = String(clientName || '').trim() || 'Client';
+  if (!val || val === 'Technician') return TECHNICIAN_NAME;
+  if (val === 'Client') return safeClient;
+  if (val.toLowerCase().startsWith('joint')) {
+    return `Joint (${TECHNICIAN_NAME} & ${safeClient})`;
+  }
+  return val;
+}
+
+export function inferAssigneeRole(assignee, clientName = '') {
+  const val = String(assignee || '').trim().toLowerCase();
+  const cName = String(clientName || '').trim().toLowerCase();
+  if (!val || val === 'technician' || val === TECHNICIAN_NAME.toLowerCase()) return 'technician';
+  if (val.startsWith('joint') || val.includes('both')) return 'joint';
+  if (val === 'client' || (cName && val === cName)) return 'client';
+  return 'technician';
+}
+
+export function buildAssigneeOptions(clientName = '') {
+  const safeClient = String(clientName || '').trim() || 'Client';
+  return [
+    { value: TECHNICIAN_NAME, label: `${TECHNICIAN_NAME} (Technician)`, role: 'technician' },
+    { value: safeClient, label: `${safeClient} (Client)`, role: 'client' },
+    {
+      value: `Joint (${TECHNICIAN_NAME} & ${safeClient})`,
+      label: `Both (${TECHNICIAN_NAME} & ${safeClient})`,
+      role: 'joint',
+    },
+  ];
+}
+
+export function getTicketNotificationPrefs(ticket) {
+  const rawPrefs =
+    ticket?.raw?.intake?.notificationPrefs ||
+    ticket?.intake?.rawIntake?.notificationPrefs ||
+    ticket?.intake?.notificationPrefs ||
+    {};
+  return {
+    inTicketChat: rawPrefs.inTicketChat !== false,
+    emailClientAuthorized: Boolean(rawPrefs.emailClientAuthorized),
+    emailTech: rawPrefs.emailTech !== false,
+  };
+}
 
 export const CLIENT_GOAL_EXAMPLES = [
   {
@@ -131,7 +180,7 @@ export function createObjectiveStep(overrides = {}, existingSteps = []) {
     order: nextOrder,
     title: '',
     instructions: '',
-    assignedTo: 'Technician',
+    assignedTo: TECHNICIAN_NAME,
     completed: false,
     linkedResourceIds: [],
     ...overrides,
@@ -151,7 +200,7 @@ export function createObjective(overrides = {}, existing = []) {
     origin: 'Technician-Identified',
     parentObjectiveId: '',
     status: 'Not Started',
-    assignedTo: 'Technician',
+    assignedTo: TECHNICIAN_NAME,
     dueDate: '',
     clientVisible: true,
     steps: [],
@@ -199,7 +248,7 @@ export function convertClientDraftsToObjectives(drafts = []) {
         origin: 'Client-Specified',
         parentObjectiveId: '',
         status: 'Not Started',
-        assignedTo: 'Technician',
+        assignedTo: TECHNICIAN_NAME,
         dueDate: '',
         clientVisible: true,
         steps: [],

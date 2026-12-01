@@ -49,6 +49,7 @@ import {
   getTicketObjectives,
   getTicketResources,
   CLIENT_TIER_DISPLAY,
+  resolveAssigneeDisplay,
 } from '../lib/consultingSchema';
 import { generateConsultingActionPlanPrint } from '../lib/consultingExport';
 import Skeleton from '../components/Skeleton';
@@ -954,7 +955,7 @@ export default function ClientDashboard() {
                                     <div className="text-sm text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
                                   )}
                                   <div className="text-xs text-muted mt-2 flex gap-4 flex-wrap">
-                                    <span>Handled by: <strong style={{ color: '#e2e8f0' }}>{obj.assignedTo || 'Technician'}</strong></span>
+                                    <span>Handled by: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(obj.assignedTo, ticket.name)}</strong></span>
                                     {obj.dueDate && <span>Target Date: <strong style={{ color: '#e2e8f0' }}>{obj.dueDate}</strong></span>}
                                   </div>
                                   {(obj.steps || []).length > 0 && (
@@ -969,7 +970,7 @@ export default function ClientDashboard() {
                                             <div className="obj-step-title-line">
                                               <span className="obj-step-num">Step {s.order}:</span>
                                               <span className="obj-step-title">{s.title}</span>
-                                              <span className="obj-step-owner">{s.assignedTo || 'Technician'}</span>
+                                              <span className="obj-step-owner">{resolveAssigneeDisplay(s.assignedTo, ticket.name)}</span>
                                             </div>
                                             {s.instructions && <div className="obj-step-inst">{s.instructions}</div>}
                                           </div>
@@ -1000,7 +1001,7 @@ export default function ClientDashboard() {
                                         <span className="res-cat-badge">{r.status}</span>
                                       </div>
                                       <div className="text-xs text-muted mt-1">
-                                        {r.category} • Responsible: <strong style={{ color: '#e2e8f0' }}>{r.assignedTo || 'Client'}</strong>
+                                        {r.category} • Responsible: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(r.assignedTo, ticket.name)}</strong>
                                       </div>
                                       {r.contactOrLocation && (
                                         <div className="text-xs mt-1">
