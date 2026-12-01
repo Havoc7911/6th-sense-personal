@@ -14,6 +14,8 @@ import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import ServiceLogPanel from '../components/ServiceLogPanel';
 import FinancialCredentialFields from '../components/FinancialCredentialFields';
 import ConsultingObjectivesPanel from '../components/ConsultingObjectivesPanel';
+import FilePreviewModal from '../components/FilePreviewModal';
+import { classifyFile, collectTicketAttachments } from '../lib/filePreviewUtils';
 import { getTicketNotificationPrefs } from '../lib/consultingSchema';
 import {
   loadCalendarSettings,
@@ -601,7 +603,7 @@ Follow-Up Recommendations:
 ${recLines}`;
 }
 
-function SummaryModal({ ticket, events, onClose, onSave }) {
+function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
 
   const hasExistingSummary = !!ticket.raw?.summary;
   const generated = buildSummaryFromEvents(ticket, events);
@@ -652,7 +654,7 @@ function SummaryModal({ ticket, events, onClose, onSave }) {
           <button
             type="button"
             className="button secondary w-full flex items-center justify-center gap-2"
-            onClick={() => generateServiceSummaryPrint(ticket, text, events)}
+            onClick={() => generateServiceSummaryPrint(ticket, text, events, null, files)}
             title="Generate Branded Document for Print or PDF Save"
           >
             <Printer size={16} /> Print / Save PDF
@@ -989,6 +991,7 @@ export default function TechDashboard() {
   // Files
   const [files, setFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [previewFile, setPreviewFile] = useState(null);
   const fileInputRef = useRef(null);
 
   const [editingIntake, setEditingIntake] = useState(false);
@@ -1077,11 +1080,13 @@ export default function TechDashboard() {
     if (!selectedTicket || !isSupabaseConfigured()) {
       setEvents([]);
       setFiles([]);
+      setPreviewFile(null);
       setClientProfile(null);
       setEditingClient(false);
       setEditingIntake(false);
       return;
     }
+    setPreviewFile(null);
     
     // Sync Invoice & Payment Editor State
     setInvoiceStatus(selectedTicket.invoiceStatus || 'Estimate. Not final.');
@@ -1825,7 +1830,7 @@ export default function TechDashboard() {
                     <button
                       type="button"
                       className="button secondary small-btn flex items-center gap-2"
-                      onClick={() => generateServiceSummaryPrint(selectedTicket, selectedTicket.raw?.summary || '', events)}
+                      onClick={() => generateServiceSummaryPrint(selectedTicket, selectedTicket.raw?.summary || '', events, null, files)}
                       title="Print Branded Service Summary"
                     >
                       <Printer size={16} /> Print Summary
@@ -2792,9 +2797,10 @@ export default function TechDashboard() {
                     onEventsChanged={() => fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {})}
                     onCredentialsSynced={handleCredentialsSyncedFromLog}
                     onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
+                    onPreviewFile={(fileObj) => setPreviewFile(fileObj)}
                   />
 
-                  {/* Files Panel with Upload Button */}
+                  {/* Files Panel with Upload & Preview */}
                   <div className="detail-panel glass-panel">
                     <div className="flex justify-between items-center mb-4">
                       <h3 className="text-emerald-400 m-0"><Paperclip size={18} className="panel-icon" /> Files</h3>
@@ -2815,26 +2821,56 @@ export default function TechDashboard() {
                       />
                     </div>
                     <div className="mt-2">
-                      <p className="text-muted text-xs mb-2">Ticket Attachments</p>
+                      <p className="text-muted text-xs mb-2">Ticket Attachments (Click to Preview)</p>
                       <ul className="file-list">
                          {files.length === 0 ? <li className="text-muted text-xs py-2">No files attached yet.</li> : files.map(f => {
                            const fileUrl = f.storage_path || f.url;
+                           const fileName = f.file_name || f.name || 'Attachment';
+                           const info = classifyFile(fileName, fileUrl);
                            const linkedCount = events.filter((ev) => {
                              const atts = Array.isArray(ev.metadata?.attachments) ? ev.metadata.attachments : [];
                              const inAtts = atts.some((a) => (a.id && f.id && a.id === f.id) || (a.url && fileUrl && a.url === fileUrl));
                              const inTrans = ev.metadata?.transcriptFile?.url && fileUrl && ev.metadata.transcriptFile.url === fileUrl;
                              return inAtts || inTrans;
                            }).length;
+                           const openPreview = () => setPreviewFile({ id: f.id, fileName, url: fileUrl });
                            return (
-                             <li key={f.id} className="file-item p-2 flex justify-between items-center gap-2">
-                               <span className="file-name text-xs truncate max-w-[200px]" title={f.file_name || f.name}>{f.file_name || f.name}</span>
-                               <div className="flex items-center gap-2">
+                             <li key={f.id} className="file-item file-item-rich">
+                               <button
+                                 type="button"
+                                 className="file-preview-trigger"
+                                 onClick={openPreview}
+                                 title={`Preview ${fileName}`}
+                               >
+                                 {info.isImage && fileUrl ? (
+                                   <img src={fileUrl} alt={fileName} className="file-thumb" />
+                                 ) : (
+                                   <span className={`file-type-icon cat-${info.category}`}>
+                                     <FileText size={15} />
+                                   </span>
+                                 )}
+                                 <span className="file-meta-col">
+                                   <span className="file-name text-xs" title={fileName}>{fileName}</span>
+                                   <span className="file-ext-badge">{info.label}</span>
+                                 </span>
+                               </button>
+                               <div className="flex items-center gap-1" style={{ flexShrink: 0 }}>
                                  {linkedCount > 0 && (
                                    <span className="dev-badge purple" title="Cross-linked in Service Progress Log">
                                      Log ×{linkedCount}
                                    </span>
                                  )}
-                                 <a href={fileUrl} target="_blank" rel="noreferrer" className="icon-button" title="Download"><Download size={14}/></a>
+                                 <button
+                                   type="button"
+                                   onClick={openPreview}
+                                   className="icon-button"
+                                   title="Preview file"
+                                 >
+                                   <Eye size={14} />
+                                 </button>
+                                 <a href={fileUrl} target="_blank" rel="noreferrer" className="icon-button" title="Download">
+                                   <Download size={14}/>
+                                 </a>
                                </div>
                              </li>
                            );
@@ -3071,8 +3107,19 @@ export default function TechDashboard() {
         <SummaryModal
           ticket={selectedTicket}
           events={events}
+          files={files}
           onClose={() => setShowSummary(false)}
           onSave={handleSaveSummary}
+        />
+      )}
+
+      {/* In-Ticket File Preview Modal */}
+      {previewFile && (
+        <FilePreviewModal
+          file={previewFile}
+          files={collectTicketAttachments(files, events)}
+          onSelectFile={(f) => setPreviewFile(f)}
+          onClose={() => setPreviewFile(null)}
         />
       )}
     </div>

@@ -1001,26 +1001,47 @@ export function extractAccountChangesForSummary(ticket, events = []) {
 
     if (!app && !userId) return;
     const key = buildCredentialDedupKey({ ...acc, appSite: app, userId });
+    const prev = map.get(key);
     map.set(key, {
-      status: acc.status || 'Updated',
-      appSite: app || 'Account',
-      userId,
-      password,
-      requires2FA: Boolean(acc.requires2FA),
-      notes,
-      isFinancial: Boolean(financial),
-      financialSubType: acc.financialSubType || '',
+      status: acc.status || prev?.status || 'On File',
+      appSite: app || prev?.appSite || 'Account',
+      userId: userId || prev?.userId || '',
+      password: password || prev?.password || '',
+      requires2FA: Boolean(acc.requires2FA ?? prev?.requires2FA),
+      notes: notes || prev?.notes || '',
+      isFinancial: Boolean(financial || prev?.isFinancial),
+      financialSubType: acc.financialSubType || prev?.financialSubType || '',
     });
   };
 
-  // From events (Account & Credentials)
+  // 1. Include ALL credentials & accounts listed on the ticket (regardless of service log activity)
+  const ticketCreds = Array.isArray(ticket?.intake?.credentials) && ticket.intake.credentials.length > 0
+    ? ticket.intake.credentials
+    : (Array.isArray(ticket?.raw?.credentials) ? ticket.raw.credentials : []);
+
+  ticketCreds.forEach((cred) => {
+    const st = cred.accountStatus || cred.status || '';
+    const cleanedType = String(cred.type || '').replace(/\s*\((New|Updated|Recovered)\)\s*/i, '').trim();
+    const extractedStatus = st || (cred.type?.match(/\((New|Updated|Recovered)\)/i)?.[1]) || 'On File';
+    upsert({
+      ...cred,
+      status: extractedStatus,
+      appSite: cred.accountName || cleanedType || 'Account',
+      userId: cred.username || cred.userId || '',
+      password: cred.password || '',
+      requires2FA: cred.requires2FA,
+      notes: cred.notes || '',
+    });
+  });
+
+  // 2. Apply & enrich from Service Log events (Account & Credentials)
   (Array.isArray(events) ? events : []).forEach((ev) => {
     const m = ev.metadata || {};
     if (ev.event_type === 'Account') {
       const statusMatch = ev.note?.match(/\[(New|Updated|Recovered|Verified)\]/i)?.[1] ||
         ev.note?.match(/Account Status:\s*([^\n|]+)/i)?.[1];
       const acctStatus = m.accountStatus || statusMatch || 'New';
-      if (['New', 'Updated', 'Recovered'].includes(acctStatus)) {
+      if (['New', 'Updated', 'Recovered', 'Verified'].includes(acctStatus)) {
         upsert({
           ...m,
           status: acctStatus,
@@ -1033,7 +1054,7 @@ export function extractAccountChangesForSummary(ticket, events = []) {
       }
     } else if (ev.event_type === 'Credentials') {
       const action = m.action || 'Updated';
-      if (['New', 'Updated', 'Password Reset', 'PIN Changed', '2FA Updated'].includes(action)) {
+      if (['New', 'Updated', 'Password Reset', 'PIN Changed', '2FA Updated', 'Verified'].includes(action)) {
         upsert({
           ...m,
           status: action,
@@ -1044,25 +1065,6 @@ export function extractAccountChangesForSummary(ticket, events = []) {
           notes: m.notes || ev.note?.match(/Notes:\s*([^\n]+)/i)?.[1],
         });
       }
-    }
-  });
-
-  // Also include ticket credentials explicitly marked New or Updated
-  (Array.isArray(ticket?.intake?.credentials) ? ticket.intake.credentials : []).forEach((cred) => {
-    const st = cred.accountStatus || cred.status || '';
-    const typeHasTag = /\((New|Updated|Recovered)\)/i.test(cred.type || '');
-    if (['New', 'Updated', 'Recovered'].includes(st) || typeHasTag) {
-      const cleanedType = String(cred.type || '').replace(/\s*\((New|Updated|Recovered)\)\s*/i, '').trim();
-      const extractedStatus = st || (cred.type?.match(/\((New|Updated|Recovered)\)/i)?.[1]) || 'Updated';
-      upsert({
-        ...cred,
-        status: extractedStatus,
-        appSite: cred.accountName || cleanedType || 'Account',
-        userId: cred.username,
-        password: cred.password,
-        requires2FA: cred.requires2FA,
-        notes: cred.notes,
-      });
     }
   });
 

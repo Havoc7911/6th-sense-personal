@@ -24,6 +24,10 @@ import {
   extractChildList,
   isComputerDeviceType,
 } from '../lib/deviceSchema';
+import {
+  collectTicketAttachments,
+  fetchDocumentAppendixContent,
+} from '../lib/filePreviewUtils';
 
 function isMissingColumnError(err, colNames = []) {
   const code = String(err?.code || '');
@@ -1158,7 +1162,13 @@ function renderBulletTreeHtml(text) {
     .join('')}</ul>`;
 }
 
-export function generateServiceSummaryPrint(ticket, summaryText, events = [], signatureOverride = null) {
+export function buildServiceSummaryPrintHtml(
+  ticket,
+  summaryText,
+  events = [],
+  signatureOverride = null,
+  appendixDocs = []
+) {
   const summaryRef = `SUM-${ticket.ticket_code || ticket.displayId || ticket.id?.slice(0, 8).toUpperCase()}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const rawLines = ticket.intake?.rawIntake?.lines || ticket.raw?.intake?.lines || [];
@@ -1190,7 +1200,7 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   const recsMatch = cleanSummary.match(/Follow-Up Recommendations:\s*([\s\S]*?)(?=(Issues Addressed:|$))/i);
   if (recsMatch) recsText = recsMatch[1].trim();
 
-  // Extract structured new/updated accounts
+  // Extract ALL accounts & credentials (ticket credentials + service log events)
   const accountChanges = extractAccountChangesForSummary(ticket, events);
 
   // If sections weren't split cleanly via regex, format from events
@@ -1283,7 +1293,7 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
             ${isFin ? `<span class="summary-fin-tag">Financial${a.financialSubType ? ` • ${escapeHtmlPrint(a.financialSubType)}` : ''}</span>` : ''}
           </div>
           <div class="summary-cred-badges">
-            <span class="summary-cred-status">${escapeHtmlPrint(a.status || 'Updated')}</span>
+            <span class="summary-cred-status">${escapeHtmlPrint(a.status || 'On File')}</span>
             ${a.requires2FA ? '<span class="summary-2fa-badge">2FA</span>' : ''}
           </div>
         </div>
@@ -1296,26 +1306,71 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     `;
   };
 
-  const html = `<!DOCTYPE html>
+  const renderAppendixDocCard = (doc, idx) => {
+    const content = doc.content || {};
+    let bodyHtml = '';
+    if (content.error) {
+      bodyHtml = `<div class="appendix-doc-note">${escapeHtmlPrint(content.error)}</div>`;
+    } else if (content.kind === 'text') {
+      bodyHtml = `<pre class="appendix-doc-text">${escapeHtmlPrint(content.text || '(Empty text file)')}</pre>`;
+    } else if (content.kind === 'pdf') {
+      const hasText = Boolean(content.extractedText && content.extractedText.trim());
+      bodyHtml = `
+        ${hasText ? `<pre class="appendix-doc-text">${escapeHtmlPrint(content.extractedText)}</pre>` : ''}
+        <div class="appendix-embed-wrap ${hasText ? 'screen-only' : ''}">
+          <object data="${escapeHtmlPrint(doc.url)}" type="application/pdf" class="appendix-pdf-frame">
+            <p class="appendix-doc-note">PDF preview unavailable inline. <a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer">Open PDF</a></p>
+          </object>
+        </div>
+        ${!hasText ? `<div class="appendix-doc-note print-only-note">PDF attachment included via link above (no extractable embedded text layer detected).</div>` : ''}
+      `;
+    } else if (content.kind === 'office') {
+      bodyHtml = `
+        <div class="appendix-doc-note">
+          Office document attached — open or download using the link above for full formatting.
+        </div>
+        ${content.viewerUrl ? `
+          <div class="appendix-embed-wrap screen-only">
+            <iframe src="${escapeHtmlPrint(content.viewerUrl)}" class="appendix-pdf-frame" title="${escapeHtmlPrint(doc.fileName)}"></iframe>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    return `
+      <div class="appendix-doc-card">
+        <div class="appendix-doc-header">
+          <div class="appendix-doc-title-row">
+            <span class="appendix-doc-badge">${escapeHtmlPrint(doc.label || 'DOC')}</span>
+            <strong>Document ${idx + 1}: ${escapeHtmlPrint(doc.fileName)}</strong>
+          </div>
+          ${doc.url ? `<a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer" class="appendix-doc-link">Open Original File ↗</a>` : ''}
+        </div>
+        ${bodyHtml}
+      </div>
+    `;
+  };
+
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <title>Service Summary - ${escapeHtmlPrint(summaryRef)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 48px; line-height: 1.6; }
-    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 36px; border-bottom: 3px solid #ff6b00; padding-bottom: 24px; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 40px; line-height: 1.55; }
+    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; border-bottom: 3px solid #ff6b00; padding-bottom: 20px; }
     .brand { font-size: 26px; font-weight: 800; color: #ff6b00; letter-spacing: -0.5px; }
     .brand span { color: #1e293b; }
     .report-meta { text-align: right; }
     .report-meta h2 { font-size: 22px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; }
     .report-meta p { font-size: 13px; color: #64748b; margin-top: 4px; }
     .badge { display: inline-block; background: rgba(255, 107, 0, 0.1); color: #ff6b00; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-bottom: 32px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 26px; }
     .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #64748b; margin-bottom: 8px; font-weight: 700; }
     .field-label { font-size: 12px; color: #94a3b8; }
     .field-value { font-size: 15px; font-weight: 600; color: #1e293b; }
-    .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+    .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px; margin-bottom: 20px; }
     .card.outcome { background: #f0fdf4; border-color: #86efac; }
     .card.recs { background: #faf5ff; border-color: #d8b4fe; }
     .card.accounts { background: #eff6ff; border-color: #93c5fd; }
@@ -1324,12 +1379,12 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     .card.recs .card-title { color: #7e22ce; }
     .card.accounts .card-title { color: #1d4ed8; }
     .card-body { font-size: 14px; color: #334155; white-space: pre-line; line-height: 1.7; }
-    /* Card-based Accounts & Credentials */
-    .summary-cred-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-    .summary-cred-card { background: #ffffff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; border-radius: 8px; padding: 12px 14px; page-break-inside: avoid; }
+    /* Two-column Card Grid for Accounts & Credentials */
+    .summary-cred-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .summary-cred-card { background: #ffffff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; border-radius: 8px; padding: 11px 13px; break-inside: avoid; page-break-inside: avoid; }
     .summary-cred-card.financial { border-color: #a7f3d0; border-left-color: #10b981; }
     .summary-cred-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px dashed #e2e8f0; }
-    .summary-cred-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .summary-cred-title { font-size: 13px; font-weight: 700; color: #0f172a; }
     .summary-fin-tag { display: inline-block; font-size: 10px; font-weight: 700; color: #047857; background: #d1fae5; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
     .summary-cred-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .summary-cred-status { font-size: 10px; font-weight: 700; background: #dbeafe; color: #1d4ed8; padding: 2px 7px; border-radius: 999px; text-transform: uppercase; }
@@ -1339,25 +1394,44 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     .summary-cred-label { color: #64748b; font-weight: 600; flex-shrink: 0; }
     .summary-cred-val { color: #1e293b; text-align: right; word-break: break-word; }
     .summary-cred-val.mono { font-family: monospace; font-weight: 600; }
-    /* Card-based Service Log matching Ticket View */
-    .summary-slog-list { display: flex; flex-direction: column; gap: 10px; }
-    .summary-slog-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; page-break-inside: avoid; }
-    .summary-slog-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
-    .summary-type-pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #ffffff; border: 1px solid #cbd5e1; }
+    /* Two-column Card Grid for Service Log matching Ticket View */
+    .summary-slog-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .summary-slog-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 11px 13px; break-inside: avoid; page-break-inside: avoid; }
+    .summary-slog-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .summary-type-pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #ffffff; border: 1px solid #cbd5e1; }
     .summary-entry-title { font-size: 13px; font-weight: 700; color: #0f172a; }
-    .summary-date-badge { font-size: 11px; color: #475569; background: rgba(255,255,255,0.75); border: 1px solid #e2e8f0; padding: 1px 7px; border-radius: 999px; }
-    .summary-status-badge { margin-left: auto; font-size: 10px; font-weight: 700; text-transform: uppercase; background: #e2e8f0; color: #334155; padding: 2px 8px; border-radius: 999px; }
-    .summary-meta-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-    .summary-chip { font-size: 11px; background: rgba(255,255,255,0.85); border: 1px solid #cbd5e1; color: #334155; padding: 2px 8px; border-radius: 5px; }
-    .slog-bullets-l1 { margin: 4px 0 0 18px; font-size: 13px; color: #334155; }
-    .slog-bullets-l2 { margin: 2px 0 2px 18px; font-size: 12px; color: #475569; list-style-type: circle; }
-    .slog-bullets-l3 { margin: 2px 0 2px 18px; font-size: 12px; color: #64748b; list-style-type: square; }
-    .summary-att-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-    .summary-att-chip { font-size: 11px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 999px; }
-    .summary-transcript-box { margin-top: 6px; padding: 8px 10px; background: rgba(255,255,255,0.8); border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 12px; color: #475569; white-space: pre-wrap; }
-    .signoff-section { margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; page-break-inside: avoid; }
-    .footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center; }
-    @media print { body { padding: 24px; } }
+    .summary-date-badge { font-size: 10.5px; color: #475569; background: rgba(255,255,255,0.75); border: 1px solid #e2e8f0; padding: 1px 6px; border-radius: 999px; }
+    .summary-status-badge { margin-left: auto; font-size: 10px; font-weight: 700; text-transform: uppercase; background: #e2e8f0; color: #334155; padding: 2px 7px; border-radius: 999px; }
+    .summary-meta-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+    .summary-chip { font-size: 11px; background: rgba(255,255,255,0.85); border: 1px solid #cbd5e1; color: #334155; padding: 2px 7px; border-radius: 5px; }
+    .slog-bullets-l1 { margin: 4px 0 0 16px; font-size: 12.5px; color: #334155; }
+    .slog-bullets-l2 { margin: 2px 0 2px 16px; font-size: 11.5px; color: #475569; list-style-type: circle; }
+    .slog-bullets-l3 { margin: 2px 0 2px 16px; font-size: 11.5px; color: #64748b; list-style-type: square; }
+    .summary-att-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .summary-att-chip { font-size: 10.5px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 2px 7px; border-radius: 999px; }
+    .summary-transcript-box { margin-top: 6px; padding: 7px 9px; background: rgba(255,255,255,0.8); border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 11.5px; color: #475569; white-space: pre-wrap; }
+    /* Appended Attached Documents Appendix */
+    .appendix-section { margin-top: 36px; page-break-before: always; break-before: page; }
+    .appendix-heading { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #0f172a; border-bottom: 2px solid #ff6b00; padding-bottom: 8px; margin-bottom: 16px; }
+    .appendix-doc-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; background: #f8fafc; break-inside: avoid; }
+    .appendix-doc-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
+    .appendix-doc-title-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #0f172a; }
+    .appendix-doc-badge { font-family: monospace; font-size: 10.5px; font-weight: 700; background: #0f172a; color: #fff; padding: 2px 7px; border-radius: 4px; }
+    .appendix-doc-link { font-size: 12px; color: #ea580c; text-decoration: none; font-weight: 600; }
+    .appendix-doc-text { background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-family: Consolas, monospace; font-size: 11.5px; color: #1e293b; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+    .appendix-doc-note { font-size: 12px; color: #475569; padding: 6px 0; }
+    .appendix-pdf-frame { width: 100%; height: 520px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; margin-top: 8px; }
+    .print-only-note { display: none; }
+    .signoff-section { margin-top: 32px; padding-top: 20px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; page-break-inside: avoid; }
+    .footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center; }
+    @media screen and (max-width: 640px) {
+      .summary-cred-grid, .summary-slog-list { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { padding: 20px; }
+      .screen-only { display: none !important; }
+      .print-only-note { display: block; }
+    }
   </style>
 </head>
 <body>
@@ -1406,9 +1480,9 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   </div>
 
   ${(accountChanges.length > 0 || accountsText) ? `
-  <!-- Account & Credential Information (Moved Below Outcome & Recommendations, Card Layout) -->
+  <!-- Accounts & Credentials (Two-Column Card Layout, Below Outcome & Recommendations) -->
   <div class="card accounts">
-    <div class="card-title">🔐 Account &amp; Credential Information (Created / Updated)</div>
+    <div class="card-title">🔐 Accounts &amp; Credentials (${accountChanges.length})</div>
     ${accountChanges.length > 0 ? `
       <div class="summary-cred-grid">
         ${accountChanges.map(renderAccountCard).join('')}
@@ -1417,7 +1491,7 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
   </div>
   ` : ''}
 
-  <!-- Service Log & Actions (Card Layout Matching Service Ticket View) -->
+  <!-- Service Log & Actions (Two-Column Card Layout Matching Service Ticket View) -->
   <div class="card">
     <div class="card-title" style="color: #0284c7;">📋 Service Log &amp; Actions Performed</div>
     ${workEvents.length > 0 ? `
@@ -1458,9 +1532,51 @@ export function generateServiceSummaryPrint(ticket, summaryText, events = [], si
     For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
   </div>
 
+  ${appendixDocs.length > 0 ? `
+  <div class="appendix-section">
+    <div class="appendix-heading">📎 Appendix: Attached Documents (${appendixDocs.length})</div>
+    ${appendixDocs.map((doc, idx) => renderAppendixDocCard(doc, idx)).join('')}
+  </div>
+  ` : ''}
+
   <script>window.print();</script>
 </body>
 </html>`;
+}
+
+export async function generateServiceSummaryPrint(
+  ticket,
+  summaryText,
+  events = [],
+  signatureOverride = null,
+  ticketFiles = []
+) {
+  // Open synchronously before awaiting document fetches so popup blockers don't block it
+  const printWin = typeof window !== 'undefined' ? window.open('', '_blank') : null;
+  if (printWin) {
+    printWin.document.open();
+    printWin.document.write(
+      '<!DOCTYPE html><html><body style="font-family:Segoe UI,Arial,sans-serif;padding:40px;color:#334155;">Preparing Service Summary &amp; attached documents...</body></html>'
+    );
+    printWin.document.close();
+  }
+
+  const docFiles = collectTicketAttachments(ticketFiles, events).filter((f) => f.isDocument);
+  const appendixDocs = await Promise.all(
+    docFiles.map(async (f) => ({
+      ...f,
+      content: await fetchDocumentAppendixContent(f),
+    }))
+  );
+
+  const html = buildServiceSummaryPrintHtml(ticket, summaryText, events, signatureOverride, appendixDocs);
+
+  if (printWin && !printWin.closed) {
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    return;
+  }
 
   const blob = new Blob([html], { type: 'text/html' });
   const url = URL.createObjectURL(blob);

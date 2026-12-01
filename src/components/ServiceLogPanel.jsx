@@ -3,7 +3,7 @@ import {
   Clock, Calendar, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip, X,
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
   Sparkles, DollarSign, Search, Camera, Tag, RefreshCw, Smartphone, Monitor, HardDrive, FileText, MessageSquare, Cpu,
-  Download, ExternalLink, CalendarCheck,
+  Download, ExternalLink, CalendarCheck, Eye,
 } from 'lucide-react';
 import {
   EVENT_TYPES,
@@ -44,6 +44,7 @@ import {
   checkCalendarAvailability,
   loadCalendarSettings,
 } from '../lib/calendarUtils';
+import { classifyFile } from '../lib/filePreviewUtils';
 import './PortalComponents.css';
 
 function renderEventIcon(iconKey, size = 13) {
@@ -686,6 +687,7 @@ export default function ServiceLogPanel({
   onEventsChanged,
   onCredentialsSynced,
   onFilesChanged,
+  onPreviewFile = null,
 }) {
   const [eventsOpen, setEventsOpen] = useState(true);
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'summary'
@@ -1141,28 +1143,60 @@ export default function ServiceLogPanel({
 
                       {(entryAttachments.length > 0 || transcriptFile?.fileName) && (
                         <div style={{ marginTop: '0.5rem', display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                          {entryAttachments.map((att, aIdx) => (
-                            <a
-                              key={`${att.id || att.fileName}-${aIdx}`}
-                              href={att.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="dev-badge blue"
-                              style={{ textDecoration: 'none' }}
-                            >
-                              <Paperclip size={12} /> {att.fileName}
-                            </a>
-                          ))}
+                          {entryAttachments.map((att, aIdx) => {
+                            const canPreview = onPreviewFile && classifyFile(att.fileName, att.url).isPreviewable;
+                            return canPreview ? (
+                              <button
+                                key={`${att.id || att.fileName}-${aIdx}`}
+                                type="button"
+                                onClick={() => onPreviewFile({ id: att.id, fileName: att.fileName, url: att.url })}
+                                className="dev-badge blue"
+                                style={{ cursor: 'pointer' }}
+                                title={`Preview ${att.fileName}`}
+                              >
+                                <Eye size={12} /> {att.fileName}
+                              </button>
+                            ) : (
+                              <a
+                                key={`${att.id || att.fileName}-${aIdx}`}
+                                href={att.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="dev-badge blue"
+                                style={{ textDecoration: 'none' }}
+                              >
+                                <Paperclip size={12} /> {att.fileName}
+                              </a>
+                            );
+                          })}
                           {transcriptFile?.fileName && (
-                            <a
-                              href={transcriptFile.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="dev-badge blue"
-                              style={{ textDecoration: 'none' }}
-                            >
-                              <Paperclip size={12} /> Transcript: {transcriptFile.fileName}
-                            </a>
+                            onPreviewFile && classifyFile(transcriptFile.fileName, transcriptFile.url).isPreviewable ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onPreviewFile({
+                                    id: `transcript-${ev.id}`,
+                                    fileName: transcriptFile.fileName,
+                                    url: transcriptFile.url,
+                                  })
+                                }
+                                className="dev-badge blue"
+                                style={{ cursor: 'pointer' }}
+                                title={`Preview ${transcriptFile.fileName}`}
+                              >
+                                <Eye size={12} /> Transcript: {transcriptFile.fileName}
+                              </button>
+                            ) : (
+                              <a
+                                href={transcriptFile.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="dev-badge blue"
+                                style={{ textDecoration: 'none' }}
+                              >
+                                <Paperclip size={12} /> Transcript: {transcriptFile.fileName}
+                              </a>
+                            )
                           )}
                         </div>
                       )}
