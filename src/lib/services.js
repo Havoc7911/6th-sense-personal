@@ -3,12 +3,12 @@ import { Shield, Smartphone, Cloud, Brain, Compass, Home, Signal, Briefcase } fr
 /* ─── CENTRAL SERVICE CATEGORIES ─── */
 export const serviceCategories = [
   {
-    name: "Consulting",
+    name: "Consulting/Custom",
     icon: Briefcase,
     items: [
       {
         id: "consulting",
-        title: "Consulting",
+        title: "Consulting/Custom",
         detail: "Flexible technical consulting for custom jobs outside our standard service list or projects combining multiple services. Pricing is tailored to scope following consultation.",
         price: "Consult / Custom"
       }

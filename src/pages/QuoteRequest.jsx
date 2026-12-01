@@ -12,6 +12,13 @@ import { generateTicketCode } from '../lib/ticketCode';
 import { serviceCategories } from '../lib/services';
 import { useAuth } from '../context/AuthContext.jsx';
 import DeviceLineEditor from '../components/DeviceLineEditor';
+import ClientObjectivesIntake from '../components/ClientObjectivesIntake';
+import {
+  isConsultingService,
+  createClientObjectiveDraft,
+  convertClientDraftsToObjectives,
+  formatObjectivesSummaryText,
+} from '../lib/consultingSchema';
 import {
   createInitialDeviceLine,
   normalizeDeviceLine,
@@ -28,6 +35,8 @@ export default function QuoteRequest() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [deviceLines, setDeviceLines] = useState([createInitialDeviceLine('Smartphone')]);
+  const [clientObjectives, setClientObjectives] = useState([createClientObjectiveDraft()]);
+  const [includeDevices, setIncludeDevices] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -80,6 +89,7 @@ export default function QuoteRequest() {
               !prev[0].cpu;
             return firstEmpty ? profile.devices.map((d, i) => normalizeDeviceLine(d, i)) : prev;
           });
+          setIncludeDevices(true);
         }
       })
       .catch(() => {});
@@ -87,6 +97,8 @@ export default function QuoteRequest() {
   }, [user?.email]);
 
   const set = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
+
+  const isConsulting = isConsultingService(formData.service);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -98,18 +110,32 @@ export default function QuoteRequest() {
     setSubmitting(true);
     try {
       const ticketCode = generateTicketCode();
-      const primaryLine = deviceLines[0] || {};
-      const childInfo = extractChildList(deviceLines);
-      const hasAnyDeviceDetail = deviceLines.some(
+      const hasDevices = !isConsulting || includeDevices;
+      const effectiveLines = hasDevices ? deviceLines : [];
+      const primaryLine = effectiveLines[0] || {};
+      const childInfo = extractChildList(effectiveLines);
+      const hasAnyDeviceDetail = hasDevices && effectiveLines.some(
         (l) => l.brand || l.model || l.cpu || l.ram || l.storage || l.imei || l.provider || l.managed === 'Parental'
       );
+      const normalizedObjectives = isConsulting
+        ? convertClientDraftsToObjectives(clientObjectives)
+        : [];
 
       let finalDescription = formData.description || '';
+      if (normalizedObjectives.length > 0) {
+        finalDescription +=
+          (finalDescription ? '\n\n' : '') +
+          '--- Client Goals / Objectives ---\n' +
+          formatObjectivesSummaryText(normalizedObjectives, []);
+      }
       if (formData.landlineProvider) {
-        finalDescription += `\n\n--- Landline Service Details ---\nLandline Provider: ${formData.landlineProvider}`;
+        finalDescription += `${finalDescription ? '\n\n' : ''}--- Landline Service Details ---\nLandline Provider: ${formData.landlineProvider}`;
       }
       if (hasAnyDeviceDetail) {
-        finalDescription += `\n\n--- Per-Line Device & Service Details ---\n${deviceLines.map((l, idx) => formatDeviceLineSummaryText(l, idx)).join('\n')}`;
+        finalDescription += `${finalDescription ? '\n\n' : ''}--- Per-Line Device & Service Details ---\n${effectiveLines.map((l, idx) => formatDeviceLineSummaryText(l, idx)).join('\n')}`;
+      }
+      if (!finalDescription.trim()) {
+        finalDescription = `Request for ${formData.service || 'General Information'}`;
       }
 
       await insertQuote({
@@ -119,28 +145,31 @@ export default function QuoteRequest() {
         address: formData.address ? formData.address.trim() : null,
         service: formData.service,
         request_type: formData.requestType,
-        device_type: primaryLine.type || null,
-        brand: primaryLine.brand || null,
-        model: primaryLine.model || null,
-        os: primaryLine.os || null,
+        device_type: hasDevices ? (primaryLine.type || null) : 'None / Consulting',
+        brand: hasDevices ? (primaryLine.brand || null) : null,
+        model: hasDevices ? (primaryLine.model || null) : null,
+        os: hasDevices ? (primaryLine.os || null) : null,
         priority: formData.priority,
         preferred_contact: formData.preferredContact,
         snap_medicaid: formData.snapMedicaid,
         hardship_financing: formData.hardshipFinancing,
         hardship_details: formData.hardshipDetails || null,
         description: finalDescription,
-        eligible_for_unlock: deviceLines.some((l) => isMobileDeviceType(l.type)) && formData.eligibleForUnlock === 'yes',
+        eligible_for_unlock: hasDevices && effectiveLines.some((l) => isMobileDeviceType(l.type)) && formData.eligibleForUnlock === 'yes',
         ticket_code: ticketCode,
         intake: {
-          lines: deviceLines,
+          hasDevices,
+          lines: effectiveLines,
           childInfo,
           landlineProvider: formData.landlineProvider || null,
+          objectives: normalizedObjectives,
+          resources: [],
         },
       });
 
       await syncDevicesToClientProfile(
         user?.email || formData.email,
-        deviceLines,
+        effectiveLines,
         {
           name: formData.name.trim(),
           phone: formData.phone.trim(),
@@ -165,7 +194,9 @@ export default function QuoteRequest() {
     }
   };
 
-  const showUnlockQuestion = deviceLines.some((l) => isMobileDeviceType(l.type));
+  const showUnlockQuestion =
+    (!isConsulting || includeDevices) &&
+    deviceLines.some((l) => isMobileDeviceType(l.type));
 
   return (
     <div className="quote-page page-container animate-fade-in">
@@ -292,15 +323,49 @@ export default function QuoteRequest() {
             </div>
           )}
 
-          {/* ─── Device Details (Dynamic by Device Type) ─── */}
-          <div className="device-info-section mt-4 mb-4">
-            <DeviceLineEditor
-              lines={deviceLines}
-              onChange={setDeviceLines}
-              title="Device & Line Details (Optional)"
-              subtitle="Fields adapt automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/drives/ports/networking)."
+          {isConsulting && (
+            <ClientObjectivesIntake
+              objectives={clientObjectives}
+              onChange={setClientObjectives}
+              required={false}
             />
-          </div>
+          )}
+
+          {/* ─── Device Details (Dynamic by Device Type) ─── */}
+          {isConsulting ? (
+            <div className="consulting-devices-toggle-box mt-4 mb-4 animate-fade-in">
+              <label className="checkbox-label" style={{ marginBottom: includeDevices ? '1rem' : 0 }}>
+                <input
+                  type="checkbox"
+                  checked={includeDevices}
+                  onChange={(e) => setIncludeDevices(e.target.checked)}
+                />
+                <span>
+                  Are any devices (phone, tablet, computer) involved right now?{' '}
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
+                    (Optional — leave unchecked if not applicable)
+                  </span>
+                </span>
+              </label>
+              {includeDevices && (
+                <DeviceLineEditor
+                  lines={deviceLines}
+                  onChange={setDeviceLines}
+                  title="Device & Line Details (Optional)"
+                  subtitle="Fields adapt automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/drives/ports/networking)."
+                />
+              )}
+            </div>
+          ) : (
+            <div className="device-info-section mt-4 mb-4">
+              <DeviceLineEditor
+                lines={deviceLines}
+                onChange={setDeviceLines}
+                title="Device & Line Details (Optional)"
+                subtitle="Fields adapt automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/drives/ports/networking)."
+              />
+            </div>
+          )}
 
           {/* ─── Unlock Eligibility (Smartphones/Tablets only) ─── */}
           {showUnlockQuestion && (

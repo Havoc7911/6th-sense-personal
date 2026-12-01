@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
@@ -45,6 +45,12 @@ import {
   calculateAgeFromDob,
   mergeDeviceLists,
 } from '../lib/deviceSchema';
+import {
+  getTicketObjectives,
+  getTicketResources,
+  CLIENT_TIER_DISPLAY,
+} from '../lib/consultingSchema';
+import { generateConsultingActionPlanPrint } from '../lib/consultingExport';
 import Skeleton from '../components/Skeleton';
 import './ClientPortal.css';
 
@@ -330,9 +336,12 @@ export default function ClientDashboard() {
 
   const getTicketLines = (ticket) => {
     if (!ticket) return [];
+    const hasNoDevices =
+      ticket.intake?.hasDevices === false || ticket.device_type === 'None / Consulting';
     if (Array.isArray(ticket.intake?.lines) && ticket.intake.lines.length > 0) {
       return ticket.intake.lines.map((l, i) => normalizeDeviceLine(l, i));
     }
+    if (hasNoDevices) return [];
     return [normalizeDeviceLine({
       type: ticket.device_type || 'Smartphone',
       brand: ticket.brand || '',
@@ -348,9 +357,12 @@ export default function ClientDashboard() {
 
   const getQuoteLines = (quote) => {
     if (!quote) return [];
+    const hasNoDevices =
+      quote.intake?.hasDevices === false || quote.device_type === 'None / Consulting';
     if (Array.isArray(quote.intake?.lines) && quote.intake.lines.length > 0) {
       return quote.intake.lines.map((l, i) => normalizeDeviceLine(l, i));
     }
+    if (hasNoDevices) return [];
     if (quote.device_type || quote.brand || quote.model || quote.os) {
       return [normalizeDeviceLine({
         type: quote.device_type || 'Smartphone',
@@ -901,8 +913,116 @@ export default function ClientDashboard() {
                     {/* Device Details Card */}
                     <div className="p-6 glass-panel" style={{ border: '1px solid rgba(255,255,255,0.05)', borderRadius: '12px' }}>
                       <h3 className="flex items-center gap-2 mb-5 text-lg font-semibold"><Smartphone size={20} style={{color:'var(--primary)'}}/> Device &amp; Line Details</h3>
-                      <DeviceLineDisplay lines={getTicketLines(ticket)} />
+                      <DeviceLineDisplay lines={getTicketLines(ticket)} emptyText="No devices listed for this consulting request." />
                     </div>
+
+                    {/* Client Goals, Action Steps & Required Resources */}
+                    {(() => {
+                      const visibleObjectives = getTicketObjectives(ticket).filter((o) => o.clientVisible !== false);
+                      const ticketResources = getTicketResources(ticket);
+                      if (visibleObjectives.length === 0 && ticketResources.length === 0) return null;
+                      return (
+                        <div className="p-6 glass-panel client-action-plan-card" style={{ border: '1px solid rgba(255,107,0,0.2)', borderRadius: '12px' }}>
+                          <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
+                            <h3 className="flex items-center gap-2 text-lg font-semibold" style={{ margin: 0 }}>
+                              <Target size={20} style={{ color: 'var(--primary)' }} /> Your Goals, Steps &amp; Needed Items
+                            </h3>
+                            <button
+                              type="button"
+                              className="button secondary small-btn"
+                              onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
+                            >
+                              <Printer size={14} /> Print / Save Action Plan
+                            </button>
+                          </div>
+
+                          {visibleObjectives.length > 0 && (
+                            <div className="flex flex-col gap-3 mb-4">
+                              {visibleObjectives.map((obj) => (
+                                <div key={obj.id} className="client-portal-obj-card">
+                                  <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="obj-code-pill">{obj.code}</span>
+                                      <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>
+                                        {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
+                                      </span>
+                                    </div>
+                                    <span className="status-badge" style={{ fontSize: '0.72rem', padding: '0.15rem 0.55rem' }}>{obj.status}</span>
+                                  </div>
+                                  <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#f8fafc', marginTop: '0.3rem' }}>{obj.title}</div>
+                                  {obj.description && (
+                                    <div className="text-sm text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
+                                  )}
+                                  <div className="text-xs text-muted mt-2 flex gap-4 flex-wrap">
+                                    <span>Handled by: <strong style={{ color: '#e2e8f0' }}>{obj.assignedTo || 'Technician'}</strong></span>
+                                    {obj.dueDate && <span>Target Date: <strong style={{ color: '#e2e8f0' }}>{obj.dueDate}</strong></span>}
+                                  </div>
+                                  {(obj.steps || []).length > 0 && (
+                                    <div className="obj-steps-box" style={{ marginTop: '0.65rem' }}>
+                                      <div className="obj-steps-header">Action Steps</div>
+                                      {obj.steps.map((s) => (
+                                        <div key={s.id} className={`obj-step-row ${s.completed ? 'completed' : ''}`}>
+                                          <span className="obj-step-check" style={{ cursor: 'default' }}>
+                                            {s.completed ? <CheckCircle size={15} /> : <Circle size={15} />}
+                                          </span>
+                                          <div className="obj-step-content">
+                                            <div className="obj-step-title-line">
+                                              <span className="obj-step-num">Step {s.order}:</span>
+                                              <span className="obj-step-title">{s.title}</span>
+                                              <span className="obj-step-owner">{s.assignedTo || 'Technician'}</span>
+                                            </div>
+                                            {s.instructions && <div className="obj-step-inst">{s.instructions}</div>}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {ticketResources.length > 0 && (
+                            <div>
+                              <h4 className="flex items-center gap-2 text-sm font-semibold mb-2" style={{ color: '#38bdf8' }}>
+                                <Package size={15} /> Required Resources &amp; Preparation Checklist
+                              </h4>
+                              <div className="flex flex-col gap-2">
+                                {ticketResources.map((r) => {
+                                  const isUrl = /^https?:\/\//i.test(r.contactOrLocation || '');
+                                  return (
+                                    <div key={r.id} className="res-card" style={{ padding: '0.7rem 0.85rem' }}>
+                                      <div className="flex justify-between items-center gap-2 flex-wrap">
+                                        <div className="flex items-center gap-2">
+                                          <span className="obj-code-pill res">{r.code}</span>
+                                          <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{r.name}</strong>
+                                        </div>
+                                        <span className="res-cat-badge">{r.status}</span>
+                                      </div>
+                                      <div className="text-xs text-muted mt-1">
+                                        {r.category} • Responsible: <strong style={{ color: '#e2e8f0' }}>{r.assignedTo || 'Client'}</strong>
+                                      </div>
+                                      {r.contactOrLocation && (
+                                        <div className="text-xs mt-1">
+                                          {isUrl ? (
+                                            <a href={r.contactOrLocation} target="_blank" rel="noreferrer" className="res-link">
+                                              <ExternalLink size={11} /> {r.contactOrLocation}
+                                            </a>
+                                          ) : (
+                                            <span style={{ color: '#cbd5e1' }}>Where / Contact: {r.contactOrLocation}</span>
+                                          )}
+                                        </div>
+                                      )}
+                                      {r.notes && <div className="text-xs text-muted mt-1">{r.notes}</div>}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     
                     {/* Service Log Card */}
                     {ticket.summary && (
@@ -1089,8 +1209,35 @@ export default function ClientDashboard() {
 
                 {/* Device & Line Details */}
                 <div style={{ marginBottom: '1.5rem' }}>
-                  <DeviceLineDisplay lines={getQuoteLines(q)} emptyText="No device details provided." />
+                  <DeviceLineDisplay lines={getQuoteLines(q)} emptyText="No devices listed for this request." />
                 </div>
+
+                {/* Submitted Goals / Objectives */}
+                {(() => {
+                  const quoteObjs = getTicketObjectives(q).filter((o) => o.clientVisible !== false);
+                  if (quoteObjs.length === 0) return null;
+                  return (
+                    <div style={{ padding: '1rem', background: 'rgba(255,107,0,0.06)', border: '1px solid rgba(255,107,0,0.2)', borderRadius: '8px', marginBottom: '1.5rem' }}>
+                      <strong style={{ color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.65rem' }}>
+                        <Target size={16} /> Your Goals &amp; Objectives
+                      </strong>
+                      <div className="flex flex-col gap-2">
+                        {quoteObjs.map((obj) => (
+                          <div key={obj.id} className="client-portal-obj-card">
+                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                              <span className="obj-code-pill">{obj.code}</span>
+                              <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>
+                                {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
+                              </span>
+                            </div>
+                            <div style={{ fontWeight: 600, color: '#f8fafc' }}>{obj.title}</div>
+                            {obj.description && <div className="text-xs text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Details Grid */}
                 <div className="grid grid-cols-2 gap-4 mb-6" style={{ fontSize: '0.9rem' }}>
@@ -1100,12 +1247,19 @@ export default function ClientDashboard() {
                 </div>
 
                 {/* Description */}
-                {q.description && (
-                  <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', marginBottom: '1.5rem' }}>
-                    <strong className="text-muted" style={{ display: 'block', marginBottom: '0.5rem' }}>Description</strong>
-                    <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{q.description}</p>
-                  </div>
-                )}
+                {q.description && (() => {
+                  const cleanedDesc = q.description
+                    .replace(/--- Client Goals \/ Objectives ---[\s\S]*?(?=---|$)/i, '')
+                    .replace(/--- Per-Line Device & Service Details ---[\s\S]*$/i, '')
+                    .trim();
+                  if (!cleanedDesc) return null;
+                  return (
+                    <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', marginBottom: '1.5rem' }}>
+                      <strong className="text-muted" style={{ display: 'block', marginBottom: '0.5rem' }}>Description</strong>
+                      <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{cleanedDesc}</p>
+                    </div>
+                  );
+                })()}
 
                 {/* Tech Response */}
                 {q.tech_response && (
@@ -1169,12 +1323,37 @@ export default function ClientDashboard() {
               
               {!editingIntake ? (
                 <div>
+                  {(() => {
+                    const intakeObjs = getTicketObjectives(ticket).filter((o) => o.clientVisible !== false);
+                    if (intakeObjs.length === 0) return null;
+                    return (
+                      <div className="mb-6">
+                        <label className="text-muted block text-sm mb-2">Your Goals &amp; Objectives</label>
+                        <div className="flex flex-col gap-2">
+                          {intakeObjs.map((obj) => (
+                            <div key={obj.id} className="client-portal-obj-card">
+                              <div className="flex items-center gap-2 flex-wrap mb-1">
+                                <span className="obj-code-pill">{obj.code}</span>
+                                <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>
+                                  {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
+                                </span>
+                              </div>
+                              <div style={{ fontWeight: 600, color: '#f8fafc' }}>{obj.title}</div>
+                              {obj.description && <div className="text-xs text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="mb-6">
-                    <DeviceLineDisplay lines={getTicketLines(ticket)} />
+                    <DeviceLineDisplay lines={getTicketLines(ticket)} emptyText="No devices listed for this consulting request." />
                   </div>
                   <div className="mb-6">
                     <label className="text-muted block text-sm">Notes</label>
-                    <div style={{whiteSpace:'pre-wrap'}}>{ticket.notes || '—'}</div>
+                    <div style={{whiteSpace:'pre-wrap'}}>
+                      {(ticket.notes || '').replace(/--- Client Goals \/ Objectives ---[\s\S]*?(?=---|$)/i, '').trim() || '—'}
+                    </div>
                   </div>
                   <button onClick={() => startEditIntake(ticket)} className="button">Edit Information</button>
                 </div>

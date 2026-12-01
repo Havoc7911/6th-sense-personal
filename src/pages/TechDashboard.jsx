@@ -12,6 +12,7 @@ import DeviceLineEditor from '../components/DeviceLineEditor';
 import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import ServiceLogPanel from '../components/ServiceLogPanel';
 import FinancialCredentialFields from '../components/FinancialCredentialFields';
+import ConsultingObjectivesPanel from '../components/ConsultingObjectivesPanel';
 import {
   createEmptyFinancialCredential,
   isFinancialCredential,
@@ -291,9 +292,14 @@ function parseIntakeData(ticket) {
   const notes = ticket.intake?.notes || ticket.raw?.notes || '';
 
   let lines = [];
+  const hasNoDevices =
+    rawIntake.hasDevices === false ||
+    ticket.intake?.deviceType === 'None / Consulting' ||
+    ticket.raw?.device_type === 'None / Consulting';
+
   if (Array.isArray(rawIntake.lines) && rawIntake.lines.length > 0) {
     lines = rawIntake.lines.map((l, i) => normalizeDeviceLine(l, i));
-  } else {
+  } else if (!hasNoDevices) {
     lines = [normalizeDeviceLine({
       id: 1,
       type: ticket.intake?.deviceType || ticket.raw?.device_type || 'Smartphone',
@@ -338,6 +344,13 @@ function parseIntakeData(ticket) {
   let portingDetails = null;
   let auditDetails = null;
   let cleanNotes = notes;
+
+  if (notes.includes('--- Client Goals / Objectives ---')) {
+    const objMatch = notes.match(/--- Client Goals \/ Objectives ---[\s\S]*?(?=---|$)/);
+    if (objMatch) {
+      cleanNotes = cleanNotes.replace(objMatch[0], '');
+    }
+  }
 
   if (notes.includes('--- Mobile Service Details ---') || notes.includes('--- Porting Details ---')) {
     const portMatch = notes.match(/--- (?:Mobile Service Details|Porting Details) ---([\s\S]*?)(?=---|$)/);
@@ -1208,6 +1221,24 @@ export default function TechDashboard() {
     }
   };
 
+  const handleSaveConsultingPlan = async (nextObjectives, nextResources) => {
+    if (!selectedTicket) return;
+    try {
+      const nextIntake = {
+        ...(selectedTicket.raw?.intake || {}),
+        objectives: nextObjectives,
+        resources: nextResources,
+      };
+      const updated = await updateTicketInfo(selectedTicket.id, { intake: nextIntake });
+      const mapped = mapRowToTicket(updated);
+      setSelectedTicket(mapped);
+      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+    } catch (err) {
+      alert(err.message || 'Could not save objectives and resources');
+      throw err;
+    }
+  };
+
   const handleSaveIntake = async (e) => {
     e.preventDefault();
     setSavingIntake(true);
@@ -1840,6 +1871,16 @@ export default function TechDashboard() {
                     {!editingIntake ? (
                       (() => {
                         const parsed = parseIntakeData(selectedTicket);
+                        if (parsed.lines.length === 0) {
+                          return (
+                            <div className="info-list">
+                              <div className="info-item">
+                                <label>Devices Attached</label>
+                                <p className="text-sm text-muted">No devices attached (Consulting / Custom)</p>
+                              </div>
+                            </div>
+                          );
+                        }
                         const primary = parsed.lines[0] || {};
                         const isComp = isComputerDeviceType(primary.type);
                         return (
@@ -2056,6 +2097,7 @@ export default function TechDashboard() {
                             lines={parsed.lines}
                             copiedFieldId={copiedFieldId}
                             onCopy={handleCopyText}
+                            emptyText="No devices attached to this consulting/custom ticket."
                           />
 
                           {/* Porting Details Card if present */}
@@ -2094,6 +2136,12 @@ export default function TechDashboard() {
                       );
                     })()}
                   </div>
+
+                  {/* Row 2B: Consulting Objectives & Required Resources */}
+                  <ConsultingObjectivesPanel
+                    ticket={selectedTicket}
+                    onSave={handleSaveConsultingPlan}
+                  />
 
                   {/* Credentials (Tabular, Editable & Addable) */}
                   <div className="detail-panel glass-panel">

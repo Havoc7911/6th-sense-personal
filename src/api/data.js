@@ -114,14 +114,17 @@ export async function updateQuote(quoteId, updates) {
 
 export async function convertQuoteToTicket(quote, ticketCode) {
   const quoteIntake = quote.intake || {};
-  const lines = Array.isArray(quoteIntake.lines) && quoteIntake.lines.length > 0
-    ? quoteIntake.lines
-    : [{
-        type: quote.device_type || 'Smartphone',
-        brand: quote.brand || '',
-        model: quote.model || '',
-        os: quote.os || '',
-      }];
+  const hasDevices = quoteIntake.hasDevices !== false && quote.device_type !== 'None / Consulting';
+  const lines = !hasDevices
+    ? []
+    : Array.isArray(quoteIntake.lines) && quoteIntake.lines.length > 0
+      ? quoteIntake.lines
+      : [{
+          type: quote.device_type || 'Smartphone',
+          brand: quote.brand || '',
+          model: quote.model || '',
+          os: quote.os || '',
+        }];
   const primary = lines[0] || {};
   const childInfo = extractChildList(lines, quoteIntake.childInfo || []);
 
@@ -132,18 +135,18 @@ export async function convertQuoteToTicket(quote, ticketCode) {
     address: quote.address || null,
     job_type: quote.service || null,
     service: quote.service || null,
-    device_type: primary.type || quote.device_type || 'Unknown',
-    brand: primary.brand || quote.brand || 'Unknown',
-    os: primary.os || quote.os || 'Unknown',
-    imei: primary.imei || null,
-    imei2: primary.imei2 || null,
-    iccid: primary.iccid || null,
-    iccid2: primary.iccid2 || null,
-    provider: primary.provider || null,
+    device_type: hasDevices ? (primary.type || quote.device_type || 'Unknown') : 'None / Consulting',
+    brand: hasDevices ? (primary.brand || quote.brand || 'Unknown') : 'N/A',
+    os: hasDevices ? (primary.os || quote.os || 'Unknown') : 'N/A',
+    imei: hasDevices ? (primary.imei || null) : null,
+    imei2: hasDevices ? (primary.imei2 || null) : null,
+    iccid: hasDevices ? (primary.iccid || null) : null,
+    iccid2: hasDevices ? (primary.iccid2 || null) : null,
+    provider: hasDevices ? (primary.provider || null) : null,
     snap_medicaid: quote.snap_medicaid || null,
     hardship_financing: quote.hardship_financing || false,
     hardship_details: quote.hardship_details || null,
-    eligible_for_unlock: quote.eligible_for_unlock || false,
+    eligible_for_unlock: hasDevices ? (quote.eligible_for_unlock || false) : false,
     notes: `Converted from Information Request (${quote.ticket_code || ''}). Original Description: ${quote.description || ''}`,
     credentials: [],
     status: 'Pending',
@@ -151,10 +154,11 @@ export async function convertQuoteToTicket(quote, ticketCode) {
     ticket_code: ticketCode,
     intake: {
       ...quoteIntake,
-      deviceType: primary.type || quote.device_type || 'Unknown',
-      brand: primary.brand || quote.brand || '',
-      model: primary.model || quote.model || '',
-      os: primary.os || quote.os || '',
+      hasDevices,
+      deviceType: hasDevices ? (primary.type || quote.device_type || 'Unknown') : 'None / Consulting',
+      brand: hasDevices ? (primary.brand || quote.brand || '') : '',
+      model: hasDevices ? (primary.model || quote.model || '') : '',
+      os: hasDevices ? (primary.os || quote.os || '') : '',
       lines,
       childInfo,
       authorizationStatus: quote.accepted_at ? 'Authorized' : 'Pending Authorization',

@@ -1,5 +1,6 @@
 const JOB_TYPE_MAP = {
-  'consulting':            'Consulting',
+  'consulting':            'Consulting/Custom',
+  'other':                 'Other / Custom',
   'cost-saving-audit':     'Cost-Saving Audit',
   'content-creation':      'Content Creation/Editing',
   'ai-prompt-engineering': 'AI & Prompt Engineering',

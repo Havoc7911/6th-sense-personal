@@ -14,6 +14,13 @@ import { generateTicketCode } from '../lib/ticketCode';
 import { useAuth } from '../context/AuthContext.jsx';
 import DeviceLineEditor from '../components/DeviceLineEditor';
 import FinancialCredentialFields from '../components/FinancialCredentialFields';
+import ClientObjectivesIntake from '../components/ClientObjectivesIntake';
+import {
+  isConsultingService,
+  createClientObjectiveDraft,
+  convertClientDraftsToObjectives,
+  formatObjectivesSummaryText,
+} from '../lib/consultingSchema';
 import {
   STANDARD_CREDENTIAL_TYPES,
   FINANCIAL_CREDENTIAL_OPTION,
@@ -110,6 +117,10 @@ export default function IntakeForm() {
   });
 
   const [credentials, setCredentials] = useState([createInitialCredential('Device screen lock PIN')]);
+  const [clientObjectives, setClientObjectives] = useState([createClientObjectiveDraft()]);
+  const [includeDevices, setIncludeDevices] = useState(false);
+
+  const isConsulting = isConsultingService(formData.serviceType);
 
   // Pre-select service from URL params
   useEffect(() => {
@@ -135,8 +146,26 @@ export default function IntakeForm() {
           os: params.get('os') || l.os
         } : l)
       }));
+      setIncludeDevices(true);
     }
   }, [location]);
+
+  // When switching to Consulting/Custom, keep device & credential entry optional
+  useEffect(() => {
+    if (!isConsulting) return;
+    setCredentials((prev) => {
+      if (
+        prev.length === 1 &&
+        prev[0].type === 'Device screen lock PIN' &&
+        !prev[0].username &&
+        !prev[0].password &&
+        !prev[0].accountName
+      ) {
+        return [];
+      }
+      return prev;
+    });
+  }, [isConsulting]);
 
   // Pre-fill from client profile when signed in
   useEffect(() => {
@@ -169,6 +198,7 @@ export default function IntakeForm() {
               lines: profile.devices.map((d, i) => normalizeDeviceLine(d, i)),
             };
           });
+          setIncludeDevices(true);
         }
       })
       .catch(() => {});
@@ -284,14 +314,28 @@ export default function IntakeForm() {
     }
     setSubmitting(true);
     try {
-      const primaryLine = auditData.lines[0] || {};
-      const primaryIsMobile = isMobileDeviceType(primaryLine.type);
+      const hasDevices = !isConsulting || includeDevices;
+      const effectiveLines = hasDevices ? auditData.lines : [];
+      const primaryLine = effectiveLines[0] || {};
+      const primaryIsMobile = hasDevices && isMobileDeviceType(primaryLine.type);
       const primaryProvider = primaryIsMobile
         ? ((primaryLine.provider === 'Other' ? primaryLine.otherProvider : primaryLine.provider) || null)
         : null;
       const ticketCode = generateTicketCode();
-      const childInfo = extractChildList(auditData.lines);
-      const credPayload = credentials.map((c) => {
+      const childInfo = extractChildList(effectiveLines);
+      const normalizedObjectives = isConsulting
+        ? convertClientDraftsToObjectives(clientObjectives)
+        : [];
+      const filteredCreds = credentials.filter((c) => {
+        if (!isConsulting) return true;
+        if (isFinancialCredential(c)) return true;
+        return Boolean(
+          String(c.username || '').trim() ||
+          String(c.password || '').trim() ||
+          String(c.accountName || '').trim()
+        );
+      });
+      const credPayload = filteredCreds.map((c) => {
         if (isFinancialCredential(c)) {
           const title = getFinancialDisplayTitle(c);
           return {
@@ -317,6 +361,12 @@ export default function IntakeForm() {
       });
       const isMobileSvc = ['switch-carriers', 'psim-esim-install', 'activate-mobile', 'carrier-unlocking', 'number-porting'].includes(formData.serviceType);
       let finalNotes = formData.notes || '';
+      if (normalizedObjectives.length > 0) {
+        finalNotes +=
+          (finalNotes ? '\n\n' : '') +
+          '--- Client Goals / Objectives ---\n' +
+          formatObjectivesSummaryText(normalizedObjectives, []);
+      }
       if (isMobileSvc) {
         const mobileDetails = [];
         if (formData.servicePin) mobileDetails.push(`Service PIN/Passcode: ${formData.servicePin}`);
@@ -361,10 +411,11 @@ export default function IntakeForm() {
 
       // Add line details for all forms if present
       if (
-        auditData.lines.length > 0 &&
+        hasDevices &&
+        effectiveLines.length > 0 &&
         (primaryLine.brand || primaryLine.model || primaryLine.imei || primaryLine.provider || primaryLine.cpu || primaryLine.ram || primaryLine.storage)
       ) {
-        const lineDetails = auditData.lines.map((l, idx) => formatDeviceLineSummaryText(l, idx));
+        const lineDetails = effectiveLines.map((l, idx) => formatDeviceLineSummaryText(l, idx));
         finalNotes += (finalNotes ? '\n\n' : '') + '--- Per-Line Device & Service Details ---\n' + lineDetails.join('\n');
       }
 
@@ -377,9 +428,9 @@ export default function IntakeForm() {
         address: formData.address ? formData.address.trim() : null,
         job_type: formData.serviceType,
         service: formData.serviceType,
-        device_type: primaryLine.type || 'Unknown',
-        brand: primaryLine.brand || 'Unknown',
-        os: primaryLine.os || 'Unknown',
+        device_type: hasDevices ? (primaryLine.type || 'Unknown') : 'None / Consulting',
+        brand: hasDevices ? (primaryLine.brand || 'Unknown') : 'N/A',
+        os: hasDevices ? (primaryLine.os || 'Unknown') : 'N/A',
         imei: primaryIsMobile ? (primaryLine.imei || null) : null,
         imei2: primaryIsMobile ? (primaryLine.imei2 || null) : null,
         iccid: primaryIsMobile ? (primaryLine.iccid || null) : null,
@@ -398,18 +449,21 @@ export default function IntakeForm() {
         intake: {
           ...formData,
           ...auditData,
-          deviceType: primaryLine.type,
-          brand: primaryLine.brand,
-          model: primaryLine.model,
-          os: primaryLine.os,
+          hasDevices,
+          deviceType: hasDevices ? primaryLine.type : 'None / Consulting',
+          brand: hasDevices ? primaryLine.brand : '',
+          model: hasDevices ? primaryLine.model : '',
+          os: hasDevices ? primaryLine.os : '',
           provider: primaryProvider,
           imei: primaryIsMobile ? primaryLine.imei : null,
           imei2: primaryIsMobile ? primaryLine.imei2 : null,
           iccid: primaryIsMobile ? primaryLine.iccid : null,
           iccid2: primaryIsMobile ? primaryLine.iccid2 : null,
           credentials: credPayload,
-          lines: auditData.lines,
+          lines: effectiveLines,
           childInfo,
+          objectives: normalizedObjectives,
+          resources: [],
           authorizationStatus: isAudit ? 'Pending Authorization' : 'Not Required',
         }
       });
@@ -417,7 +471,7 @@ export default function IntakeForm() {
       // Sync devices & contact info to client_profiles if registered/signed in
       await syncDevicesToClientProfile(
         user?.email || formData.email,
-        auditData.lines,
+        effectiveLines,
         {
           name: formData.name.trim(),
           phone: formData.phone.trim(),
@@ -444,6 +498,7 @@ export default function IntakeForm() {
 
   const showUnlockQuestion =
     formData.serviceType === 'carrier-unlocking' &&
+    (!isConsulting || includeDevices) &&
     auditData.lines.some((l) => isMobileDeviceType(l.type));
   const isMobileSvc = ['switch-carriers', 'psim-esim-install', 'activate-mobile', 'carrier-unlocking', 'number-porting'].includes(formData.serviceType);
   
@@ -476,7 +531,9 @@ export default function IntakeForm() {
   return (
     <div className="intake-page page-container animate-fade-in">
       <div className="section-header">
-        <h1 className="section-title">Device Intake Form</h1>
+        <h1 className="section-title">
+          {isConsulting ? 'Consulting & Custom Service Intake' : 'Device Intake Form'}
+        </h1>
         
         {selectedServiceInfo && selectedServiceInfo.detail && (
           <div className="animate-fade-in" style={{
@@ -507,7 +564,11 @@ export default function IntakeForm() {
           </div>
         )}
 
-        <p className="subtitle" style={{ marginTop: selectedServiceInfo ? '0' : '1rem' }}>Please provide comprehensive details about the device for our technicians.</p>
+        <p className="subtitle" style={{ marginTop: selectedServiceInfo ? '0' : '1rem' }}>
+          {isConsulting
+            ? 'Tell us what you would like help with in your own words, plus any devices involved if applicable.'
+            : 'Please provide comprehensive details about the device for our technicians.'}
+        </p>
       </div>
 
       <div className="intake-container glass-panel">
@@ -552,7 +613,7 @@ export default function IntakeForm() {
                     ))}
                   </optgroup>
                 ))}
-                <option value="other">Other</option>
+                <option value="other">Other / Custom</option>
               </select>
             </div>
           </div>
@@ -624,12 +685,46 @@ export default function IntakeForm() {
             </div>
           )}
 
-          <DeviceLineEditor
-            lines={auditData.lines}
-            onChange={(nextLines) => updateAudit('lines', nextLines)}
-            title="Device & Line Inventory"
-            subtitle="Fields adjust automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/storage/ports/networking)."
-          />
+          {isConsulting && (
+            <ClientObjectivesIntake
+              objectives={clientObjectives}
+              onChange={setClientObjectives}
+              required={true}
+            />
+          )}
+
+          {isConsulting ? (
+            <div className="consulting-devices-toggle-box animate-fade-in">
+              <label className="checkbox-label" style={{ marginBottom: includeDevices ? '1rem' : 0 }}>
+                <input
+                  type="checkbox"
+                  checked={includeDevices}
+                  onChange={(e) => setIncludeDevices(e.target.checked)}
+                />
+                <span>
+                  Are any devices (phone, tablet, computer) involved right now?{' '}
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
+                    (Leave unchecked if you don&apos;t have a device yet or this isn&apos;t about a specific device)
+                  </span>
+                </span>
+              </label>
+              {includeDevices && (
+                <DeviceLineEditor
+                  lines={auditData.lines}
+                  onChange={(nextLines) => updateAudit('lines', nextLines)}
+                  title="Devices Involved (Optional)"
+                  subtitle="Add any phone, tablet, or computer involved in this consulting request."
+                />
+              )}
+            </div>
+          ) : (
+            <DeviceLineEditor
+              lines={auditData.lines}
+              onChange={(nextLines) => updateAudit('lines', nextLines)}
+              title="Device & Line Inventory"
+              subtitle="Fields adjust automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/storage/ports/networking)."
+            />
+          )}
 
           {/* ─── Unlock Eligibility ─── */}
           {showUnlockQuestion && (
@@ -668,7 +763,17 @@ export default function IntakeForm() {
                 </button>
               </div>
             </div>
-            <p className="helper-text">Add any passwords, PINs, accounts, or financial/pay app details needed to service the device or assist with your request.</p>
+            <p className="helper-text">
+              {isConsulting
+                ? 'Optional — only add logins, PINs, or account info if you already know we will need them for your request.'
+                : 'Add any passwords, PINs, accounts, or financial/pay app details needed to service the device or assist with your request.'}
+            </p>
+            
+            {credentials.length === 0 && isConsulting && (
+              <div className="consulting-empty-creds">
+                No logins needed right now — you can add them above or share them later during your consultation.
+              </div>
+            )}
             
             {/* Suggested Credentials */}
             {(() => {
@@ -742,7 +847,7 @@ export default function IntakeForm() {
                         </span>
                       )}
                     </div>
-                    {credentials.length > 1 && (
+                    {(isConsulting || credentials.length > 1) && (
                       <button type="button" onClick={() => removeCredential(cred.id)} className="text-red-400 hover:text-red-300 icon-button" title="Remove Credential">
                         <Trash2 size={16} />
                       </button>

@@ -23,6 +23,7 @@ import {
   calculateAgeFromDob,
   isMobileDeviceType,
 } from '../lib/deviceSchema';
+import { getTicketObjectives } from '../lib/consultingSchema';
 import './TechDashboard.css';
 
 // Statuses that need action vs. resolved
@@ -268,6 +269,9 @@ export default function QuoteRequestsPanel() {
 
   const getQuoteLines = (quote) => {
     if (!quote) return [];
+    if (quote.intake?.hasDevices === false || quote.device_type === 'None / Consulting') {
+      return Array.isArray(quote.intake?.lines) ? quote.intake.lines.map((l, i) => normalizeDeviceLine(l, i)) : [];
+    }
     if (Array.isArray(quote.intake?.lines) && quote.intake.lines.length > 0) {
       return quote.intake.lines.map((l, i) => normalizeDeviceLine(l, i));
     }
@@ -664,6 +668,33 @@ export default function QuoteRequestsPanel() {
                 )}
               </div>
 
+              {(() => {
+                const quoteObjectives = getTicketObjectives(selectedQuote);
+                if (quoteObjectives.length === 0) return null;
+                return (
+                  <div className="detail-panel glass-panel">
+                    <h3 style={{ marginBottom: '0.75rem' }}>
+                      <ClipboardList size={18} className="panel-icon" /> Client Goals &amp; Objectives ({quoteObjectives.length})
+                    </h3>
+                    <div className="flex flex-col gap-2">
+                      {quoteObjectives.map((obj) => (
+                        <div key={obj.id} className="quote-objective-item">
+                          <div className="flex items-center gap-2 flex-wrap mb-1">
+                            <span className="obj-code-pill">{obj.code}</span>
+                            <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>{obj.tier}</span>
+                            <span className={`obj-origin-badge ${obj.origin === 'Client-Specified' ? 'obj-origin-client' : 'obj-origin-tech'}`}>{obj.origin}</span>
+                          </div>
+                          <div style={{ fontWeight: 600, color: '#f8fafc', fontSize: '0.92rem' }}>{obj.title}</div>
+                          {obj.description && (
+                            <div className="text-xs text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="detail-panel glass-panel description-panel">
                 <div className="flex justify-between items-center mb-4">
                   <h3><ClipboardList size={18} className="panel-icon" /> Request Description</h3>
@@ -679,7 +710,10 @@ export default function QuoteRequestsPanel() {
                 )}
                 {(() => {
                   const desc = selectedQuote.description || '';
-                  const stripped = desc.replace(/--- Per-Line Device & Service Details ---[\s\S]*$/i, '').trim();
+                  const stripped = desc
+                    .replace(/--- Client Goals \/ Objectives ---[\s\S]*?(?=---|$)/i, '')
+                    .replace(/--- Per-Line Device & Service Details ---[\s\S]*$/i, '')
+                    .trim();
                   return (
                     <div className="notes-box min-h-[100px]" style={{ whiteSpace: 'pre-wrap' }}>
                       {stripped || <span className="text-muted">No additional description provided.</span>}
