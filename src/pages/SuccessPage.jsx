@@ -11,9 +11,9 @@ function LookupResultCard({ lookupResult }) {
   const isTicket = lookupResult.type === 'ticket';
   return (
     <div className="animate-fade-in" style={{
-      background: 'rgba(255,255,255,0.03)',
-      border: '1px solid rgba(255,255,255,0.1)',
-      borderRadius: '10px',
+      background: '#0A0E17',
+      border: '1px solid rgba(191, 219, 254, 0.16)',
+      borderRadius: '12px',
       padding: '1.25rem',
       marginTop: '1rem',
       textAlign: 'left',
@@ -199,30 +199,30 @@ export default function SuccessPage() {
         )}
 
         {/* ── Action Buttons ── */}
-        <div className="flex flex-col sm:flex-row gap-3 justify-center" style={{ marginBottom: '2rem' }}>
-          <Link to="/" className="button secondary flex items-center gap-2 justify-center">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center', marginBottom: '2rem' }}>
+          <Link to="/" className="button secondary">
             <Home size={18} /> Back to Home
           </Link>
-          <Link to="/portal" className="button flex items-center gap-2 justify-center">
+          <Link to="/portal" className="button">
             <ArrowRight size={18} /> View My Requests
           </Link>
         </div>
 
         {/* ── Create Account CTA ── */}
         <div style={{
-          background: 'linear-gradient(135deg, rgba(255, 107, 0, 0.05), rgba(136, 136, 136, 0.05))',
-          border: '1px solid rgba(255, 107, 0, 0.2)',
+          background: 'rgba(37, 99, 235, 0.08)',
+          border: '1px solid rgba(191, 219, 254, 0.22)',
           borderRadius: '12px',
           padding: '1.5rem',
           marginBottom: '2rem',
           textAlign: 'left',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <UserPlus size={22} style={{ color: 'var(--primary)' }} />
+            <UserPlus size={22} style={{ color: '#93C5FD' }} />
             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>Create a Free Account</h3>
             <span style={{
               background: 'rgba(255, 107, 0, 0.15)',
-              color: 'var(--primary)',
+              color: 'var(--primary-hover)',
               padding: '2px 8px',
               borderRadius: '6px',
               fontSize: '0.7rem',
@@ -238,8 +238,8 @@ export default function SuccessPage() {
           </ul>
           <Link
             to="/portal"
-            className="button flex items-center gap-2 justify-center"
-            style={{ marginTop: '1rem', width: '100%', background: 'linear-gradient(135deg, #ff6b00, #ff8533)', color: '#000' }}
+            className="button"
+            style={{ marginTop: '1rem', width: '100%' }}
           >
             <UserPlus size={16} /> Create Account (Sign in via Email)
           </Link>
@@ -247,7 +247,7 @@ export default function SuccessPage() {
 
         {/* ── Lookup By Code ── */}
         <div style={{
-          borderTop: '1px solid rgba(255,255,255,0.1)',
+          borderTop: '1px solid rgba(191, 219, 254, 0.14)',
           paddingTop: '1.5rem',
           marginBottom: '1.5rem',
         }}>

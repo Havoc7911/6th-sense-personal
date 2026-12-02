@@ -1,3 +1,4 @@
+/* QuoteRequest.css — Satin Obsidian Form Layout */
 .quote-page {
   display: flex;
   flex-direction: column;
@@ -6,19 +7,26 @@
 
 .quote-header {
   text-align: center;
-  margin-bottom: 3rem;
+  margin-bottom: 2.25rem;
 }
 
-.quote-subtitle {
+.form-title {
+  font-size: 2.15rem;
+  margin-bottom: 0.5rem;
+}
+
+.quote-subtitle,
+.form-subtitle {
   color: var(--text-muted);
-  font-size: 1.125rem;
+  font-size: 1.05rem;
   max-width: 600px;
+  margin: 0 auto;
 }
 
 .quote-form-container {
   width: 100%;
-  max-width: 800px;
-  padding: 3rem;
+  max-width: 820px;
+  padding: 2.5rem;
 }
 
 .form-row {
@@ -44,25 +52,30 @@
 .submit-button {
   width: 100%;
   margin-top: 1.5rem;
-  padding: 1rem;
-  font-size: 1.125rem;
+  padding: 0.95rem;
+  font-size: 1rem;
 }
 
 @media (max-width: 640px) {
+  .quote-form-container {
+    padding: 1.5rem;
+  }
+
   .form-row {
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1.25rem;
   }
 }
 
 select.form-input {
   appearance: none;
-  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
   background-repeat: no-repeat;
   background-position: right 1rem center;
   background-size: 1em;
   padding-right: 2.5rem;
 }
+
 select.form-input option {
   background-color: var(--bg-dark);
   color: var(--text-main);

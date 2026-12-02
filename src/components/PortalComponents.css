@@ -20,9 +20,9 @@
 }
 
 .dev-card {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
+  background: #0A0E17;
+  border: 1px solid rgba(191, 219, 254, 0.16);
+  border-radius: 12px;
   overflow: hidden;
   margin-bottom: 1rem;
 }
@@ -38,8 +38,8 @@
   gap: 0.75rem;
   flex-wrap: wrap;
   padding: 0.75rem 1rem;
-  background: rgba(255, 255, 255, 0.04);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(191, 219, 254, 0.04);
+  border-bottom: 1px solid rgba(191, 219, 254, 0.12);
 }
 
 .dev-card-title {
@@ -48,7 +48,7 @@
   gap: 0.5rem;
   font-weight: 700;
   font-size: 0.9rem;
-  color: var(--primary);
+  color: #BFDBFE;
 }
 
 .dev-card-badges {
@@ -274,8 +274,8 @@
 }
 
 .slog-pill-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(191, 219, 254, 0.16);
+  background: #0B101C;
   color: var(--text-muted);
   font-size: 0.75rem;
   font-weight: 600;
@@ -287,13 +287,13 @@
 
 .slog-pill-btn:hover {
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.25);
+  border-color: rgba(191, 219, 254, 0.36);
 }
 
 .slog-pill-btn.active {
-  background: rgba(255, 107, 0, 0.18);
-  color: var(--primary);
-  border-color: rgba(255, 107, 0, 0.45);
+  background: rgba(37, 99, 235, 0.22);
+  color: #DBEAFE;
+  border-color: rgba(147, 197, 253, 0.55);
 }
 
 .slog-list {
@@ -309,11 +309,11 @@
   align-items: stretch;
   gap: 1rem;
   padding: 0.95rem 1.05rem;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  border: 1px solid rgba(191, 219, 254, 0.16);
   border-left-width: 4px;
-  background: rgba(15, 15, 18, 0.65);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  background: #0A0E17;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .slog-card:hover {
@@ -469,9 +469,9 @@
 
 .slog-composer {
   padding: 1rem 1.1rem;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: #0A0E17;
+  border: 1px solid rgba(191, 219, 254, 0.16);
 }
 
 .slog-composer-top {

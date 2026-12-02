@@ -1662,10 +1662,14 @@ export default function TechDashboard() {
     <div className="tech-dashboard animate-fade-in">
       <div className="tech-sidebar">
         <div className="tech-profile">
-          <div className="avatar tech-avatar">T</div>
+          <img src="/logo.png" alt="6th Sense Personal" className="tech-brand-emblem" />
           <div>
-            <h3>Tech Portal</h3>
-            <p className="text-muted text-sm">Live queue</p>
+            <h3 style={{ margin: 0, fontSize: '0.95rem' }}>
+              6th <span style={{ color: 'var(--primary)' }}>SENSE</span>
+            </h3>
+            <p className="text-muted text-sm" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.1em' }}>
+              TECH COMMAND
+            </p>
           </div>
         </div>
         <nav className="tech-nav">

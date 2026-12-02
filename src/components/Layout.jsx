@@ -1,6 +1,7 @@
 import Navbar from './Navbar';
 import Footer from './Footer';
 import DataBanner from './DataBanner';
+import QuickServiceLauncher from './QuickServiceLauncher';
 
 export default function Layout({ children }) {
   return (
@@ -11,6 +12,7 @@ export default function Layout({ children }) {
         {children}
       </main>
       <Footer />
+      <QuickServiceLauncher />
     </div>
   );
 }

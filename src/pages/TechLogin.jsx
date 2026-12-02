@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Shield, Lock, Mail, AlertCircle } from 'lucide-react';
-import './TechDashboard.css'; // Reuse table/panel styles
+import { Lock, Mail, AlertCircle } from 'lucide-react';
+import './TechDashboard.css';
 
 export default function TechLogin() {
   const [email, setEmail] = useState('');
@@ -31,32 +31,63 @@ export default function TechLogin() {
   };
 
   return (
-    <div className="page-container animate-fade-in flex items-center justify-center" style={{ minHeight: '80vh' }}>
-      <div className="glass-panel" style={{ maxWidth: '400px', width: '100%', padding: '2.5rem' }}>
-        <div className="text-center mb-8">
-          <div className="service-icon-small" style={{ margin: '0 auto 1rem', width: '48px', height: '48px' }}>
-            <Shield size={24} />
-          </div>
-          <h1 className="section-title" style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>Tech Portal</h1>
-          <p className="text-muted">Secure access for 6th Sense Personal</p>
+    <div
+      className="page-container animate-fade-in"
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '78vh' }}
+    >
+      <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem' }}>
+        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+          <img
+            src="/logo.png"
+            alt="6th Sense Personal"
+            style={{
+              width: '60px',
+              height: '60px',
+              borderRadius: '14px',
+              objectFit: 'cover',
+              border: '1px solid rgba(191, 219, 254, 0.25)',
+              boxShadow: '0 0 22px rgba(255, 107, 0, 0.25)',
+              marginBottom: '1rem',
+            }}
+          />
+          <h1 className="section-title" style={{ fontSize: '1.55rem', marginBottom: '0.4rem' }}>
+            Tech Command
+          </h1>
+          <p className="text-muted" style={{ fontSize: '0.9rem' }}>
+            Authorized staff access for 6th Sense Personal
+          </p>
         </div>
 
         {error && (
-          <div className="form-error mb-6 flex items-center gap-2" style={{ color: '#fca5a5', fontSize: '0.9rem', background: 'rgba(239, 68, 68, 0.1)', padding: '0.75rem', borderRadius: '8px' }}>
-            <AlertCircle size={16} />
+          <div
+            className="form-error"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              color: '#fca5a5',
+              fontSize: '0.9rem',
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.28)',
+              padding: '0.75rem 1rem',
+              borderRadius: '10px',
+              marginBottom: '1.25rem',
+            }}
+          >
+            <AlertCircle size={16} style={{ flexShrink: 0 }} />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="intake-form">
           <div className="form-group">
-            <label className="form-label flex items-center gap-2">
+            <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
               <Mail size={14} /> Email Address
             </label>
-            <input 
-              type="email" 
-              className="form-input" 
-              required 
+            <input
+              type="email"
+              className="form-input"
+              required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="tech@6thsense.com"
@@ -64,25 +95,25 @@ export default function TechLogin() {
           </div>
 
           <div className="form-group">
-            <label className="form-label flex items-center gap-2">
+            <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
               <Lock size={14} /> Password
             </label>
-            <input 
-              type="password" 
-              className="form-input" 
-              required 
+            <input
+              type="password"
+              className="form-input"
+              required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
             />
           </div>
 
-          <button type="submit" className="button submit-button w-full mt-4" disabled={loading}>
+          <button type="submit" className="button w-full" style={{ marginTop: '0.75rem', width: '100%' }} disabled={loading}>
             {loading ? 'Authenticating...' : 'Sign In to Dashboard'}
           </button>
         </form>
-        
-        <p className="text-center text-muted text-sm mt-6">
+
+        <p className="text-muted" style={{ textAlign: 'center', fontSize: '0.8rem', marginTop: '1.5rem' }}>
           Authorized personnel only. All access attempts are logged.
         </p>
       </div>

@@ -22,9 +22,9 @@
 
 .audit-stat-card {
   padding: 1rem 1.25rem;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: #0A0E17;
+  border: 1px solid rgba(191, 219, 254, 0.16);
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -33,12 +33,13 @@
 .audit-stat-icon {
   width: 42px;
   height: 42px;
-  border-radius: 8px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 107, 0, 0.12);
-  color: #ff6b00;
+  background: rgba(37, 99, 235, 0.14);
+  border: 1px solid rgba(191, 219, 254, 0.22);
+  color: #93C5FD;
 }
 
 .audit-filter-bar {
@@ -85,19 +86,18 @@
 }
 
 .program-card {
-  background: rgba(18, 18, 18, 0.7);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  background: linear-gradient(165deg, #131926 0%, #0D121D 55%, #0A0E17 100%);
+  border: 1px solid rgba(191, 219, 254, 0.16);
+  border-radius: 14px;
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  transition: border-color 0.2s ease;
 }
 
 .program-card:hover {
-  border-color: rgba(255, 107, 0, 0.4);
+  border-color: rgba(191, 219, 254, 0.34);
 }
 
 .program-card.inactive {
@@ -192,14 +192,16 @@
 }
 
 .modal-content {
-  background: #121214;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(24, 34, 54, 0.78) 0%, rgba(11, 16, 28, 0.88) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(191, 219, 254, 0.24);
+  border-radius: 16px;
   width: 100%;
   max-width: 680px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
   padding: 1.75rem;
 }
 

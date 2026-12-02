@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { KeyRound, Shield, AlertCircle, CheckCircle } from 'lucide-react';
+import { Shield, AlertCircle, CheckCircle } from 'lucide-react';
 
 export default function ResetPassword() {
   const [password, setPassword] = useState('');
@@ -16,7 +16,6 @@ export default function ResetPassword() {
   // If there's no session, they shouldn't be on this page.
   useEffect(() => {
     if (!session) {
-      // We wait a second to account for the hash-to-session transition
       const timer = setTimeout(() => {
         if (!session) {
           setError('Invalid or expired reset session. Please request a new link.');
@@ -29,7 +28,7 @@ export default function ResetPassword() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    
+
     if (password.length < 8) {
       setError('Password must be at least 8 characters.');
       return;
@@ -52,42 +51,75 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="page-container animate-fade-in flex items-center justify-center" style={{ minHeight: '80vh' }}>
-      <div className="glass-panel" style={{ maxWidth: '400px', width: '100%', padding: '2.5rem' }}>
-        <div className="text-center mb-8">
-          <div className="service-icon-small" style={{ margin: '0 auto 1rem', width: '48px', height: '48px' }}>
-            <KeyRound size={24} />
-          </div>
-          <h1 className="section-title" style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>Set New Password</h1>
-          <p className="text-muted">Secure your technician account</p>
+    <div
+      className="page-container animate-fade-in"
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '78vh' }}
+    >
+      <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem' }}>
+        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+          <img
+            src="/logo.png"
+            alt="6th Sense Personal"
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '14px',
+              objectFit: 'cover',
+              border: '1px solid rgba(191, 219, 254, 0.25)',
+              boxShadow: '0 0 20px rgba(255, 107, 0, 0.22)',
+              marginBottom: '1rem',
+            }}
+          />
+          <h1 className="section-title" style={{ fontSize: '1.5rem', marginBottom: '0.4rem' }}>
+            Set New Password
+          </h1>
+          <p className="text-muted" style={{ fontSize: '0.9rem' }}>
+            Secure your technician account
+          </p>
         </div>
 
         {success ? (
-          <div className="text-center animate-fade-in">
-            <div className="flex justify-center mb-4 text-green-400">
+          <div className="animate-fade-in" style={{ textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: '#10B981' }}>
               <CheckCircle size={48} />
             </div>
-            <h2 className="mb-2">Password Updated!</h2>
-            <p className="text-muted text-sm">Redirecting to login...</p>
+            <h2 style={{ marginBottom: '0.5rem' }}>Password Updated!</h2>
+            <p className="text-muted" style={{ fontSize: '0.875rem' }}>
+              Redirecting to login...
+            </p>
           </div>
         ) : (
           <>
             {error && (
-              <div className="form-error mb-6 flex items-center gap-2" style={{ color: '#fca5a5', fontSize: '0.9rem', background: 'rgba(239, 68, 68, 0.1)', padding: '0.75rem', borderRadius: '8px' }}>
-                <AlertCircle size={16} />
+              <div
+                className="form-error"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  color: '#fca5a5',
+                  fontSize: '0.9rem',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.28)',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '10px',
+                  marginBottom: '1.25rem',
+                }}
+              >
+                <AlertCircle size={16} style={{ flexShrink: 0 }} />
                 <span>{error}</span>
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="intake-form">
               <div className="form-group">
-                <label className="form-label flex items-center gap-2">
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                   <Shield size={14} /> New Password
                 </label>
-                <input 
-                  type="password" 
-                  className="form-input" 
-                  required 
+                <input
+                  type="password"
+                  className="form-input"
+                  required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
@@ -95,20 +127,25 @@ export default function ResetPassword() {
               </div>
 
               <div className="form-group">
-                <label className="form-label flex items-center gap-2">
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                   <Shield size={14} /> Confirm Password
                 </label>
-                <input 
-                  type="password" 
-                  className="form-input" 
-                  required 
+                <input
+                  type="password"
+                  className="form-input"
+                  required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat new password"
                 />
               </div>
 
-              <button type="submit" className="button submit-button w-full mt-4" disabled={loading || !!error.includes('expired')}>
+              <button
+                type="submit"
+                className="button"
+                style={{ width: '100%', marginTop: '0.75rem' }}
+                disabled={loading || error.includes('expired')}
+              >
                 {loading ? 'Updating...' : 'Save New Password'}
               </button>
             </form>
