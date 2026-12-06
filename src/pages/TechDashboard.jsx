@@ -2029,7 +2029,7 @@ export default function TechDashboard() {
   };
 
   const addCredFormRow = () => {
-    setCredForm([...credForm, { type: 'Device Account', username: '', password: '', notes: '', requires2FA: false }]);
+    setCredForm([...credForm, { type: 'Device Account', accountStatus: 'New', username: '', password: '', notes: '', requires2FA: false }]);
   };
 
   const addFinancialCredFormRow = () => {
@@ -2049,6 +2049,7 @@ export default function TechDashboard() {
             category: 'Financial',
             type: title,
             accountName: title,
+            accountStatus: c.accountStatus || c.status || 'New',
           };
         }
         return c;
@@ -2095,6 +2096,7 @@ export default function TechDashboard() {
           category: 'Financial',
           type: getFinancialDisplayTitle(newCredItem),
           accountName: getFinancialDisplayTitle(newCredItem),
+          accountStatus: newCredItem.accountStatus || 'New',
           id: Date.now(),
         }
       : { ...newCredItem, id: Date.now() };
@@ -3546,6 +3548,7 @@ export default function TechDashboard() {
                               } else {
                                 setNewCredItem({
                                   type: 'Device Account',
+                                  accountStatus: 'New',
                                   accountName: '',
                                   username: '',
                                   password: '',
@@ -3567,6 +3570,7 @@ export default function TechDashboard() {
                               value={newCredItem}
                               onChange={setNewCredItem}
                               compact
+                              showStatusField
                             />
                             <div className="flex justify-end mt-2">
                               <button type="submit" disabled={savingCreds} className="button small-btn">
@@ -3749,8 +3753,8 @@ export default function TechDashboard() {
                                       {cred.targetDevice && cred.targetDevice !== 'all' && (
                                         <span className="dev-badge">{cred.targetDevice}</span>
                                       )}
-                                      {cred.accountStatus && (
-                                        <span className="dev-badge emerald">{cred.accountStatus}</span>
+                                      {(cred.accountStatus || cred.status) && (
+                                        <span className="dev-badge emerald">{cred.accountStatus || cred.status}</span>
                                       )}
                                       {cred.twoFaMethod && cred.twoFaMethod !== 'None / Off' && (
                                         <span className="cred-2fa-badge">2FA: {cred.twoFaMethod}</span>
@@ -3900,6 +3904,7 @@ export default function TechDashboard() {
                                   value={c}
                                   onChange={(updated) => updateCredFormRow(i, updated)}
                                   compact
+                                  showStatusField
                                 />
                               </div>
                             ) : (

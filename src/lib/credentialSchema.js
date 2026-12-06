@@ -11,6 +11,14 @@ export const STANDARD_CREDENTIAL_TYPES = [
   'Other',
 ];
 
+export const CREDENTIAL_STATUS_OPTIONS = [
+  'New',
+  'Updated',
+  'Recovered',
+  'Verified',
+  'Closed',
+];
+
 export const FINANCIAL_CREDENTIAL_OPTION = 'Financial Account (Bank / Card / Pay App)';
 
 export const FINANCIAL_SUBTYPES = [
@@ -66,6 +74,7 @@ export function createEmptyFinancialCredential(subType = 'Bank Account') {
     category: 'Financial',
     type: normalizedSubType,
     financialSubType: normalizedSubType,
+    accountStatus: 'New',
     institution: '',
     accountType: 'Checking',
     accountHolder: '',

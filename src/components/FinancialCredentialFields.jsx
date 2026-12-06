@@ -1,4 +1,5 @@
 import {
+  CREDENTIAL_STATUS_OPTIONS,
   FINANCIAL_SUBTYPES,
   BANK_ACCOUNT_TYPES,
   PAY_APP_PROVIDERS,
@@ -10,6 +11,7 @@ export default function FinancialCredentialFields({
   onChange,
   compact = false,
   showLoginFields = true,
+  showStatusField = false,
   loginFieldKey = 'username',
 }) {
   const subType = FINANCIAL_SUBTYPES.includes(value.financialSubType)
@@ -63,6 +65,21 @@ export default function FinancialCredentialFields({
             ))}
           </select>
         </div>
+
+        {showStatusField && (
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label text-xs">Account Status</label>
+            <select
+              className={inputClass}
+              value={value.accountStatus || value.status || 'New'}
+              onChange={(e) => update({ accountStatus: e.target.value })}
+            >
+              {CREDENTIAL_STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>{st}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {subType === 'Bank Account' && (
           <>
