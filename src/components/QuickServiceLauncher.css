@@ -1,34 +1,57 @@
 /* Floating Frosted Acrylic Quick-Service Launcher */
 .qsl-root {
   position: fixed;
-  bottom: 1.25rem;
+  bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
   right: 1.25rem;
   z-index: 60;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.75rem;
 }
 
-.qsl-drawer {
-  width: 380px;
-  max-width: calc(100vw - 2rem);
+.qsl-drawer-anchor {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  padding-bottom: 0.75rem;
+  width: min(380px, calc(100vw - 2.5rem));
+}
+
+.qsl-drawer-anchor.closed {
+  pointer-events: none;
+}
+
+.qsl-drawer-anchor.open {
+  pointer-events: auto;
+}
+
+.qsl-drawer.acrylic-panel {
+  position: relative;
+  width: 100%;
+  max-height: calc(100vh - 7rem);
+  max-height: calc(100dvh - 7rem);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   transform-origin: bottom right;
-  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0.22s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
-.qsl-drawer.closed {
+.qsl-drawer.acrylic-panel.closed {
   opacity: 0;
+  visibility: hidden;
   transform: translateY(10px) scale(0.96);
   pointer-events: none;
-  position: absolute;
-  bottom: 62px;
-  right: 0;
 }
 
-.qsl-drawer.open {
+.qsl-drawer.acrylic-panel.open {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
@@ -43,6 +66,7 @@
 }
 
 .qsl-drawer-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -56,6 +80,12 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.qsl-drawer-brand-text {
+  min-width: 0;
 }
 
 .qsl-drawer-logo {
@@ -64,6 +94,7 @@
   border-radius: 7px;
   object-fit: cover;
   border: 1px solid rgba(191, 219, 254, 0.24);
+  flex-shrink: 0;
 }
 
 .qsl-drawer-title {
@@ -71,18 +102,25 @@
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .qsl-drawer-sub {
   font-family: var(--font-mono);
   font-size: 0.65rem;
   color: #93C5FD;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .qsl-drawer-controls {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  flex-shrink: 0;
 }
 
 .qsl-pin-btn,
@@ -114,6 +152,7 @@
 }
 
 .qsl-search-wrap {
+  flex-shrink: 0;
   position: relative;
   padding: 0.65rem 0.85rem;
   background: rgba(8, 12, 22, 0.45);
@@ -146,8 +185,12 @@
 }
 
 .qsl-categories-scroll {
-  max-height: 340px;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 360px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 0.65rem;
   display: flex;
   flex-direction: column;
@@ -171,6 +214,7 @@
 }
 
 .qsl-cat-card {
+  flex-shrink: 0;
   border-radius: 10px;
   border: 1px solid rgba(191, 219, 254, 0.15);
   background: rgba(10, 16, 30, 0.72);
@@ -179,6 +223,7 @@
 
 .qsl-cat-toggle {
   width: 100%;
+  min-height: 36px;
   padding: 0.55rem 0.75rem;
   background: transparent;
   border: none;
@@ -263,6 +308,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  min-height: 36px;
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid rgba(191, 219, 254, 0.08);
   transition: background 0.15s ease;
@@ -277,6 +323,8 @@
 }
 
 .qsl-service-title {
+  min-width: 0;
+  flex: 1;
   font-size: 0.74rem;
   color: #CBD5E1;
   white-space: nowrap;
@@ -300,6 +348,7 @@
 }
 
 .qsl-drawer-footer {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -321,18 +370,19 @@
 }
 
 /* Collapsed Dock Trigger */
-.qsl-dock {
+.qsl-dock.acrylic-panel {
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
   padding: 0.65rem 1rem;
+  max-width: calc(100vw - 1.5rem);
   border-radius: 14px;
   cursor: pointer;
   color: var(--text-main);
   text-align: left;
 }
 
-.qsl-dock:hover {
+.qsl-dock.acrylic-panel:hover {
   border-color: rgba(191, 219, 254, 0.42);
 }
 
@@ -371,9 +421,57 @@
   color: var(--text-muted);
 }
 
+@media (hover: none) {
+  .qsl-pin-btn {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .qsl-root {
-    bottom: 0.85rem;
-    right: 0.85rem;
+    bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+    right: 0.75rem;
+  }
+
+  .qsl-drawer-anchor {
+    width: min(380px, calc(100vw - 1.5rem));
+    padding-bottom: 0.55rem;
+  }
+
+  .qsl-drawer.acrylic-panel {
+    max-height: calc(100vh - 6rem);
+    max-height: calc(100dvh - 6rem);
+  }
+
+  .qsl-dock.acrylic-panel {
+    padding: 0.55rem 0.85rem;
+    gap: 0.6rem;
+  }
+}
+
+@media (max-height: 520px) {
+  .qsl-root {
+    bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .qsl-drawer-anchor {
+    padding-bottom: 0.5rem;
+  }
+
+  .qsl-drawer.acrylic-panel {
+    max-height: calc(100vh - 5.75rem);
+    max-height: calc(100dvh - 5.75rem);
+  }
+
+  .qsl-drawer-header {
+    padding: 0.5rem 0.8rem;
+  }
+
+  .qsl-search-wrap {
+    padding: 0.45rem 0.75rem;
+  }
+
+  .qsl-drawer-footer {
+    padding: 0.45rem 0.8rem;
   }
 }

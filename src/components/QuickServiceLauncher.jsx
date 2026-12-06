@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Pin, X, Search } from 'lucide-react';
 import { serviceCategories } from '../lib/services';
@@ -13,7 +13,11 @@ export default function QuickServiceLauncher() {
     'Benefit Navigation': true,
     'Mobile & Carrier Services': true,
   });
+  const rootRef = useRef(null);
   const hoverTimerRef = useRef(null);
+  const canHover =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   // Hide on internal staff routes
   const isStaffRoute =
@@ -35,21 +39,57 @@ export default function QuickServiceLauncher() {
       .filter((cat) => cat.items.length > 0);
   }, [search]);
 
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setPinned(false);
+        setOpen(false);
+      }
+    };
+
+    const handlePointerDown = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target) && !pinned) {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [open, pinned]);
+
   if (isStaffRoute) return null;
 
-  const handleMouseEnter = () => {
+  const handlePointerEnter = (e) => {
+    if (e.pointerType !== 'mouse') return;
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     setOpen(true);
   };
 
-  const handleMouseLeave = () => {
-    if (pinned) return;
+  const handlePointerLeave = (e) => {
+    if (e.pointerType !== 'mouse' || pinned) return;
     hoverTimerRef.current = setTimeout(() => {
       setOpen(false);
     }, 240);
   };
 
   const handleDockClick = () => {
+    if (!canHover) {
+      setOpen((prev) => !prev);
+      setPinned(false);
+      return;
+    }
     if (open && pinned) {
       setPinned(false);
       setOpen(false);
@@ -64,36 +104,51 @@ export default function QuickServiceLauncher() {
   };
 
   const handleNavigate = () => {
-    if (!pinned) setOpen(false);
+    if (!pinned || window.innerWidth <= 640) {
+      setOpen(false);
+      if (window.innerWidth <= 640) setPinned(false);
+    }
   };
+
+  const dockHint = !open
+    ? canHover
+      ? 'Hover or click to expand ↗'
+      : 'Tap to expand ↗'
+    : pinned
+      ? 'Click to collapse ▾'
+      : canHover
+        ? 'Click to pin open'
+        : 'Tap to collapse ▾';
 
   return (
     <div
+      ref={rootRef}
       className="qsl-root"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
     >
       {/* Expanded Floating Frosted Acrylic Command Drawer */}
-      <div
-        className={`qsl-drawer acrylic-panel ${open ? 'open' : 'closed'}`}
-        aria-hidden={!open}
-      >
-        {/* Subtle Optical Corner Glint */}
-        <div className="lens-flare qsl-flare">
-          <div className="lens-flare-streak" />
-          <div className="lens-flare-core" />
-        </div>
+      <div className={`qsl-drawer-anchor ${open ? 'open' : 'closed'}`}>
+        <div
+          className={`qsl-drawer acrylic-panel ${open ? 'open' : 'closed'}`}
+          aria-hidden={!open}
+        >
+          {/* Subtle Optical Corner Glint */}
+          <div className="lens-flare qsl-flare">
+            <div className="lens-flare-streak" />
+            <div className="lens-flare-core" />
+          </div>
 
-        <div className="qsl-drawer-header">
-          <div className="qsl-drawer-brand">
-            <img src="/logo.png" alt="6th Sense" className="qsl-drawer-logo" />
-            <div>
-              <div className="qsl-drawer-title">Quick-Service Launcher</div>
-              <div className="qsl-drawer-sub">
-                {serviceCategories.length} categories · Select to start intake
+          <div className="qsl-drawer-header">
+            <div className="qsl-drawer-brand">
+              <img src="/logo.png" alt="6th Sense" className="qsl-drawer-logo" />
+              <div className="qsl-drawer-brand-text">
+                <div className="qsl-drawer-title">Quick-Service Launcher</div>
+                <div className="qsl-drawer-sub">
+                  {serviceCategories.length} categories · Pick a service
+                </div>
               </div>
             </div>
-          </div>
           <div className="qsl-drawer-controls">
             <button
               type="button"
@@ -193,6 +248,7 @@ export default function QuickServiceLauncher() {
             Free Savings Audit →
           </Link>
         </div>
+        </div>
       </div>
 
       {/* Collapsed Frosted Acrylic Trigger Pill */}
@@ -209,7 +265,7 @@ export default function QuickServiceLauncher() {
             <span className="qsl-dock-badge">{serviceCategories.length} Cats</span>
           </div>
           <div className="qsl-dock-hint">
-            {open ? 'Click to collapse ▾' : 'Hover or click to expand ↗'}
+            {dockHint}
           </div>
         </div>
       </button>
