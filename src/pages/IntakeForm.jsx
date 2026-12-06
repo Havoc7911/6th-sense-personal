@@ -7,9 +7,10 @@ import {
   syncDevicesToClientProfile,
   BACKEND_NOT_CONFIGURED,
 } from '../api/data';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured, getSupabase } from '../lib/supabase';
 import { getServicePricing, serviceCategories } from '../lib/services';
 import { formatPhone } from '../lib/formatPhone';
+import { normalizePhoneE164, SMS_CONSENT_DISCLOSURE_PORTAL } from '../lib/smsUtils';
 import { generateTicketCode } from '../lib/ticketCode';
 import { useAuth } from '../context/AuthContext.jsx';
 import DeviceLineEditor from '../components/DeviceLineEditor';
@@ -86,6 +87,7 @@ export default function IntakeForm() {
     hardshipFinancing: false,
     hardshipDetails: '',
     emailNotificationsAuthorized: false,
+    smsNotificationsAuthorized: false,
     notes: '',
     eligibleForUnlock: '',
     servicePin: '',
@@ -469,10 +471,37 @@ export default function IntakeForm() {
             inTicketChat: true,
             emailClientAuthorized: Boolean(formData.emailNotificationsAuthorized),
             emailTech: true,
+            smsClientAuthorized: Boolean(formData.smsNotificationsAuthorized && normalizePhoneE164(formData.phone)),
+            smsPhone: formData.phone.trim(),
+            smsPhoneE164: normalizePhoneE164(formData.phone),
+            smsConsentMethod: formData.smsNotificationsAuthorized ? 'intake_form' : '',
+            smsConsentAt: formData.smsNotificationsAuthorized ? new Date().toISOString() : null,
+            smsOptedOut: false,
           },
           authorizationStatus: isAudit ? 'Pending Authorization' : 'Not Required',
         }
       });
+
+      const smsE164 = normalizePhoneE164(formData.phone);
+      if (formData.smsNotificationsAuthorized && smsE164) {
+        try {
+          const sb = getSupabase();
+          if (sb) {
+            await sb.from('sms_consents').insert({
+              client_email: formData.email.trim().toLowerCase(),
+              client_name: formData.name.trim(),
+              phone_raw: formData.phone.trim(),
+              phone_e164: smsE164,
+              status: 'opted_in',
+              consent_method: 'intake_form',
+              consent_disclosure: SMS_CONSENT_DISCLOSURE_PORTAL,
+              recorded_by: formData.email.trim().toLowerCase(),
+            });
+          }
+        } catch {
+          // non-fatal if sms_consents table not yet migrated
+        }
+      }
 
       // Sync devices & contact info to client_profiles if registered/signed in
       await syncDevicesToClientProfile(
@@ -624,7 +653,7 @@ export default function IntakeForm() {
             </div>
           </div>
 
-          {/* ─── Client Email Notification Authorization ─── */}
+          {/* ─── Client Email & SMS Notification Authorization ─── */}
           <div className="form-group">
             <label className="checkbox-label">
               <input
@@ -636,6 +665,19 @@ export default function IntakeForm() {
                 Authorize email notifications for ticket updates, assigned tasks, and required resources{' '}
                 <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
                   (otherwise updates default to your ticket chat)
+                </span>
+              </span>
+            </label>
+            <label className="checkbox-label" style={{ marginTop: '0.65rem' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(formData.smsNotificationsAuthorized)}
+                onChange={e => set('smsNotificationsAuthorized', e.target.checked)}
+              />
+              <span>
+                Authorize SMS/MMS text updates, calendar invites (.ics), and file sharing to my phone number{' '}
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.82em', display: 'block', marginTop: '0.2rem' }}>
+                  {SMS_CONSENT_DISCLOSURE_PORTAL}
                 </span>
               </span>
             </label>
