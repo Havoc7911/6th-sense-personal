@@ -6,6 +6,7 @@ import {
   authenticateTechRequest,
   createServerSupabase,
   getIntegrationHealth,
+  getGeminiApiKey,
 } from './_lib/supabaseAdmin.js';
 import { TOOL_DECLARATIONS, executeTechTool } from './_lib/techTools.js';
 
@@ -67,7 +68,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const geminiApiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const geminiApiKey = getGeminiApiKey();
   if (!geminiApiKey) {
     return res.status(400).json({
       error: 'GEMINI_API_KEY is not configured in Vercel environment variables.',

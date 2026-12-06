@@ -12,10 +12,14 @@ export function getSupabaseConfig() {
   return { url, anonKey, serviceRoleKey };
 }
 
+export function getGeminiApiKey() {
+  return String(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
+}
+
 export function getIntegrationHealth() {
   const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
   return {
-    hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+    hasGeminiKey: Boolean(getGeminiApiKey()),
     hasSupabaseUrl: Boolean(url),
     hasSupabaseAnonKey: Boolean(anonKey),
     hasServiceRoleKey: Boolean(serviceRoleKey),

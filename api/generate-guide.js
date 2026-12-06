@@ -468,7 +468,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'At least one objective is required to generate a step-by-step guide.' });
     }
 
-    const geminiKey = process.env.GEMINI_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
     if (geminiKey && useWebSearch) {
       try {
         const geminiResult = await generateWithGeminiGrounded({
