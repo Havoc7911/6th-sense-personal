@@ -1,16 +1,18 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip, Mail } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
   fetchMessages,
   fetchTicketEvents,
+  fetchTicketFiles,
   insertMessage,
   subscribeTickets,
   subscribeQuotes,
   subscribeMessages,
   subscribeTicketEvents,
   authorizeTicketFromPortal,
+  sendSignedDocumentsEmail,
   markMagicLinkRequested,
   updateTicketInfo,
   updateQuote,
@@ -110,6 +112,8 @@ export default function ClientDashboard() {
   const [selectedQuoteId, setSelectedQuoteId] = useState(null);
   const [authModalTarget, setAuthModalTarget] = useState(null);
   const [authSuccessNotice, setAuthSuccessNotice] = useState('');
+  const [ticketFiles, setTicketFiles] = useState([]);
+  const [sendingClientDocKind, setSendingClientDocKind] = useState('');
   
   const [editingIntake, setEditingIntake] = useState(false);
   const [intakeForm, setIntakeForm] = useState({ lines: [], notes: '', eligibleForUnlock: 'unsure' });
@@ -252,24 +256,28 @@ export default function ClientDashboard() {
     if (!selectedTicketId || !isSupabaseConfigured()) {
       setMessages([]);
       setTicketEvents([]);
+      setTicketFiles([]);
       return undefined;
     }
     setClientTicketTab('overview');
     let cancelled = false;
     (async () => {
       try {
-        const [rows, evRows] = await Promise.all([
+        const [rows, evRows, fileRows] = await Promise.all([
           fetchMessages(selectedTicketId),
           fetchTicketEvents(selectedTicketId).catch(() => []),
+          fetchTicketFiles(selectedTicketId).catch(() => []),
         ]);
         if (!cancelled) {
           setMessages(rows.map(mapDbMessage));
           setTicketEvents(Array.isArray(evRows) ? evRows : []);
+          setTicketFiles(Array.isArray(fileRows) ? fileRows : []);
         }
       } catch {
         if (!cancelled) {
           setMessages([]);
           setTicketEvents([]);
+          setTicketFiles([]);
         }
       }
     })();
@@ -347,7 +355,7 @@ export default function ClientDashboard() {
   };
 
   const handleConfirmAuthorization = async (authInput) => {
-    if (!authModalTarget?.item) return;
+    if (!authModalTarget?.item) return null;
     if (authModalTarget.kind === 'ticket') {
       const targetTicket = authModalTarget.item;
       const res = await authorizeTicketFromPortal(targetTicket, authInput);
@@ -360,28 +368,62 @@ export default function ClientDashboard() {
           .then((rows) => setTicketEvents(Array.isArray(rows) ? rows : []))
           .catch(() => {});
       }
+      fetchTicketFiles(targetTicket.id)
+        .then((rows) => setTicketFiles(Array.isArray(rows) ? rows : []))
+        .catch(() => {});
       setSelectedTicketId(targetTicket.id);
       setActiveTab('ticketDetail');
-      setAuthModalTarget(null);
       setAuthSuccessNotice(
         `Authorized & digitally signed (${res?.authorization?.authorizationId || 'Confirmed'}). Invoice and Action Plan & Guide are signed, and your ticket status is now Authorized.`
       );
-      return;
+      return res;
     }
 
     if (authModalTarget.kind === 'quote') {
       const targetQuote = authModalTarget.item;
       const ticketCode = generateTicketCode();
       const createdTicket = await convertQuoteToTicket(targetQuote, ticketCode, authInput);
-      setAuthModalTarget(null);
       await loadData();
       if (createdTicket?.id) {
         setSelectedTicketId(createdTicket.id);
         setActiveTab('ticketDetail');
+        fetchTicketFiles(createdTicket.id)
+          .then((rows) => setTicketFiles(Array.isArray(rows) ? rows : []))
+          .catch(() => {});
       }
       setAuthSuccessNotice(
         `Service authorized & digitally signed! Ticket ${ticketCode} has been created with status Authorized.`
       );
+      return createdTicket?.__authResult || { ticket: createdTicket };
+    }
+    return null;
+  };
+
+  const handleClientEmailSignedDoc = async (ticket, kind) => {
+    const defaultTo = ticket?.email || effectiveEmail || '';
+    const to = window.prompt('Send signed copy to email address:', defaultTo);
+    if (!to || !to.trim()) return;
+    setSendingClientDocKind(kind);
+    try {
+      const res = await sendSignedDocumentsEmail({
+        ticket,
+        to: to.trim(),
+        sendInvoice: kind === 'invoice' || kind === 'both',
+        sendActionPlan: kind === 'action-plan' || kind === 'both',
+        logEvent: true,
+      });
+      if (res?.success) {
+        if (res.event) {
+          setTicketEvents((prev) => (prev.some((ev) => ev.id === res.event.id) ? prev : [...prev, res.event]));
+        }
+        setAuthSuccessNotice(
+          `Emailed ${(res.documentsSent || []).join(' & ')} to ${res.sentTo}.`
+        );
+      } else {
+        alert(res?.error || 'Could not send signed documents email');
+      }
+    } finally {
+      setSendingClientDocKind('');
     }
   };
 
@@ -1091,6 +1133,24 @@ export default function ClientDashboard() {
                       <div className="text-xs" style={{ opacity: 0.85, marginTop: '0.2rem' }}>
                         {formatAuthorizationDateTime(clientAuth.signedAt)} · Ref: <span style={{ fontFamily: 'var(--font-mono)' }}>{clientAuth.authorizationId}</span> · Signed: {(clientAuth.documentsSigned || []).join(', ')}
                       </div>
+                      {((ticket.intake?.signedDocuments && ticket.intake.signedDocuments.length > 0) || ticketFiles.some((f) => String(f.file_name || '').startsWith('Signed_'))) && (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          {(ticket.intake?.signedDocuments?.length ? ticket.intake.signedDocuments : ticketFiles.filter((f) => String(f.file_name || '').startsWith('Signed_')).map((f) => ({ id: f.id, fileName: f.file_name, url: f.storage_path })))
+                            .filter((d) => d?.url)
+                            .map((d, dIdx) => (
+                              <a
+                                key={`${d.id || d.fileName}-${dIdx}`}
+                                href={d.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="dev-badge emerald"
+                                style={{ textDecoration: 'none', fontSize: '0.7rem' }}
+                              >
+                                <Paperclip size={11} /> {d.fileName}
+                              </a>
+                            ))}
+                        </div>
+                      )}
                     </div>
                     <div className="flex gap-2 flex-wrap">
                       <button
@@ -1101,15 +1161,35 @@ export default function ClientDashboard() {
                       >
                         <ReceiptText size={13} /> View Signed Invoice
                       </button>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        style={{ fontSize: '0.75rem' }}
+                        disabled={Boolean(sendingClientDocKind)}
+                        onClick={() => handleClientEmailSignedDoc(ticket, 'invoice')}
+                      >
+                        <Mail size={13} /> {sendingClientDocKind === 'invoice' ? 'Sending...' : 'Email Invoice'}
+                      </button>
                       {(visibleObjectives.length > 0 || ticketResources.length > 0) && (
-                        <button
-                          type="button"
-                          className="button secondary small-btn"
-                          style={{ fontSize: '0.75rem' }}
-                          onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
-                        >
-                          <Printer size={13} /> View Signed Plan &amp; Guide
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="button secondary small-btn"
+                            style={{ fontSize: '0.75rem' }}
+                            onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
+                          >
+                            <Printer size={13} /> View Signed Plan &amp; Guide
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary small-btn"
+                            style={{ fontSize: '0.75rem' }}
+                            disabled={Boolean(sendingClientDocKind)}
+                            onClick={() => handleClientEmailSignedDoc(ticket, 'action-plan')}
+                          >
+                            <Mail size={13} /> {sendingClientDocKind === 'action-plan' ? 'Sending...' : 'Email Plan'}
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

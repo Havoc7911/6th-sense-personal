@@ -1,0 +1,139 @@
+import crypto from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+
+export function getAdminTechEmail() {
+  return String(process.env.ADMIN_TECH_EMAIL || 'jmcc5271@gmail.com').trim().toLowerCase();
+}
+
+export function getSupabaseConfig() {
+  const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const anonKey = String(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  return { url, anonKey, serviceRoleKey };
+}
+
+export function getIntegrationHealth() {
+  const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
+  return {
+    hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+    hasSupabaseUrl: Boolean(url),
+    hasSupabaseAnonKey: Boolean(anonKey),
+    hasServiceRoleKey: Boolean(serviceRoleKey),
+    hasMcpApiKey: Boolean(process.env.TECH_MCP_API_KEY),
+    hasResendKey: Boolean(process.env.RESEND_API_KEY),
+    adminEmail: getAdminTechEmail(),
+  };
+}
+
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function extractBearerToken(req) {
+  const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim();
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  const apiKeyHeader = String(req?.headers?.['x-api-key'] || req?.headers?.['X-API-Key'] || '').trim();
+  if (apiKeyHeader) return apiKeyHeader;
+  return '';
+}
+
+export async function authenticateTechRequest(req) {
+  const token = extractBearerToken(req);
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Missing Authorization Bearer token or x-api-key header.',
+    };
+  }
+
+  const configuredMcpKey = String(process.env.TECH_MCP_API_KEY || '').trim();
+  if (configuredMcpKey && timingSafeEqualStr(token, configuredMcpKey)) {
+    return {
+      ok: true,
+      mode: 'api-key',
+      email: getAdminTechEmail(),
+    };
+  }
+
+  const { url, anonKey } = getSupabaseConfig();
+  if (!url || !anonKey) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'Supabase environment variables (SUPABASE_URL / SUPABASE_ANON_KEY) are not configured on the server.',
+    };
+  }
+
+  try {
+    const userResp = await fetch(`${url.replace(/\/+$/, '')}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!userResp.ok) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Invalid or expired authentication token.',
+      };
+    }
+    const userData = await userResp.json();
+    const userEmail = String(userData?.email || '').trim().toLowerCase();
+    if (!userEmail || userEmail !== getAdminTechEmail()) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Forbidden: admin technician access only.',
+      };
+    }
+    return {
+      ok: true,
+      mode: 'admin-jwt',
+      email: userEmail,
+      userId: userData.id || null,
+      accessToken: token,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: `Auth verification failed: ${err?.message || 'Unknown error'}`,
+    };
+  }
+}
+
+export function createServerSupabase(authContext) {
+  const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
+  if (!url) {
+    throw new Error('SUPABASE_URL (or VITE_SUPABASE_URL) is not configured.');
+  }
+
+  if (serviceRoleKey) {
+    return createClient(url, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+
+  if (authContext?.mode === 'admin-jwt' && authContext?.accessToken && anonKey) {
+    return createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        headers: {
+          Authorization: `Bearer ${authContext.accessToken}`,
+        },
+      },
+    });
+  }
+
+  throw new Error(
+    'SUPABASE_SERVICE_ROLE_KEY is required on Vercel when authenticating with TECH_MCP_API_KEY.'
+  );
+}

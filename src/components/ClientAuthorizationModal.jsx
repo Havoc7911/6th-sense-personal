@@ -10,6 +10,10 @@ import {
   Target,
   CheckCircle,
   MessageSquare,
+  Mail,
+  Eye,
+  Printer,
+  Send,
 } from 'lucide-react';
 import {
   calculateInvoiceTotals,
@@ -19,6 +23,8 @@ import {
 } from '../lib/invoiceSchedule';
 import { getTicketObjectives, getTicketResources } from '../lib/consultingSchema';
 import { formatJobType } from '../lib/formatJobType';
+import { generateInvoicePrint, sendSignedDocumentsEmail } from '../api/data';
+import { generateConsultingActionPlanPrint } from '../lib/consultingExport';
 import './PortalComponents.css';
 
 export default function ClientAuthorizationModal({
@@ -55,15 +61,25 @@ export default function ClientAuthorizationModal({
   const [agreeScope, setAgreeScope] = useState(false);
   const [agreeElectronicSig, setAgreeElectronicSig] = useState(false);
   const [clientNotes, setClientNotes] = useState('');
+  const [emailSignedInvoice, setEmailSignedInvoice] = useState(Boolean(defaultEmail));
+  const [emailSignedActionPlan, setEmailSignedActionPlan] = useState(Boolean(defaultEmail));
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [completedResult, setCompletedResult] = useState(null);
+  const [postEmailTo, setPostEmailTo] = useState(defaultEmail);
+  const [sendingDocKind, setSendingDocKind] = useState('');
+  const [postEmailStatus, setPostEmailStatus] = useState('');
 
   const canvasRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
+    const initEmail = String(target?.email || '').trim();
     setSignedBy(String(target?.name || '').trim());
-    setSignerEmail(String(target?.email || '').trim());
+    setSignerEmail(initEmail);
+    setPostEmailTo(initEmail);
+    setEmailSignedInvoice(Boolean(initEmail));
+    setEmailSignedActionPlan(Boolean(initEmail));
     setSignatureType(isTechAssisted ? 'drawn' : 'typed');
     setHasDrawnStroke(false);
     setIsDrawing(false);
@@ -71,6 +87,9 @@ export default function ClientAuthorizationModal({
     setAgreeElectronicSig(false);
     setClientNotes('');
     setErrorMsg('');
+    setCompletedResult(null);
+    setSendingDocKind('');
+    setPostEmailStatus('');
   }, [open, target?.id, isTechAssisted]);
 
   useEffect(() => {
@@ -196,8 +215,8 @@ export default function ClientAuthorizationModal({
 
     setSubmitting(true);
     try {
-      const resolvedEmail = (isTechAssisted ? signerEmail : defaultEmail).trim().toLowerCase();
-      await onAuthorized({
+      const resolvedEmail = (signerEmail || defaultEmail || '').trim().toLowerCase();
+      const authPayload = {
         signedBy: signedBy.trim(),
         signedEmail: resolvedEmail,
         signatureType,
@@ -206,6 +225,9 @@ export default function ClientAuthorizationModal({
         authorizedAmount: amountDisplay,
         agreedTerms: true,
         clientNotes: clientNotes.trim(),
+        emailSignedInvoice: Boolean(emailSignedInvoice && resolvedEmail),
+        emailSignedActionPlan: Boolean(emailSignedActionPlan && resolvedEmail),
+        recipientEmail: resolvedEmail,
         ...(isTechAssisted
           ? {
               source: 'tech-portal',
@@ -213,11 +235,70 @@ export default function ClientAuthorizationModal({
               authMethod: 'In-Person Digital Signature',
             }
           : {}),
+      };
+      const result = await onAuthorized(authPayload);
+      setPostEmailTo(resolvedEmail);
+      setCompletedResult({
+        ticket: result?.ticket || {
+          ...target,
+          accepted_at: new Date().toISOString(),
+          status: 'Authorized',
+          intake: {
+            ...(target.intake || {}),
+            authorizationStatus: 'Authorized',
+            clientAuthorization: result?.authorization || {
+              authorizationId: 'CONFIRMED',
+              signedBy: signedBy.trim(),
+              signedEmail: resolvedEmail,
+              signatureType,
+              typedSignature: signatureType === 'typed' ? signedBy.trim() : '',
+              signatureDataUrl,
+              signedAt: new Date().toISOString(),
+            },
+          },
+        },
+        authorization: result?.authorization || null,
+        signedDocuments: Array.isArray(result?.signedDocuments) ? result.signedDocuments : [],
+        emailResult: result?.emailResult || null,
       });
     } catch (err) {
       setErrorMsg(err?.message || 'Could not complete authorization. Please try again.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSendPostEmail = async (kind) => {
+    const recipient = String(postEmailTo || '').trim();
+    if (!recipient) {
+      setPostEmailStatus('Please enter an email address first.');
+      return;
+    }
+    if (!completedResult?.ticket) return;
+    setSendingDocKind(kind);
+    setPostEmailStatus('');
+    try {
+      const sendInv = kind === 'invoice' || kind === 'both';
+      const sendPlan = kind === 'action-plan' || kind === 'both';
+      const res = await sendSignedDocumentsEmail({
+        ticket: completedResult.ticket,
+        to: recipient,
+        sendInvoice: sendInv,
+        sendActionPlan: sendPlan,
+        logEvent: true,
+        existingSignedDocs: completedResult.signedDocuments,
+      });
+      if (res?.success) {
+        setPostEmailStatus(
+          `✔ Emailed ${(res.documentsSent || []).join(' & ')} to ${res.sentTo}${res.provider === 'logged' ? ' (logged — configure RESEND_API_KEY in Vercel for live inbox delivery)' : ''}.`
+        );
+      } else {
+        setPostEmailStatus(`Could not send email: ${res?.error || 'Unknown error'}`);
+      }
+    } catch (err) {
+      setPostEmailStatus(`Could not send email: ${err?.message || 'Send failed'}`);
+    } finally {
+      setSendingDocKind('');
     }
   };
 
@@ -236,7 +317,7 @@ export default function ClientAuthorizationModal({
             </div>
             <h3 id="auth-modal-title" style={{ margin: 0, fontSize: '1.25rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <ShieldCheck size={20} style={{ color: '#34d399' }} />
-              Review &amp; Authorize Service
+              {completedResult ? 'Authorization Complete — Signed Copies Ready' : 'Review & Authorize Service'}
             </h3>
             <p className="text-xs text-muted" style={{ margin: '0.25rem 0 0 0' }}>
               {formatJobType(target.job_type || target.service) || 'Technology Support & Consulting'}
@@ -254,6 +335,136 @@ export default function ClientAuthorizationModal({
           </button>
         </div>
 
+        {completedResult ? (
+          <div className="auth-modal-body">
+            <div className="auth-docs-strip" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.55rem' }}>
+              <div className="flex items-center gap-2 font-bold text-sm" style={{ color: '#6ee7b7' }}>
+                <CheckCircle size={17} />
+                Service Authorized &amp; Digitally Signed by {completedResult.authorization?.signedBy || signedBy}
+              </div>
+              <div className="text-xs text-muted">
+                Authorization Ref:{' '}
+                <strong style={{ color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                  {completedResult.authorization?.authorizationId || 'CONFIRMED'}
+                </strong>
+              </div>
+              <div className="auth-docs-pills">
+                <span className="dev-badge emerald" style={{ fontSize: '0.7rem' }}>
+                  ✔ Attached Files Updated ({completedResult.signedDocuments?.length || 2})
+                </span>
+                <span className="dev-badge emerald" style={{ fontSize: '0.7rem' }}>✔ Service Event Log Updated</span>
+                <span className="dev-badge blue" style={{ fontSize: '0.7rem' }}>✔ Client Portal Synced</span>
+                {completedResult.emailResult?.success && (
+                  <span className="dev-badge emerald" style={{ fontSize: '0.7rem' }}>
+                    ✔ Emailed to {completedResult.emailResult.sentTo}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="auth-sig-section">
+              <div className="form-group" style={{ marginBottom: '0.65rem' }}>
+                <label className="form-label text-xs" htmlFor="post-auth-email-to">
+                  Email Signed Copies To
+                </label>
+                <div className="flex gap-2 flex-wrap">
+                  <input
+                    id="post-auth-email-to"
+                    type="email"
+                    className="form-input text-sm"
+                    style={{ flex: '1 1 240px' }}
+                    placeholder="client@example.com"
+                    value={postEmailTo}
+                    onChange={(e) => setPostEmailTo(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="button accept-btn small-btn"
+                    disabled={Boolean(sendingDocKind) || !postEmailTo.trim()}
+                    onClick={() => handleSendPostEmail('both')}
+                  >
+                    <Send size={13} />
+                    {sendingDocKind === 'both' ? 'Sending Both...' : 'Email Both Signed Copies'}
+                  </button>
+                </div>
+              </div>
+              {postEmailStatus && (
+                <div className="text-xs" style={{ color: postEmailStatus.startsWith('✔') ? '#6ee7b7' : '#fca5a5', marginTop: '0.35rem' }}>
+                  {postEmailStatus}
+                </div>
+              )}
+            </div>
+
+            <div className="auth-summary-grid">
+              <div className="auth-summary-panel">
+                <div className="auth-panel-title">
+                  <ReceiptText size={14} style={{ color: 'var(--primary)' }} /> Signed Invoice / Estimate
+                </div>
+                <p className="text-xs text-muted" style={{ margin: '0 0 0.75rem 0' }}>
+                  Includes line items, authorized total ({amountDisplay}), representative signature, and client digital signature.
+                </p>
+                <div className="flex gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    className="button secondary small-btn"
+                    onClick={() => generateInvoicePrint(completedResult.ticket, completedResult.ticket?.estimate_amount)}
+                  >
+                    <Printer size={13} /> View / Print Signed Invoice
+                  </button>
+                  <button
+                    type="button"
+                    className="button small-btn"
+                    disabled={Boolean(sendingDocKind) || !postEmailTo.trim()}
+                    onClick={() => handleSendPostEmail('invoice')}
+                  >
+                    <Mail size={13} /> {sendingDocKind === 'invoice' ? 'Sending...' : 'Email Signed Invoice'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="auth-summary-panel">
+                <div className="auth-panel-title">
+                  <Target size={14} style={{ color: '#60a5fa' }} /> Signed Full Action Plan &amp; Guide
+                </div>
+                <p className="text-xs text-muted" style={{ margin: '0 0 0.75rem 0' }}>
+                  Includes objectives, step-by-step instructions, required resources, and both signatures.
+                </p>
+                <div className="flex gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    className="button secondary small-btn"
+                    onClick={() => {
+                      const objs = getTicketObjectives(completedResult.ticket);
+                      const resList = getTicketResources(completedResult.ticket);
+                      generateConsultingActionPlanPrint(completedResult.ticket, objs, resList, {
+                        clientOnly: !isTechAssisted,
+                      });
+                    }}
+                  >
+                    <Printer size={13} /> View / Print Signed Plan
+                  </button>
+                  <button
+                    type="button"
+                    className="button small-btn"
+                    disabled={Boolean(sendingDocKind) || !postEmailTo.trim()}
+                    onClick={() => handleSendPostEmail('action-plan')}
+                  >
+                    <Mail size={13} /> {sendingDocKind === 'action-plan' ? 'Sending...' : 'Email Signed Plan'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="auth-modal-footer">
+              <span className="text-xs text-muted">
+                Signed copies are stored in this ticket&apos;s Files section, logged in Service Events, and visible in the Client Portal.
+              </span>
+              <button type="button" className="button accept-btn small-btn" onClick={onClose}>
+                <CheckCircle size={14} /> Done &amp; Close
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="auth-modal-body">
           {isTechAssisted && (
             <div className="auth-assisted-banner">
@@ -299,6 +510,16 @@ export default function ClientAuthorizationModal({
                   Includes {milestoneBreakdown.rows.length} milestone payment stage{milestoneBreakdown.rows.length > 1 ? 's' : ''}.
                 </div>
               )}
+              <div style={{ marginTop: '0.65rem' }}>
+                <button
+                  type="button"
+                  className="button secondary small-btn"
+                  style={{ fontSize: '0.73rem', padding: '0.32rem 0.65rem' }}
+                  onClick={() => generateInvoicePrint(target, target.estimate_amount)}
+                >
+                  <Eye size={12} /> View Full Invoice
+                </button>
+              </div>
             </div>
 
             <div className="auth-summary-panel">
@@ -329,6 +550,20 @@ export default function ClientAuthorizationModal({
                   {resources.length} required resource{resources.length === 1 ? '' : 's'} tracked in Action Plan.
                 </div>
               )}
+              <div style={{ marginTop: '0.65rem' }}>
+                <button
+                  type="button"
+                  className="button secondary small-btn"
+                  style={{ fontSize: '0.73rem', padding: '0.32rem 0.65rem' }}
+                  onClick={() =>
+                    generateConsultingActionPlanPrint(target, visibleObjectives, resources, {
+                      clientOnly: !isTechAssisted,
+                    })
+                  }
+                >
+                  <Eye size={12} /> View Full Action Plan
+                </button>
+              </div>
             </div>
           </div>
 
@@ -348,7 +583,7 @@ export default function ClientAuthorizationModal({
 
           {/* Digital Signature Capture */}
           <div className="auth-sig-section">
-            <div className={isTechAssisted ? 'auth-summary-grid' : ''} style={{ marginBottom: '0.75rem' }}>
+            <div className="auth-summary-grid" style={{ marginBottom: '0.75rem' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label text-xs" htmlFor="auth-signer-name">
                   Full Legal Name (Signer) *
@@ -363,21 +598,26 @@ export default function ClientAuthorizationModal({
                   required
                 />
               </div>
-              {isTechAssisted && (
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label text-xs" htmlFor="auth-signer-email">
-                    Client Email (optional — no portal account needed)
-                  </label>
-                  <input
-                    id="auth-signer-email"
-                    type="email"
-                    className="form-input text-sm"
-                    placeholder="client@example.com (optional)"
-                    value={signerEmail}
-                    onChange={(e) => setSignerEmail(e.target.value)}
-                  />
-                </div>
-              )}
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label text-xs" htmlFor="auth-signer-email">
+                  {isTechAssisted ? 'Client Email (for signed copies — optional)' : 'Email for Signed Copies'}
+                </label>
+                <input
+                  id="auth-signer-email"
+                  type="email"
+                  className="form-input text-sm"
+                  placeholder="client@example.com"
+                  value={signerEmail}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSignerEmail(val);
+                    if (val.trim() && !emailSignedInvoice && !emailSignedActionPlan) {
+                      setEmailSignedInvoice(true);
+                      setEmailSignedActionPlan(true);
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             <div className="auth-sig-tabs">
@@ -447,6 +687,35 @@ export default function ClientAuthorizationModal({
             </div>
           </div>
 
+          {/* Post-Signing Email Delivery Options */}
+          <div className="auth-consent-box" style={{ background: 'rgba(37, 99, 235, 0.08)', borderColor: 'rgba(96, 165, 250, 0.25)' }}>
+            <div className="text-xs font-bold" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Mail size={13} /> Post-Signing Signed Copies (Archived to Files, Event Log &amp; Client Portal)
+            </div>
+            <label className="auth-consent-row">
+              <input
+                type="checkbox"
+                checked={emailSignedInvoice}
+                disabled={!signerEmail.trim()}
+                onChange={(e) => setEmailSignedInvoice(e.target.checked)}
+              />
+              <span>
+                Email a signed copy of the <strong>Invoice / Estimate</strong>{signerEmail.trim() ? ` to ${signerEmail.trim()}` : ' (enter email above)'}
+              </span>
+            </label>
+            <label className="auth-consent-row">
+              <input
+                type="checkbox"
+                checked={emailSignedActionPlan}
+                disabled={!signerEmail.trim()}
+                onChange={(e) => setEmailSignedActionPlan(e.target.checked)}
+              />
+              <span>
+                Email a signed copy of the <strong>Full Action Plan &amp; Step-by-Step Guide</strong>{signerEmail.trim() ? ` to ${signerEmail.trim()}` : ' (enter email above)'}
+              </span>
+            </label>
+          </div>
+
           {/* Legal / Authorization Checkboxes */}
           <div className="auth-consent-box">
             <label className="auth-consent-row">
@@ -505,6 +774,7 @@ export default function ClientAuthorizationModal({
             </div>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

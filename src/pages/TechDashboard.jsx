@@ -6,7 +6,7 @@ import {
   Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, CreditCard,
   BadgePercent, TrendingUp, Settings, MapPin, Laptop, Monitor, Tablet, Cpu,
   Eye, EyeOff, Copy, Check, Key, Calendar, Layers, Link2,
-  ShieldCheck, PenTool, RotateCcw, Upload, Award, FileKey, CheckCircle
+  ShieldCheck, PenTool, RotateCcw, Upload, Award, FileKey, CheckCircle, Mail, Send, Sparkles
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
@@ -18,6 +18,7 @@ import ConsultingObjectivesPanel from '../components/ConsultingObjectivesPanel';
 import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
+import GeminiAssistantPanel from '../components/GeminiAssistantPanel';
 import { classifyFile, collectTicketAttachments } from '../lib/filePreviewUtils';
 import { getTicketNotificationPrefs, getTicketResources } from '../lib/consultingSchema';
 import {
@@ -73,6 +74,7 @@ import {
   deletePromotion,
   deleteTicket,
   authorizeTicketFromPortal,
+  sendSignedDocumentsEmail,
 } from '../api/data';
 import {
   getTicketAuthorizationStatus,
@@ -1641,6 +1643,7 @@ export default function TechDashboard() {
   const [showSummary, setShowSummary] = useState(false);
   const [showClientAuthModal, setShowClientAuthModal] = useState(false);
   const [techAuthNotice, setTechAuthNotice] = useState('');
+  const [sendingSignedEmailKind, setSendingSignedEmailKind] = useState('');
 
   const loadTickets = useCallback(async () => {
     if (!isSupabaseConfigured()) { setLoading(false); return; }
@@ -2347,10 +2350,42 @@ export default function TechDashboard() {
     } else {
       fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {});
     }
-    setShowClientAuthModal(false);
+    fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {});
     setTechAuthNotice(
       `Client authorization signed in person by ${res?.authorization?.signedBy || selectedTicket.client} (${res?.authorization?.authorizationId || 'Confirmed'}).`
     );
+    return res;
+  };
+
+  const handleTechSendSignedDocsEmail = async (kind) => {
+    if (!selectedTicket) return;
+    const clientAuth = getTicketClientAuthorization(selectedTicket);
+    const defaultTo = clientAuth?.signedEmail || selectedTicket.email || '';
+    const to = window.prompt('Send signed copy to email address:', defaultTo);
+    if (!to || !to.trim()) return;
+    setSendingSignedEmailKind(kind);
+    try {
+      const res = await sendSignedDocumentsEmail({
+        ticket: selectedTicket,
+        to: to.trim(),
+        sendInvoice: kind === 'invoice' || kind === 'both',
+        sendActionPlan: kind === 'action-plan' || kind === 'both',
+        logEvent: true,
+      });
+      if (res?.success) {
+        if (res.event) {
+          setEvents((prev) => (prev.some((ev) => ev.id === res.event.id) ? prev : [...prev, res.event]));
+        }
+        fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {});
+        setTechAuthNotice(
+          `Emailed ${(res.documentsSent || []).join(' & ')} to ${res.sentTo}${res.provider === 'logged' ? ' (logged — configure RESEND_API_KEY in Vercel for live inbox delivery)' : ''}.`
+        );
+      } else {
+        alert(res?.error || 'Could not send signed documents email');
+      }
+    } finally {
+      setSendingSignedEmailKind('');
+    }
   };
 
   const addInvoiceItem = () => {
@@ -2429,6 +2464,10 @@ export default function TechDashboard() {
           <button type="button" className="tech-nav-btn" disabled>
             <Database size={18} /> Knowledge Base
           </button>
+          <button type="button" className={`tech-nav-btn ${activeView === 'gemini' ? 'active' : ''}`}
+            onClick={() => setActiveView('gemini')}>
+            <Sparkles size={18} style={{ color: '#60a5fa' }} /> Gemini AI &amp; MCP
+          </button>
           <button type="button" className={`tech-nav-btn ${activeView === 'settings' ? 'active' : ''}`}
             onClick={() => { setActiveView('settings'); setSelectedTicket(null); }}>
             <Settings size={18} /> Settings
@@ -2443,6 +2482,18 @@ export default function TechDashboard() {
           <PromotionsPanel />
         ) : activeView === 'audit-programs' ? (
           <AuditProgramsConfig />
+        ) : activeView === 'gemini' ? (
+          <GeminiAssistantPanel
+            tickets={tickets}
+            selectedTicket={selectedTicket}
+            onDataMutated={() => {
+              loadTickets();
+              if (selectedTicket?.id) {
+                fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {});
+                fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {});
+              }
+            }}
+          />
         ) : activeView === 'settings' ? (
           <SettingsPanel />
         ) : (
@@ -2722,20 +2773,38 @@ export default function TechDashboard() {
                       >
                         <Printer size={14} /> Print Signed Invoice
                       </button>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        disabled={Boolean(sendingSignedEmailKind)}
+                        onClick={() => handleTechSendSignedDocsEmail('invoice')}
+                      >
+                        <Mail size={14} /> {sendingSignedEmailKind === 'invoice' ? 'Sending...' : 'Email Signed Invoice'}
+                      </button>
                       {(selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || []).length > 0 && (
-                        <button
-                          type="button"
-                          className="button secondary small-btn"
-                          onClick={() =>
-                            generateConsultingActionPlanPrint(
-                              selectedTicket,
-                              selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || [],
-                              selectedTicket.intake?.rawIntake?.resources || selectedTicket.raw?.intake?.resources || []
-                            )
-                          }
-                        >
-                          <Printer size={14} /> Print Signed Action Plan
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="button secondary small-btn"
+                            onClick={() =>
+                              generateConsultingActionPlanPrint(
+                                selectedTicket,
+                                selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || [],
+                                selectedTicket.intake?.rawIntake?.resources || selectedTicket.raw?.intake?.resources || []
+                              )
+                            }
+                          >
+                            <Printer size={14} /> Print Signed Action Plan
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary small-btn"
+                            disabled={Boolean(sendingSignedEmailKind)}
+                            onClick={() => handleTechSendSignedDocsEmail('action-plan')}
+                          >
+                            <Mail size={14} /> {sendingSignedEmailKind === 'action-plan' ? 'Sending...' : 'Email Signed Plan'}
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -3242,6 +3311,28 @@ export default function TechDashboard() {
                                   ? 'Collect New Client Signature'
                                   : 'Collect Client Signature (No Portal Account)'}
                               </button>
+                              {clientAuth && (
+                                <div className="flex gap-1 mt-1" style={{ flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    className="slog-mini-btn"
+                                    style={{ flex: '1 1 48%', justifyContent: 'center' }}
+                                    disabled={Boolean(sendingSignedEmailKind)}
+                                    onClick={() => handleTechSendSignedDocsEmail('invoice')}
+                                  >
+                                    <Mail size={10} /> Email Invoice
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="slog-mini-btn"
+                                    style={{ flex: '1 1 48%', justifyContent: 'center' }}
+                                    disabled={Boolean(sendingSignedEmailKind)}
+                                    onClick={() => handleTechSendSignedDocsEmail('action-plan')}
+                                  >
+                                    <Mail size={10} /> Email Plan
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           );
                         })()}

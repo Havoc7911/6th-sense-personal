@@ -364,21 +364,21 @@ export default function QuoteRequestsPanel() {
   };
 
   const handleTechAuthorizeQuote = async (authInput) => {
-    if (!selectedQuote) return;
+    if (!selectedQuote) return null;
     setUpdating(true);
     try {
       const ticketCode = generateTicketCode();
-      await convertQuoteToTicket(selectedQuote, ticketCode, {
+      const created = await convertQuoteToTicket(selectedQuote, ticketCode, {
         ...authInput,
         source: 'tech-portal',
         method: 'In-Person Digital Signature (Tech Portal)',
         authMethod: 'In-Person Digital Signature',
       });
-      setShowAuthModal(false);
       setAuthNotice(
         `Client signed in person! Request converted into Authorized ticket ${ticketCode}.`
       );
       await load();
+      return created?.__authResult || { ticket: created };
     } finally {
       setUpdating(false);
     }

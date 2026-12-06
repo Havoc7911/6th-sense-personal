@@ -453,13 +453,13 @@ function buildObjectiveHierarchy(objectives = []) {
   return { roots, childrenMap, byId };
 }
 
-export function generateConsultingActionPlanPrint(
+export function buildConsultingActionPlanHtml(
   ticket,
   rawObjectives = [],
   rawResources = [],
   options = {}
 ) {
-  const { clientOnly = false, signatureOverride = null } = options || {};
+  const { clientOnly = false, signatureOverride = null, autoPrint = true } = options || {};
   const meta = getTicketMeta(ticket);
   const allObjectives = normalizeObjectives(rawObjectives);
   const objectives = clientOnly
@@ -724,10 +724,22 @@ export function generateConsultingActionPlanPrint(
     6th Sense Personal • Confluence, PA • (724) 780-3223 • 6th-sense-personal.vercel.app
   </div>
 
-  <script>window.print();</script>
+  ${autoPrint !== false ? '<script>window.print();</script>' : ''}
 </body>
 </html>`;
+  return html;
+}
 
+export function generateConsultingActionPlanPrint(
+  ticket,
+  rawObjectives = [],
+  rawResources = [],
+  options = {}
+) {
+  const html = buildConsultingActionPlanHtml(ticket, rawObjectives, rawResources, {
+    ...(options || {}),
+    autoPrint: true,
+  });
   const blob = new Blob([html], { type: 'text/html' });
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');

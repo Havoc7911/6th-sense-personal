@@ -25,6 +25,8 @@ import {
   buildPublicBusinessRepSnapshot,
   resolveRepresentativeTitle,
 } from '../lib/businessSettings';
+import { buildConsultingActionPlanHtml } from '../lib/consultingExport';
+import { getTicketObjectives, getTicketResources } from '../lib/consultingSchema';
 import {
   isFinancialCredential,
   getFinancialDisplayTitle,
@@ -265,10 +267,32 @@ export async function convertQuoteToTicket(quote, ticketCode, authInput = null) 
     includeInSummary: true,
   };
   const eventNote = buildReadableNote('Client Authorization', eventMeta);
+  let createdEvent = null;
   try {
-    await insertTicketEvent(ticket.id, 'Client Authorization', eventNote, 'Successful', eventMeta, true);
+    createdEvent = await insertTicketEvent(ticket.id, 'Client Authorization', eventNote, 'Successful', eventMeta, true);
   } catch (e) { console.error('Failed to log authorization', e); }
-  
+
+  if (isPortalSigned) {
+    const archiveRes = await archiveAndEmailSignedAuthorizationDocs({
+      ticket,
+      authorization: clientAuthorization,
+      event: createdEvent,
+      emailSignedInvoice: Boolean(authInput?.emailSignedInvoice),
+      emailSignedActionPlan: Boolean(authInput?.emailSignedActionPlan),
+      recipientEmail: authInput?.recipientEmail || signedEmail,
+    });
+    return {
+      ...(archiveRes.ticket || ticket),
+      __authResult: {
+        ticket: archiveRes.ticket || ticket,
+        event: archiveRes.event || createdEvent,
+        authorization: clientAuthorization,
+        signedDocuments: archiveRes.signedDocuments || [],
+        emailResult: archiveRes.emailResult || null,
+      },
+    };
+  }
+
   return ticket;
 }
 
@@ -608,6 +632,18 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
     throw ticketErr;
   }
 
+  const archiveRes = await archiveAndEmailSignedAuthorizationDocs({
+    ticket: updatedTicket,
+    authorization: clientAuthorization,
+    event: createdEvent,
+    emailSignedInvoice: Boolean(authInput?.emailSignedInvoice),
+    emailSignedActionPlan: Boolean(authInput?.emailSignedActionPlan),
+    recipientEmail: authInput?.recipientEmail || signedEmail,
+  });
+
+  if (archiveRes.ticket) updatedTicket = archiveRes.ticket;
+  if (archiveRes.event) createdEvent = archiveRes.event;
+
   if (!authInput?.skipTechNotify && !isTechAssisted) {
     notifyTech({
       type: 'authorization',
@@ -624,6 +660,8 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
     ticket: updatedTicket,
     event: createdEvent,
     authorization: clientAuthorization,
+    signedDocuments: archiveRes.signedDocuments || [],
+    emailResult: archiveRes.emailResult || null,
     eventWarning,
   };
 }
@@ -1292,15 +1330,386 @@ export function subscribeAllMessages(onInsert) {
   };
 }
 
+// ─── Signed Authorization Document Archival & Email Dispatch ───────────────
+
+export async function uploadSignedDocumentToTicket(ticketId, fileName, htmlContent) {
+  const sb = assertSupabase();
+  if (!ticketId) throw new Error('Ticket ID is required to store signed document.');
+  const path = `${ticketId}/${Date.now()}_${fileName}`;
+  const fileObj =
+    typeof File !== 'undefined'
+      ? new File([htmlContent], fileName, { type: 'text/html' })
+      : new Blob([htmlContent], { type: 'text/html' });
+
+  const { error: uploadError } = await sb.storage
+    .from('ticket-attachments')
+    .upload(path, fileObj, { cacheControl: '3600', upsert: false, contentType: 'text/html' });
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = sb.storage.from('ticket-attachments').getPublicUrl(path);
+  const publicUrl = urlData?.publicUrl || '';
+
+  try {
+    const { data, error } = await sb
+      .from('ticket_files')
+      .insert({ ticket_id: ticketId, file_name: fileName, storage_path: publicUrl })
+      .select()
+      .single();
+    if (!error && data) return data;
+  } catch (err) {
+    console.warn('Could not insert ticket_files row for signed document (non-fatal):', err);
+  }
+
+  return {
+    id: null,
+    ticket_id: ticketId,
+    file_name: fileName,
+    storage_path: publicUrl,
+    storageOnly: true,
+  };
+}
+
+function resolveSignedDocTargetMeta(ticket = {}, authorization = null) {
+  const raw = ticket.raw || ticket;
+  const codeTag = String(
+    ticket.ticket_code ||
+      raw.ticket_code ||
+      ticket.displayId ||
+      ticket.id?.slice(0, 8) ||
+      'TICKET'
+  )
+    .replace(/[^A-Z0-9-]/gi, '')
+    .toUpperCase();
+  const auth = authorization || ticket.intake?.rawIntake?.clientAuthorization || raw.intake?.clientAuthorization || ticket.intake?.clientAuthorization || null;
+  const authTag = String(auth?.authorizationId || 'SIGNED')
+    .replace(/[^A-Z0-9-]/gi, '')
+    .slice(-8)
+    .toUpperCase();
+  return { raw, codeTag, auth, authTag };
+}
+
+export async function sendSignedDocumentsEmail({
+  ticket,
+  to,
+  sendInvoice = false,
+  sendActionPlan = false,
+  logEvent = true,
+  existingSignedDocs = null,
+} = {}) {
+  const recipient = String(to || ticket?.email || ticket?.raw?.email || '').trim();
+  if (!recipient) {
+    return { success: false, error: 'Recipient email address is required.' };
+  }
+  if (!sendInvoice && !sendActionPlan) {
+    return { success: false, error: 'Select at least one document to email.' };
+  }
+
+  const { raw, codeTag, auth, authTag } = resolveSignedDocTargetMeta(ticket);
+  const ticketId = ticket?.id || raw?.id;
+  const objectives = getTicketObjectives(ticket);
+  const resources = getTicketResources(ticket);
+
+  const invoiceFilename = `Signed_Invoice_${codeTag}_${authTag}.html`;
+  const actionPlanFilename = `Signed_Action_Plan_${codeTag}_${authTag}.html`;
+
+  const invoiceHtml = sendInvoice
+    ? buildInvoicePrintHtml(ticket, ticket?.estimate_amount ?? raw?.estimate_amount ?? null, null, { autoPrint: false })
+    : '';
+  const actionPlanHtml = sendActionPlan
+    ? buildConsultingActionPlanHtml(ticket, objectives, resources, { clientOnly: false, autoPrint: false })
+    : '';
+
+  const knownSignedDocs = Array.isArray(existingSignedDocs)
+    ? existingSignedDocs
+    : Array.isArray(raw?.intake?.signedDocuments)
+      ? raw.intake.signedDocuments
+      : Array.isArray(ticket?.intake?.rawIntake?.signedDocuments)
+        ? ticket.intake.rawIntake.signedDocuments
+        : [];
+
+  let invoiceDoc = knownSignedDocs.find((d) => d.kind === 'invoice') || null;
+  let planDoc = knownSignedDocs.find((d) => d.kind === 'action-plan') || null;
+  const newlyUploaded = [];
+
+  if (sendInvoice && !invoiceDoc?.url && ticketId) {
+    try {
+      const uploaded = await uploadSignedDocumentToTicket(ticketId, invoiceFilename, invoiceHtml);
+      invoiceDoc = {
+        kind: 'invoice',
+        id: uploaded.id,
+        fileName: uploaded.file_name || invoiceFilename,
+        url: uploaded.storage_path || '',
+        generatedAt: new Date().toISOString(),
+      };
+      newlyUploaded.push(invoiceDoc);
+    } catch (err) {
+      console.warn('Could not upload signed invoice copy before emailing:', err);
+    }
+  }
+
+  if (sendActionPlan && !planDoc?.url && ticketId) {
+    try {
+      const uploaded = await uploadSignedDocumentToTicket(ticketId, actionPlanFilename, actionPlanHtml);
+      planDoc = {
+        kind: 'action-plan',
+        id: uploaded.id,
+        fileName: uploaded.file_name || actionPlanFilename,
+        url: uploaded.storage_path || '',
+        generatedAt: new Date().toISOString(),
+      };
+      newlyUploaded.push(planDoc);
+    } catch (err) {
+      console.warn('Could not upload signed action plan copy before emailing:', err);
+    }
+  }
+
+  const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const portalUrl = portalOrigin
+    ? `${portalOrigin}/portal${codeTag ? `?code=${encodeURIComponent(codeTag)}` : ''}`
+    : '';
+
+  let apiResult = null;
+  try {
+    const resp = await fetch('/api/send-signed-documents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: recipient,
+        clientName: ticket?.client || ticket?.name || raw?.name || 'Client',
+        ticketCode: codeTag,
+        authorizationId: auth?.authorizationId || '',
+        signedAt: auth?.signedAt || new Date().toISOString(),
+        signedBy: auth?.signedBy || ticket?.client || ticket?.name || 'Client',
+        sendInvoice,
+        sendActionPlan,
+        invoiceHtml,
+        actionPlanHtml,
+        invoiceFilename: invoiceDoc?.fileName || invoiceFilename,
+        actionPlanFilename: planDoc?.fileName || actionPlanFilename,
+        invoiceFileUrl: invoiceDoc?.url || '',
+        actionPlanFileUrl: planDoc?.url || '',
+        portalUrl,
+      }),
+    });
+    const payload = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        success: false,
+        error: payload?.error || `HTTP ${resp.status}`,
+        uploadedDocs: newlyUploaded,
+      };
+    }
+    apiResult = payload;
+  } catch (err) {
+    return {
+      success: false,
+      error: err?.message || 'Network error dispatching signed documents email',
+      uploadedDocs: newlyUploaded,
+    };
+  }
+
+  let createdEvent = null;
+  if (logEvent && ticketId) {
+    const now = new Date();
+    const sentDocs = [
+      sendInvoice ? 'Signed Invoice' : '',
+      sendActionPlan ? 'Signed Action Plan & Guide' : '',
+    ].filter(Boolean);
+    const attachments = [invoiceDoc, planDoc]
+      .filter((d) => d && d.url)
+      .map((d) => ({ id: d.id, fileName: d.fileName, url: d.url }));
+
+    const evMeta = {
+      entryDate: getCurrentLocalDate(now),
+      entryTime: getCurrentLocalTime(now),
+      channel: 'Email',
+      recipient,
+      documentsSent: sentDocs,
+      attachments,
+      notes: `- Emailed signed copy (${sentDocs.join(', ')}) to ${recipient}`,
+      includeInSummary: true,
+    };
+    const evNote = buildReadableNote('Client Communication', evMeta);
+    try {
+      createdEvent = await insertTicketEvent(
+        ticketId,
+        'Client Communication',
+        evNote,
+        'Successful',
+        evMeta,
+        true
+      );
+    } catch (evErr) {
+      console.warn('Could not log signed documents email event:', evErr);
+    }
+  }
+
+  return {
+    success: true,
+    provider: apiResult?.provider || 'sent',
+    sentTo: recipient,
+    documentsSent: apiResult?.documentsSent || [],
+    uploadedDocs: newlyUploaded,
+    event: createdEvent,
+  };
+}
+
+export async function archiveAndEmailSignedAuthorizationDocs({
+  ticket,
+  authorization = null,
+  event = null,
+  emailSignedInvoice = false,
+  emailSignedActionPlan = false,
+  recipientEmail = '',
+} = {}) {
+  const ticketId = ticket?.id || ticket?.raw?.id;
+  if (!ticketId) {
+    return { signedDocuments: [], emailResult: null, ticket, event };
+  }
+
+  const { raw, codeTag, auth, authTag } = resolveSignedDocTargetMeta(ticket, authorization);
+  const objectives = getTicketObjectives(ticket);
+  const resources = getTicketResources(ticket);
+  const nowIso = new Date().toISOString();
+
+  const invoiceFilename = `Signed_Invoice_${codeTag}_${authTag}.html`;
+  const actionPlanFilename = `Signed_Action_Plan_${codeTag}_${authTag}.html`;
+
+  const invoiceHtml = buildInvoicePrintHtml(
+    ticket,
+    ticket?.estimate_amount ?? raw?.estimate_amount ?? null,
+    null,
+    { autoPrint: false }
+  );
+  const actionPlanHtml = buildConsultingActionPlanHtml(
+    ticket,
+    objectives,
+    resources,
+    { clientOnly: false, autoPrint: false }
+  );
+
+  const signedDocuments = [];
+
+  for (const docSpec of [
+    { kind: 'invoice', fileName: invoiceFilename, html: invoiceHtml },
+    { kind: 'action-plan', fileName: actionPlanFilename, html: actionPlanHtml },
+  ]) {
+    try {
+      const uploaded = await uploadSignedDocumentToTicket(ticketId, docSpec.fileName, docSpec.html);
+      signedDocuments.push({
+        kind: docSpec.kind,
+        id: uploaded.id || null,
+        fileName: uploaded.file_name || docSpec.fileName,
+        url: uploaded.storage_path || '',
+        generatedAt: nowIso,
+      });
+    } catch (err) {
+      console.warn(`Could not archive ${docSpec.fileName} to ticket attachments:`, err);
+    }
+  }
+
+  let updatedTicket = ticket;
+  if (signedDocuments.length > 0) {
+    const existingIntake =
+      (raw?.intake && typeof raw.intake === 'object' ? raw.intake : null) ||
+      (ticket?.intake && typeof ticket.intake === 'object' ? ticket.intake : {}) ||
+      {};
+    const nextIntake = {
+      ...existingIntake,
+      signedDocuments,
+    };
+    try {
+      const sb = assertSupabase();
+      const { data: savedRow } = await sb
+        .from('tickets')
+        .update({ intake: nextIntake })
+        .eq('id', ticketId)
+        .select()
+        .single();
+      if (savedRow) updatedTicket = savedRow;
+    } catch (err) {
+      console.warn('Could not save signedDocuments metadata on ticket intake (non-fatal):', err);
+      updatedTicket = { ...raw, intake: nextIntake };
+    }
+  }
+
+  const targetEmail = String(recipientEmail || auth?.signedEmail || ticket?.email || raw?.email || '').trim();
+  let emailResult = null;
+  if ((emailSignedInvoice || emailSignedActionPlan) && targetEmail) {
+    emailResult = await sendSignedDocumentsEmail({
+      ticket: updatedTicket,
+      to: targetEmail,
+      sendInvoice: Boolean(emailSignedInvoice),
+      sendActionPlan: Boolean(emailSignedActionPlan),
+      logEvent: false,
+      existingSignedDocs: signedDocuments,
+    });
+  }
+
+  let updatedEvent = event;
+  if (event?.id && (signedDocuments.length > 0 || emailResult?.success)) {
+    const existingMeta = event.metadata && typeof event.metadata === 'object' ? event.metadata : {};
+    const existingAtts = Array.isArray(existingMeta.attachments) ? existingMeta.attachments : [];
+    const mergedAtts = [
+      ...existingAtts,
+      ...signedDocuments
+        .filter((d) => d.url)
+        .map((d) => ({ id: d.id, fileName: d.fileName, url: d.url })),
+    ];
+    const extraNotes = [];
+    if (signedDocuments.length > 0) {
+      extraNotes.push(`- Archived signed copies to Files: ${signedDocuments.map((d) => d.fileName).join(', ')}`);
+    }
+    if (emailResult?.success && emailResult.documentsSent?.length) {
+      extraNotes.push(`- Emailed signed copies to ${emailResult.sentTo}: ${emailResult.documentsSent.join(', ')}`);
+    }
+    const nextMeta = {
+      ...existingMeta,
+      attachments: mergedAtts,
+      signedDocuments,
+      notes: [existingMeta.notes || '', ...extraNotes].filter(Boolean).join('\n'),
+    };
+    const nextNote = buildReadableNote('Client Authorization', nextMeta);
+    try {
+      updatedEvent = await updateTicketEvent(event.id, {
+        note: nextNote,
+        metadata: nextMeta,
+      });
+    } catch (evUpErr) {
+      console.warn('Could not attach signed docs to Client Authorization event:', evUpErr);
+    }
+  }
+
+  return {
+    signedDocuments,
+    emailResult,
+    ticket: updatedTicket,
+    event: updatedEvent,
+  };
+}
+
 // ─── Invoice Generation (client-side print) ──────────────────────────────
 
-export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride = null) {
-  const invoiceNumber = `INV-${ticket.displayId || ticket.id?.slice(0, 8).toUpperCase()}`;
+export function buildInvoicePrintHtml(
+  ticket,
+  runtimeEstimate = null,
+  signatureOverride = null,
+  options = {}
+) {
+  const { autoPrint = true } = options || {};
+  const raw = ticket.raw || ticket;
+  const invoiceNumber = `INV-${ticket.displayId || ticket.ticket_code || raw.ticket_code || ticket.id?.slice(0, 8).toUpperCase() || 'DRAFT'}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  const deviceInfo = [ticket.intake?.brand, ticket.intake?.deviceType].filter(Boolean).join(' - ');
+  const deviceInfo = [
+    ticket.intake?.brand || raw.brand,
+    ticket.intake?.deviceType || raw.device_type,
+  ]
+    .filter(Boolean)
+    .join(' - ');
 
   // Extract all payment details if recorded
-  const rawItems = ticket.invoiceItems || [];
+  const rawItems = ticket.invoiceItems || ticket.invoice_items || raw.invoice_items || [];
+  const resolvedEstimate = runtimeEstimate ?? ticket.estimate_amount ?? raw.estimate_amount ?? null;
   let paymentItems = rawItems.filter(it => it.__isPayment || it.isPayment);
   if (ticket.invoicePayment && paymentItems.length === 0) {
     paymentItems = [ticket.invoicePayment];
@@ -1310,9 +1719,9 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
   let items = rawItems.filter(it => !it.__isPayment && !it.isPayment);
   if (items.length === 0) {
     items = [{
-      description: ticket.service || ticket.intake?.service || 'Tech Support Services',
+      description: ticket.service || ticket.intake?.service || raw.service || raw.job_type || 'Tech Support Services',
       qty: 1,
-      price: runtimeEstimate ? `$${parseFloat(runtimeEstimate).toFixed(2)}` : 'TBD',
+      price: resolvedEstimate ? `$${parseFloat(resolvedEstimate).toFixed(2)}` : 'TBD',
     }];
   }
 
@@ -1361,7 +1770,7 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
   }).join('');
 
   const totalDisplay = hasPendingOrHourly && subtotal <= 0 ? 'TBD' : '$' + Math.max(0, subtotal).toFixed(2);
-  const safeInvoiceStatus = ticket.invoiceStatus || 'Estimate. Not final.';
+  const safeInvoiceStatus = ticket.invoiceStatus || ticket.invoice_status || raw.invoice_status || 'Estimate. Not final.';
   const balanceDue = Math.max(0, subtotal - totalAmountPaid);
   const isPaidInFull = (totalAmountPaid >= subtotal && subtotal > 0) || safeInvoiceStatus === 'Paid In Full';
 
@@ -1603,10 +2012,14 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
     Questions? Call (724) 780-3223 or email jmcc5271@gmail.com
   </div>
 
-  <script>window.print();</script>
+  ${autoPrint !== false ? '<script>window.print();</script>' : ''}
 </body>
 </html>`;
+  return html;
+}
 
+export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride = null) {
+  const html = buildInvoicePrintHtml(ticket, runtimeEstimate, signatureOverride, { autoPrint: true });
   const blob = new Blob([html], { type: 'text/html' });
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
