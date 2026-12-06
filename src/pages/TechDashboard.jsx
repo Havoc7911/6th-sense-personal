@@ -5,7 +5,7 @@ import {
   ReceiptText, FileCheck, ChevronDown, ChevronRight, X, Tag, Megaphone,
   Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, CreditCard,
   BadgePercent, TrendingUp, Settings, MapPin, Laptop, Monitor, Tablet, Cpu,
-  Eye, EyeOff, Copy, Check, Key
+  Eye, EyeOff, Copy, Check, Key, Calendar, Layers, Link2
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
@@ -14,6 +14,7 @@ import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import ServiceLogPanel from '../components/ServiceLogPanel';
 import FinancialCredentialFields from '../components/FinancialCredentialFields';
 import ConsultingObjectivesPanel from '../components/ConsultingObjectivesPanel';
+import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
 import { classifyFile, collectTicketAttachments } from '../lib/filePreviewUtils';
 import { getTicketNotificationPrefs } from '../lib/consultingSchema';
@@ -75,7 +76,13 @@ import {
   isEventIncludedInSummary,
   stripLegacyPrefixes,
   extractAccountChangesForSummary,
+  isScheduledEventType,
 } from '../lib/serviceLogSchema';
+import {
+  createDefaultPaymentSchedule,
+  extractPaymentSchedule,
+  calculateInvoiceTotals,
+} from '../lib/invoiceSchedule';
 import './TechDashboard.css';
 
 // ─── Promotions Panel ────────────────────────────────────────────────────────
@@ -955,6 +962,10 @@ function SettingsPanel() {
 export default function TechDashboard() {
   const [activeView, setActiveView] = useState('tickets');
   const [selectedTicket, setSelectedTicket] = useState(null);
+  const [ticketTab, setTicketTab] = useState('overview');
+  const [statusTagFilter, setStatusTagFilter] = useState('ALL');
+  const [priorityTagFilter, setPriorityTagFilter] = useState('ALL');
+  const [serviceTagFilter, setServiceTagFilter] = useState('ALL');
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -978,9 +989,14 @@ export default function TechDashboard() {
   const [showAddCredModal, setShowAddCredModal] = useState(false);
   const [newCredItem, setNewCredItem] = useState({
     type: 'Device Account',
+    accountStatus: 'New',
     accountName: '',
+    serviceUrl: '',
     username: '',
     password: '',
+    securityPin: '',
+    recoveryInfo: '',
+    twoFaMethod: 'None / Off',
     notes: '',
     requires2FA: false,
     targetDevice: 'all'
@@ -998,11 +1014,13 @@ export default function TechDashboard() {
   const [intakeForm, setIntakeForm] = useState({ lines: [], notes: '', eligibleForUnlock: 'unsure' });
   const [savingIntake, setSavingIntake] = useState(false);
 
-  // Invoice & Payment
+  // Invoice & Payment Schedule
   const [invoiceFormItems, setInvoiceFormItems] = useState([]);
   const [invoiceStatus, setInvoiceStatus] = useState('Estimate. Not final.');
   const [savingInvoice, setSavingInvoice] = useState(false);
   const [paymentForms, setPaymentForms] = useState([]);
+  const [paymentSchedule, setPaymentSchedule] = useState(() => createDefaultPaymentSchedule());
+  const [invoiceSavedNotice, setInvoiceSavedNotice] = useState('');
   const [copiedFieldId, setCopiedFieldId] = useState(null);
 
   const handleCopyText = (text, id) => {
@@ -1088,8 +1106,11 @@ export default function TechDashboard() {
     }
     setPreviewFile(null);
     
-    // Sync Invoice & Payment Editor State
+    // Sync Invoice & Payment Schedule Editor State
+    setTicketTab('overview');
+    setInvoiceSavedNotice('');
     setInvoiceStatus(selectedTicket.invoiceStatus || 'Estimate. Not final.');
+    setPaymentSchedule(extractPaymentSchedule(selectedTicket));
     const allItems = selectedTicket.invoiceItems && selectedTicket.invoiceItems.length > 0
         ? JSON.parse(JSON.stringify(selectedTicket.invoiceItems))
         : [];
@@ -1108,13 +1129,31 @@ export default function TechDashboard() {
     fetchClientProfileByEmail(selectedTicket.email).then(setClientProfile).catch(() => setClientProfile(null));
   }, [selectedTicket?.id]);
 
+  const handleNavigateCrossLink = (kind) => {
+    if (kind === 'credentials') setTicketTab('credentials');
+    else if (kind === 'objectives') setTicketTab('objectives');
+    else if (kind === 'devices') setTicketTab('devices');
+    else if (kind === 'events') setTicketTab('log');
+  };
+
   const filteredTickets = tickets.filter((t) => {
+    if (statusTagFilter !== 'ALL' && (t.status || 'Pending') !== statusTagFilter) {
+      return false;
+    }
+    if (priorityTagFilter !== 'ALL' && (t.priority || 'Normal') !== priorityTagFilter) {
+      return false;
+    }
+    if (serviceTagFilter !== 'ALL' && (t.rawService || '') !== serviceTagFilter) {
+      return false;
+    }
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
       t.displayId.toLowerCase().includes(q) ||
+      (t.ticket_code || '').toLowerCase().includes(q) ||
       t.client.toLowerCase().includes(q) ||
       t.email.toLowerCase().includes(q) ||
+      (t.service || '').toLowerCase().includes(q) ||
       (t.intake.brand && t.intake.brand.toLowerCase().includes(q)) ||
       (t.intake.imei && t.intake.imei.includes(q))
     );
@@ -1429,11 +1468,17 @@ export default function TechDashboard() {
       }
       setNewCredItem({
         type: 'Device Account',
+        accountStatus: 'New',
         accountName: '',
+        serviceUrl: '',
         username: '',
         password: '',
+        securityPin: '',
+        recoveryInfo: '',
+        twoFaMethod: 'None / Off',
         notes: '',
         requires2FA: false,
+        linkedEventId: '',
         targetDevice: 'all'
       });
       setShowAddCredModal(false);
@@ -1566,11 +1611,13 @@ export default function TechDashboard() {
 
   const handleSaveInvoice = async (e) => {
     if (e) e.preventDefault();
+    if (!selectedTicket) return;
     setSavingInvoice(true);
+    setInvoiceSavedNotice('');
     try {
       const itemsToSave = [...invoiceFormItems.map(it => ({ description: it.description, qty: it.qty, price: it.price }))];
       // Append all payment entries
-      paymentForms.forEach((pf, i) => {
+      paymentForms.forEach((pf) => {
         if (pf.amount || pf.account || pf.name) {
           itemsToSave.push({
             __isPayment: true,
@@ -1583,12 +1630,24 @@ export default function TechDashboard() {
         }
       });
 
-      await updateTicketInfo(selectedTicket.id, {
+      const currentIntakeObj =
+        (selectedTicket.raw?.intake && typeof selectedTicket.raw.intake === 'object' ? selectedTicket.raw.intake : null) ||
+        (selectedTicket.intake?.rawIntake && typeof selectedTicket.intake.rawIntake === 'object' ? selectedTicket.intake.rawIntake : {});
+
+      const nextIntake = {
+        ...currentIntakeObj,
+        paymentSchedule,
+      };
+
+      const updated = await updateTicketInfo(selectedTicket.id, {
         invoice_status: invoiceStatus,
-        invoice_items: itemsToSave
+        invoice_items: itemsToSave,
+        intake: nextIntake,
       });
-      loadTickets(); // Refresh
-      alert('Invoice and payment details updated successfully!');
+      const mapped = mapRowToTicket(updated);
+      setSelectedTicket(mapped);
+      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+      setInvoiceSavedNotice('Invoice, billing schedule, and payment plan saved!');
     } catch (err) {
       alert(err.message || 'Could not save invoice');
     } finally {
@@ -1611,33 +1670,7 @@ export default function TechDashboard() {
     setInvoiceFormItems(fresh);
   };
 
-  const calculateInvoiceSubtotal = () => {
-    let subtotal = 0;
-    let percentageDiscounts = 0;
-
-    for (const item of invoiceFormItems) {
-      if (!item.price) continue;
-      
-      // Handle percentage discounts
-      if (String(item.price).includes('%')) {
-        const pct = parseFloat(item.price.replace(/[^0-9.-]/g, ''));
-        if (!isNaN(pct)) percentageDiscounts += pct;
-        continue;
-      }
-
-      if (item.price.includes('/hr')) continue;
-      const numPrice = parseFloat(item.price.replace(/[^0-9.-]/g, ''));
-      if (!isNaN(numPrice)) {
-        subtotal += numPrice * (parseFloat(item.qty) || 1);
-      }
-    }
-
-    if (percentageDiscounts !== 0) {
-      subtotal = subtotal * (1 + (percentageDiscounts / 100));
-    }
-
-    return Math.max(0, subtotal);
-  };
+  const calculateInvoiceSubtotal = () => calculateInvoiceTotals(invoiceFormItems, paymentForms).subtotal;
 
   const handleSaveSummary = async (text) => {
     if (!selectedTicket) return;
@@ -1719,26 +1752,127 @@ export default function TechDashboard() {
             {loadError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{loadError}</p>}
 
             {!selectedTicket ? (
-              /* ── Ticket List ── */
+              /* ── Ticket List + KPI Command Strip + Tag Filter Bar ── */
               <div className="ticket-list-view animate-fade-in">
-                <div className="tech-header">
-                  <h2>Active service requests</h2>
-                  <div className="tech-actions">
-                    <div className="search-bar">
-                      <Search size={16} className="search-icon" />
-                      <input
-                        type="text"
-                        placeholder="Search tickets, clients, IMEIs…"
-                        className="form-input tech-search"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                      />
-                    </div>
-                    <button type="button" className="button secondary tech-filter-btn" disabled>
-                      <Filter size={16} /> Filter
-                    </button>
-                  </div>
-                </div>
+                {(() => {
+                  const needsActionCount = tickets.filter((t) => ['Pending', 'Estimated', 'Needs Authorization'].includes(t.status)).length;
+                  const inProgressCount = tickets.filter((t) => ['Authorized', 'In Progress'].includes(t.status)).length;
+                  const urgentHighCount = tickets.filter((t) => ['Urgent', 'High'].includes(t.priority)).length;
+                  const activeValue = tickets
+                    .filter((t) => t.status !== 'Cancelled')
+                    .reduce((sum, t) => sum + calculateInvoiceTotals(t.invoiceItems).subtotal, 0);
+                  const hasActiveFilters = statusTagFilter !== 'ALL' || priorityTagFilter !== 'ALL' || serviceTagFilter !== 'ALL' || search.trim() !== '';
+
+                  return (
+                    <>
+                      <div className="tech-kpi-strip">
+                        <div className="tech-kpi-card">
+                          <span className="tech-kpi-label">Total Tickets</span>
+                          <strong className="tech-kpi-val">{tickets.length}</strong>
+                        </div>
+                        <div className="tech-kpi-card accent-orange">
+                          <span className="tech-kpi-label">Needs Action</span>
+                          <strong className="tech-kpi-val">{needsActionCount}</strong>
+                        </div>
+                        <div className="tech-kpi-card accent-cobalt">
+                          <span className="tech-kpi-label">In Progress</span>
+                          <strong className="tech-kpi-val">{inProgressCount}</strong>
+                        </div>
+                        <div className="tech-kpi-card">
+                          <span className="tech-kpi-label">Urgent / High</span>
+                          <strong className="tech-kpi-val">{urgentHighCount}</strong>
+                        </div>
+                        <div className="tech-kpi-card accent-emerald">
+                          <span className="tech-kpi-label">Pipeline Billing</span>
+                          <strong className="tech-kpi-val">${activeValue.toFixed(0)}</strong>
+                        </div>
+                      </div>
+
+                      <div className="tech-header" style={{ marginBottom: '1rem' }}>
+                        <div>
+                          <h2 style={{ margin: 0 }}>Service Queue</h2>
+                          <p className="text-muted text-xs" style={{ margin: '0.25rem 0 0' }}>
+                            Click any ticket card to open its full-page 8-tab workspace.
+                          </p>
+                        </div>
+                        <div className="tech-actions">
+                          <div className="search-bar">
+                            <Search size={16} className="search-icon" />
+                            <input
+                              type="text"
+                              placeholder="Search code, client, service, IMEI..."
+                              className="form-input tech-search"
+                              value={search}
+                              onChange={(e) => setSearch(e.target.value)}
+                            />
+                          </div>
+                          <select
+                            className="form-input text-xs"
+                            style={{ width: '210px', padding: '0.55rem 0.75rem' }}
+                            value={serviceTagFilter}
+                            onChange={(e) => setServiceTagFilter(e.target.value)}
+                          >
+                            <option value="ALL">All Service Types</option>
+                            {serviceCategories.map((cat) => (
+                              <optgroup key={cat.name} label={cat.name}>
+                                {cat.items.map((item) => (
+                                  <option key={item.id} value={item.id}>{item.title}</option>
+                                ))}
+                              </optgroup>
+                            ))}
+                            <option value="other">Other</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="tech-tag-filter-bar">
+                        <div className="tech-filter-group">
+                          <span className="tech-filter-caption"><Tag size={12} /> Status:</span>
+                          {['ALL', ...STATUS_OPTIONS].map((st) => {
+                            const cnt = st === 'ALL' ? tickets.length : tickets.filter((t) => (t.status || 'Pending') === st).length;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                className={`tech-filter-pill ${statusTagFilter === st ? 'active' : ''}`}
+                                onClick={() => setStatusTagFilter(st)}
+                              >
+                                {st === 'ALL' ? 'All Statuses' : st} <span className="tech-pill-cnt">{cnt}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="tech-filter-group">
+                          <span className="tech-filter-caption"><Filter size={12} /> Priority:</span>
+                          {['ALL', ...PRIORITY_OPTIONS].map((pr) => (
+                            <button
+                              key={pr}
+                              type="button"
+                              className={`tech-filter-pill ${priorityTagFilter === pr ? 'active' : ''}`}
+                              onClick={() => setPriorityTagFilter(pr)}
+                            >
+                              {pr === 'ALL' ? 'All' : pr}
+                            </button>
+                          ))}
+                          {hasActiveFilters && (
+                            <button
+                              type="button"
+                              className="tech-filter-pill clear"
+                              onClick={() => {
+                                setStatusTagFilter('ALL');
+                                setPriorityTagFilter('ALL');
+                                setServiceTagFilter('ALL');
+                                setSearch('');
+                              }}
+                            >
+                              <X size={12} /> Clear Filters
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {loading && (
                   <div className="ticket-grid">
@@ -1796,8 +1930,16 @@ export default function TechDashboard() {
                         {selectedTicket.ticket_code && (
                           <span className="text-muted" style={{ fontSize: '0.78rem' }}>({selectedTicket.displayId})</span>
                         )}
+                        <span className={`status-badge ${(selectedTicket.status || 'pending').replace(/ /g, '-').toLowerCase()}`}>
+                          {selectedTicket.status}
+                        </span>
+                        <span className={`priority-badge ${(selectedTicket.priority || 'normal').toLowerCase()}`}>
+                          {selectedTicket.priority} Priority
+                        </span>
                       </div>
-                      <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-secondary)' }}>{selectedTicket.service}</h2>
+                      <h2 style={{ margin: '0.15rem 0 0', fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                        {selectedTicket.client} — <span style={{ color: 'var(--text-secondary)' }}>{selectedTicket.service}</span>
+                      </h2>
                       {selectedTicket.raw?.converted_from_quote_id && (
                         <span className="text-muted" style={{ fontSize: '0.75rem' }}>
                           📋 Converted from Info Request
@@ -1850,7 +1992,51 @@ export default function TechDashboard() {
                   </div>
                 </div>
 
-                <div className="ticket-detail-grid mt-6">
+                {/* ── Dedicated Full-Page 8-Tab Navigation Strip ── */}
+                {(() => {
+                  const parsedLinesCount = parseIntakeData(selectedTicket).lines.length;
+                  const objectivesCount = (selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || []).length;
+                  const credsCount = selectedTicket.intake?.credentials?.length || 0;
+                  const workspaceTabs = [
+                    { id: 'overview', label: 'Overview & Contact', icon: User, count: null },
+                    { id: 'devices', label: 'Devices & Intake', icon: Smartphone, count: parsedLinesCount },
+                    { id: 'objectives', label: 'Objectives & Plan', icon: Layers, count: objectivesCount },
+                    { id: 'log', label: 'Service Log', icon: ClipboardList, count: events.length },
+                    { id: 'credentials', label: 'Credentials', icon: Shield, count: credsCount },
+                    { id: 'files', label: 'Files', icon: Paperclip, count: files.length },
+                    { id: 'invoice', label: 'Invoice & Schedule', icon: ReceiptText, count: invoiceFormItems.length },
+                    { id: 'chat', label: 'Client Messages', icon: MessageSquare, count: messages.length },
+                  ];
+
+                  return (
+                    <div className="tech-workspace-tabs" role="tablist" aria-label="Ticket workspace sections">
+                      {workspaceTabs.map((tab) => {
+                        const TabIcon = tab.icon;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={ticketTab === tab.id}
+                            className={`tech-tab-btn ${ticketTab === tab.id ? 'active' : ''}`}
+                            onClick={() => setTicketTab(tab.id)}
+                          >
+                            <TabIcon size={15} />
+                            <span>{tab.label}</span>
+                            {tab.count !== null && (
+                              <span className="tech-tab-count">{tab.count}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
+                <div className="ticket-detail-grid mt-4">
+                  {/* Tab 1: Overview & Contact */}
+                  {ticketTab === 'overview' && (
+                    <>
                   {/* Column 1: Client Info (Fully Editable + Address, SNAP/Medicaid, Hardship, Child Info) */}
                   <div className="detail-panel glass-panel">
                     <div className="flex justify-between items-center mb-4">
@@ -2132,7 +2318,16 @@ export default function TechDashboard() {
                         })()} Device Data
                       </h3>
                       {!editingIntake && (
-                        <button onClick={startEditIntake} className="button secondary small-btn"><Pencil size={12}/> Edit</button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            startEditIntake();
+                            setTicketTab('devices');
+                          }}
+                          className="button secondary small-btn"
+                        >
+                          <Pencil size={12}/> Edit Inventory
+                        </button>
                       )}
                     </div>
                     {!editingIntake ? (
@@ -2281,7 +2476,62 @@ export default function TechDashboard() {
                     </div>
                   </div>
 
-                  {/* Row 2: Comprehensive Intake & Device Information (Device-Type Driven, Multi-Line Editable, Span-3) */}
+                  {/* Overview Scheduled Meetings & Consults Summary */}
+                  {(() => {
+                    const scheduled = events.filter((ev) => isScheduledEventType(ev.event_type));
+                    const parsedOverview = parseIntakeData(selectedTicket);
+                    return (
+                      <div className="detail-panel glass-panel span-3">
+                        <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
+                          <h3 className="text-emerald-400 m-0" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Calendar size={18} className="panel-icon" /> Scheduled Meetings &amp; Consults ({scheduled.length})
+                          </h3>
+                          <button type="button" className="button secondary small-btn" onClick={() => setTicketTab('log')}>
+                            Open Service Log
+                          </button>
+                        </div>
+                        {scheduled.length === 0 ? (
+                          <p className="text-muted text-xs" style={{ margin: 0 }}>
+                            No Meeting or Consult events scheduled yet. Use the Service Log tab to schedule with auto-calendar invites.
+                          </p>
+                        ) : (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
+                            {scheduled.map((ev) => {
+                              const m = ev.metadata || {};
+                              const dtDisp = m.scheduledDateTime ? String(m.scheduledDateTime).replace('T', ' ') : [m.entryDate, m.entryTime].filter(Boolean).join(' ');
+                              return (
+                                <div key={ev.id} style={{ background: 'rgba(8,11,18,0.68)', border: '1px solid rgba(191,219,254,0.16)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+                                  <div className="flex justify-between items-center gap-2 mb-1">
+                                    <span className="dev-badge blue" style={{ fontSize: '0.68rem' }}>{ev.event_type}</span>
+                                    <span className={`dev-badge ${m.meetingStatus === 'Canceled' ? 'danger' : m.meetingStatus === 'Tentative' || m.meetingStatus === 'Moved' ? 'orange' : 'emerald'}`} style={{ fontSize: '0.68rem' }}>
+                                      {m.meetingStatus || 'Confirmed'}
+                                    </span>
+                                  </div>
+                                  <div className="font-semibold text-sm" style={{ color: '#F8FAFC' }}>
+                                    {m.meetingTitle || m.topic || `${ev.event_type} Session`}
+                                  </div>
+                                  <div className="text-xs text-muted" style={{ marginTop: '0.25rem' }}>
+                                    {dtDisp || 'Date TBD'}{m.durationMinutes ? ` · ${m.durationMinutes}m` : ''}{m.location ? ` · ${m.location}` : ''}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {parsedOverview.cleanNotes && (
+                          <div className="mt-4">
+                            <div className="intake-group-title">Client Request Summary</div>
+                            <div className="intake-notes-card">{parsedOverview.cleanNotes}</div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                    </>
+                  )}
+
+                  {/* Tab 2: Devices & Comprehensive Intake */}
+                  {ticketTab === 'devices' && (
                   <div className="detail-panel glass-panel span-3">
                     {(() => {
                       const parsed = parseIntakeData(selectedTicket);
@@ -2403,8 +2653,10 @@ export default function TechDashboard() {
                       );
                     })()}
                   </div>
+                  )}
 
-                  {/* Row 2B: Consulting Objectives & Required Resources */}
+                  {/* Tab 3: Objectives & Plan */}
+                  {ticketTab === 'objectives' && (
                   <ConsultingObjectivesPanel
                     ticket={selectedTicket}
                     events={events}
@@ -2422,8 +2674,10 @@ export default function TechDashboard() {
                       setMessages((prev) => (prev.some((x) => x.id === mapped.id) ? prev : [...prev, mapped]));
                     }}
                   />
+                  )}
 
-                  {/* Credentials (Card-Based Layout Matching Service Ticket Aesthetic, Span-3) */}
+                  {/* Tab 5: Credentials & Account Access */}
+                  {ticketTab === 'credentials' && (
                   <div className="detail-panel glass-panel span-3">
                     <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
                       <h3 className="text-amber-400 m-0" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -2532,7 +2786,7 @@ export default function TechDashboard() {
                           <>
                             <div className="form-grid grid-cols-2 gap-2 mb-2">
                               <div>
-                                <label className="form-label text-xs">Type / Account</label>
+                                <label className="form-label text-xs">Site / App / Service</label>
                                 <input
                                   type="text"
                                   className="form-input text-xs"
@@ -2543,7 +2797,31 @@ export default function TechDashboard() {
                                 />
                               </div>
                               <div>
-                                <label className="form-label text-xs">Username / Email / App</label>
+                                <label className="form-label text-xs">Account Status</label>
+                                <select
+                                  className="form-input text-xs"
+                                  value={newCredItem.accountStatus || 'New'}
+                                  onChange={e => setNewCredItem({ ...newCredItem, accountStatus: e.target.value })}
+                                >
+                                  <option value="New">New</option>
+                                  <option value="Updated">Updated</option>
+                                  <option value="Recovered">Recovered</option>
+                                  <option value="Verified">Verified</option>
+                                  <option value="Closed">Closed</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Site / Login URL</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs"
+                                  placeholder="https://..."
+                                  value={newCredItem.serviceUrl || ''}
+                                  onChange={e => setNewCredItem({ ...newCredItem, serviceUrl: e.target.value })}
+                                />
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Username / Email / Login ID</label>
                                 <input
                                   type="text"
                                   className="form-input text-xs"
@@ -2563,11 +2841,61 @@ export default function TechDashboard() {
                                 />
                               </div>
                               <div>
+                                <label className="form-label text-xs">Security PIN / Support Code</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs monospace"
+                                  placeholder="Optional security PIN"
+                                  value={newCredItem.securityPin || ''}
+                                  onChange={e => setNewCredItem({ ...newCredItem, securityPin: e.target.value })}
+                                />
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Recovery Email / Phone</label>
+                                <input
+                                  type="text"
+                                  className="form-input text-xs"
+                                  placeholder="Recovery method"
+                                  value={newCredItem.recoveryInfo || ''}
+                                  onChange={e => setNewCredItem({ ...newCredItem, recoveryInfo: e.target.value })}
+                                />
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">2FA Method</label>
+                                <select
+                                  className="form-input text-xs"
+                                  value={newCredItem.twoFaMethod || 'None / Off'}
+                                  onChange={e => setNewCredItem({ ...newCredItem, twoFaMethod: e.target.value })}
+                                >
+                                  <option value="None / Off">None / Off</option>
+                                  <option value="SMS Text">SMS Text</option>
+                                  <option value="Authenticator App">Authenticator App</option>
+                                  <option value="Email">Email</option>
+                                  <option value="Security Key">Security Key</option>
+                                  <option value="Backup Codes">Backup Codes</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="form-label text-xs">Cross-Link Service Event</label>
+                                <select
+                                  className="form-input text-xs"
+                                  value={newCredItem.linkedEventId || ''}
+                                  onChange={e => setNewCredItem({ ...newCredItem, linkedEventId: e.target.value })}
+                                >
+                                  <option value="">None (Optional)</option>
+                                  {events.map((evItem) => (
+                                    <option key={evItem.id} value={evItem.id}>
+                                      [{evItem.event_type}] {stripLegacyPrefixes(evItem.note || '').slice(0, 42)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
                                 <label className="form-label text-xs">Notes (optional)</label>
                                 <input
                                   type="text"
                                   className="form-input text-xs"
-                                  placeholder="e.g. Recovery email, hints"
+                                  placeholder="e.g. Recovery notes, hints"
                                   value={newCredItem.notes}
                                   onChange={e => setNewCredItem({ ...newCredItem, notes: e.target.value })}
                                 />
@@ -2629,7 +2957,13 @@ export default function TechDashboard() {
                                       {cred.targetDevice && cred.targetDevice !== 'all' && (
                                         <span className="dev-badge">{cred.targetDevice}</span>
                                       )}
-                                      {cred.requires2FA && (
+                                      {cred.accountStatus && (
+                                        <span className="dev-badge emerald">{cred.accountStatus}</span>
+                                      )}
+                                      {cred.twoFaMethod && cred.twoFaMethod !== 'None / Off' && (
+                                        <span className="cred-2fa-badge">2FA: {cred.twoFaMethod}</span>
+                                      )}
+                                      {cred.requires2FA && (!cred.twoFaMethod || cred.twoFaMethod === 'None / Off') && (
                                         <span className="cred-2fa-badge">2FA</span>
                                       )}
                                     </div>
@@ -2691,6 +3025,59 @@ export default function TechDashboard() {
                                                 {copiedFieldId === `cred-${idx}-pass` ? <Check size={12} /> : <Copy size={12} />}
                                               </button>
                                             </div>
+                                          </div>
+                                        )}
+                                        {cred.serviceUrl && (
+                                          <div className="cred-field-row">
+                                            <span className="cred-field-label">Site URL</span>
+                                            <div className="cred-field-value-wrap">
+                                              <span className="cred-field-value truncate" title={cred.serviceUrl}>{cred.serviceUrl}</span>
+                                              <button
+                                                type="button"
+                                                className="cred-copy-btn"
+                                                onClick={() => handleCopyText(cred.serviceUrl, `cred-${idx}-url`)}
+                                                title="Copy URL"
+                                              >
+                                                {copiedFieldId === `cred-${idx}-url` ? <Check size={12} /> : <Copy size={12} />}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                        {cred.securityPin && (
+                                          <div className="cred-field-row">
+                                            <span className="cred-field-label">Security PIN</span>
+                                            <div className="cred-field-value-wrap">
+                                              <span className="cred-field-value monospace">{maskValue(cred.securityPin)}</span>
+                                              <button
+                                                type="button"
+                                                className="cred-copy-btn"
+                                                onClick={() => handleCopyText(cred.securityPin, `cred-${idx}-pin`)}
+                                                title="Copy Security PIN"
+                                              >
+                                                {copiedFieldId === `cred-${idx}-pin` ? <Check size={12} /> : <Copy size={12} />}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                        {cred.recoveryInfo && (
+                                          <div className="cred-field-row">
+                                            <span className="cred-field-label">Recovery</span>
+                                            <div className="cred-field-value-wrap">
+                                              <span className="cred-field-value">{cred.recoveryInfo}</span>
+                                            </div>
+                                          </div>
+                                        )}
+                                        {cred.linkedEventId && (
+                                          <div className="cred-field-row">
+                                            <span className="cred-field-label">Cross-Link</span>
+                                            <button
+                                              type="button"
+                                              className="dev-badge blue"
+                                              style={{ cursor: 'pointer', fontSize: '0.68rem' }}
+                                              onClick={() => setTicketTab('log')}
+                                            >
+                                              <Link2 size={10} /> Open Linked Event in Log
+                                            </button>
                                           </div>
                                         )}
                                       </>
@@ -2766,6 +3153,65 @@ export default function TechDashboard() {
                                     />
                                   </div>
                                   <div className="form-group" style={{ marginBottom: 0 }}>
+                                    <label className="form-label text-xs">Account Status</label>
+                                    <select
+                                      className="form-input text-xs"
+                                      value={c.accountStatus || 'New'}
+                                      onChange={e => updateCredFormField(i, 'accountStatus', e.target.value)}
+                                    >
+                                      <option value="New">New</option>
+                                      <option value="Updated">Updated</option>
+                                      <option value="Recovered">Recovered</option>
+                                      <option value="Verified">Verified</option>
+                                      <option value="Closed">Closed</option>
+                                    </select>
+                                  </div>
+                                  <div className="form-group" style={{ marginBottom: 0 }}>
+                                    <label className="form-label text-xs">Site / Login URL</label>
+                                    <input
+                                      type="text"
+                                      className="form-input text-xs"
+                                      value={c.serviceUrl || ''}
+                                      onChange={e => updateCredFormField(i, 'serviceUrl', e.target.value)}
+                                      placeholder="https://..."
+                                    />
+                                  </div>
+                                  <div className="form-group" style={{ marginBottom: 0 }}>
+                                    <label className="form-label text-xs">Security PIN</label>
+                                    <input
+                                      type="text"
+                                      className="form-input text-xs monospace"
+                                      value={c.securityPin || ''}
+                                      onChange={e => updateCredFormField(i, 'securityPin', e.target.value)}
+                                      placeholder="Security PIN"
+                                    />
+                                  </div>
+                                  <div className="form-group" style={{ marginBottom: 0 }}>
+                                    <label className="form-label text-xs">Recovery Contact</label>
+                                    <input
+                                      type="text"
+                                      className="form-input text-xs"
+                                      value={c.recoveryInfo || ''}
+                                      onChange={e => updateCredFormField(i, 'recoveryInfo', e.target.value)}
+                                      placeholder="Recovery email/phone"
+                                    />
+                                  </div>
+                                  <div className="form-group" style={{ marginBottom: 0 }}>
+                                    <label className="form-label text-xs">2FA Method</label>
+                                    <select
+                                      className="form-input text-xs"
+                                      value={c.twoFaMethod || 'None / Off'}
+                                      onChange={e => updateCredFormField(i, 'twoFaMethod', e.target.value)}
+                                    >
+                                      <option value="None / Off">None / Off</option>
+                                      <option value="SMS Text">SMS Text</option>
+                                      <option value="Authenticator App">Authenticator App</option>
+                                      <option value="Email">Email</option>
+                                      <option value="Security Key">Security Key</option>
+                                      <option value="Backup Codes">Backup Codes</option>
+                                    </select>
+                                  </div>
+                                  <div className="form-group" style={{ marginBottom: 0 }}>
                                     <label className="form-label text-xs">Notes</label>
                                     <input
                                       type="text"
@@ -2791,8 +3237,10 @@ export default function TechDashboard() {
                       )}
                     </div>
                   </div>
+                  )}
 
-                  {/* Row 3: Redesigned Service Progress Log */}
+                  {/* Tab 4: Service Progress Log */}
+                  {ticketTab === 'log' && (
                   <ServiceLogPanel
                     ticket={selectedTicket}
                     events={events}
@@ -2802,10 +3250,18 @@ export default function TechDashboard() {
                     onCredentialsSynced={handleCredentialsSyncedFromLog}
                     onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
                     onPreviewFile={(fileObj) => setPreviewFile(fileObj)}
+                    onNavigateCrossLink={handleNavigateCrossLink}
+                    onChatMessageSent={(msgRow) => {
+                      if (!msgRow) return;
+                      const mapped = mapDbMessage(msgRow);
+                      setMessages((prev) => (prev.some((x) => x.id === mapped.id) ? prev : [...prev, mapped]));
+                    }}
                   />
+                  )}
 
-                  {/* Files Panel with Upload & Preview */}
-                  <div className="detail-panel glass-panel">
+                  {/* Tab 6: Files Panel with Upload & Preview */}
+                  {ticketTab === 'files' && (
+                  <div className="detail-panel glass-panel span-3">
                     <div className="flex justify-between items-center mb-4">
                       <h3 className="text-emerald-400 m-0"><Paperclip size={18} className="panel-icon" /> Files</h3>
                       <button
@@ -2882,15 +3338,22 @@ export default function TechDashboard() {
                       </ul>
                     </div>
                   </div>
+                  )}
 
-                  {/* Invoice Configuration (Grouped Bottom) */}
-                  <div className="detail-panel glass-panel span-3 mt-4">
+                  {/* Tab 7: Invoice, Retainer, Milestones & Payment Plan */}
+                  {ticketTab === 'invoice' && (
+                  <div className="detail-panel glass-panel span-3">
                     <div className="flex justify-between items-center mb-4">
                       <h3 className="text-emerald-400"><ReceiptText size={18} className="panel-icon" /> Financial / Invoice Configuration</h3>
                       <button onClick={handleSaveInvoice} disabled={savingInvoice} className="button small-btn">
                         {savingInvoice ? 'Saving...' : 'Save Configuration'}
                       </button>
                     </div>
+                    {invoiceSavedNotice && (
+                      <div className="text-xs mb-4" style={{ padding: '0.55rem 0.85rem', borderRadius: '8px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', color: '#6EE7B7' }}>
+                        ✓ {invoiceSavedNotice}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-2 gap-6 mb-6">
                       <div className="form-group">
@@ -2985,6 +3448,13 @@ export default function TechDashboard() {
                       </table>
                     </div>
 
+                    {/* Retainer Due Immediately, Milestone Payments & Custom Payment Plan */}
+                    <InvoiceScheduleEditor
+                      schedule={paymentSchedule}
+                      subtotal={calculateInvoiceSubtotal()}
+                      onChange={setPaymentSchedule}
+                    />
+
                     {/* Payment & Settlement Section */}
                     <div className="payment-config-panel">
                       <div className="flex justify-between items-center mb-3">
@@ -3068,9 +3538,11 @@ export default function TechDashboard() {
                       )}
                     </div>
                   </div>
+                  )}
                 </div>
 
-                <div className="detail-panel glass-panel mt-6">
+                {ticketTab === 'chat' && (
+                <div className="detail-panel glass-panel mt-4">
                   <h3><MessageSquare size={18} className="panel-icon" /> Client Communications (Real-time)</h3>
                   <div className="tech-msg-list mt-4" style={{ maxHeight: '400px', overflowY: 'auto', paddingRight: '0.5rem' }}>
                     {messages.length === 0 ? (
@@ -3100,6 +3572,7 @@ export default function TechDashboard() {
                     </button>
                   </form>
                 </div>
+                )}
               </div>
             )}
           </>

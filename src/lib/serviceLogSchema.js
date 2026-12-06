@@ -27,6 +27,7 @@ export const EVENT_TYPES = [
   'Mobile Service',
   'Note',
   'OS',
+  'Other',
   'Outcome',
   'Part Used',
   'Photography',
@@ -37,8 +38,18 @@ export const EVENT_TYPES = [
   'Status Change',
   'Troubleshooting',
   'Update',
-  'Other',
 ];
+
+export const MEETING_STATUS_OPTIONS = [
+  'Confirmed',
+  'Moved',
+  'Tentative',
+  'Canceled',
+];
+
+export function isScheduledEventType(eventType) {
+  return eventType === 'Meeting' || eventType === 'Consult';
+}
 
 export const EVENT_STATUSES = [
   'Successful',
@@ -290,6 +301,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'accountStatus', label: 'Account Status', type: 'select', options: ['New', 'Updated', 'Recovered', 'Verified', 'Closed'], defaultValue: 'New' },
       { key: 'accountCategory', label: 'Account Category', type: 'select', options: ['Standard Account', 'Financial Account'], defaultValue: 'Standard Account' },
       { key: 'appSite', label: 'App / Site / Service', type: 'text', placeholder: 'e.g. Gmail, Verizon, Apple ID', isRequired: isStandardMeta, when: isStandardMeta },
+      { key: 'serviceUrl', label: 'Site / Login URL', type: 'text', placeholder: 'https://...', when: isStandardMeta },
       ...buildFinancialLogFields(),
       {
         key: 'userId',
@@ -317,7 +329,9 @@ export const EVENT_TYPE_CONFIG = {
         monospace: true,
         when: (m) => !isDebitCardMeta(m),
       },
+      { key: 'securityPin', label: 'Security PIN / Support Code', type: 'text', monospace: true, placeholder: 'Account PIN or security code' },
       { key: 'recoveryInfo', label: 'Recovery Email / Phone / Backup', type: 'text', placeholder: 'Optional recovery method', when: isStandardMeta },
+      { key: 'twoFaMethod', label: '2FA Method', type: 'select', options: ['None / Off', 'SMS Text', 'Authenticator App', 'Email', 'Security Key', 'Backup Codes'], defaultValue: 'None / Off' },
       { key: 'requires2FA', label: 'Requires Two-Factor Authentication (2FA)', type: 'checkbox' },
       { key: 'notes', label: 'Account Notes (supports - bullets & indented sub-bullets)', type: 'textarea', spanFull: true, placeholder: '- Account created with client present\n  - Enabled 2FA via SMS' },
     ],
@@ -468,11 +482,18 @@ export const EVENT_TYPE_CONFIG = {
     bg: 'rgba(236, 72, 153, 0.08)',
     border: 'rgba(244, 114, 182, 0.35)',
     icon: 'message',
-    description: 'Consultation session, scope discovery, and client advisory notes.',
+    description: 'Scheduled consultation session, discovery, advisory notes, and automatic client calendar invite.',
     fields: [
-      { key: 'topic', label: 'Consultation Topic', type: 'text', placeholder: 'e.g. Plan optimization & laptop upgrade options', required: true },
-      { key: 'duration', label: 'Duration', type: 'text', placeholder: 'e.g. 45 mins' },
-      { key: 'notes', label: 'Discussion & Findings', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed goals and current setup\n  - Agreed on next steps' },
+      { key: 'topic', label: 'Consultation Title / Topic', type: 'text', placeholder: 'e.g. Plan optimization & laptop upgrade options', required: true },
+      { key: 'scheduledDateTime', label: 'Consult Date & Time', type: 'datetime-local', required: true },
+      { key: 'meetingStatus', label: 'Consult Status', type: 'select', options: MEETING_STATUS_OPTIONS, defaultValue: 'Confirmed' },
+      { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
+      { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL' },
+      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley' },
+      { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
+      { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
+      { key: 'sendToClientPortal', label: 'Post calendar event to Client Portal', type: 'checkbox', defaultValue: true },
+      { key: 'notes', label: 'Discussion, Findings & Next Steps', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed goals and current setup\n  - Agreed on next steps' },
     ],
   },
   Content: {
@@ -507,9 +528,10 @@ export const EVENT_TYPE_CONFIG = {
     icon: 'key',
     description: 'Record or update passwords, PINs, login details, or financial accounts (auto-syncs to Credentials).',
     fields: [
-      { key: 'action', label: 'Credential Action', type: 'select', options: ['Updated', 'New', 'Password Reset', 'PIN Changed', '2FA Updated', 'Verified'], defaultValue: 'Updated' },
+      { key: 'action', label: 'Credential Status / Action', type: 'select', options: ['Updated', 'New', 'Recovered', 'Password Reset', 'PIN Changed', '2FA Updated', 'Verified', 'Revoked / Closed'], defaultValue: 'Updated' },
       { key: 'accountCategory', label: 'Account Category', type: 'select', options: ['Standard Account', 'Financial Account'], defaultValue: 'Standard Account' },
-      { key: 'accountName', label: 'Account / Service Name', type: 'text', placeholder: 'e.g. Google, Windows Login, Verizon PIN', when: isStandardMeta },
+      { key: 'accountName', label: 'Site / App / Service Name', type: 'text', placeholder: 'e.g. Google, Windows Login, Verizon PIN', when: isStandardMeta },
+      { key: 'serviceUrl', label: 'Site / Login URL', type: 'text', placeholder: 'https://...', when: isStandardMeta },
       ...buildFinancialLogFields(),
       {
         key: 'userId',
@@ -517,7 +539,7 @@ export const EVENT_TYPE_CONFIG = {
         getLabel: (m) => {
           if (isPayAppMeta(m)) return 'Handle / $Cashtag / Email / Phone';
           if (isFinancialMeta(m)) return 'Online Login ID (optional)';
-          return 'User ID / Login';
+          return 'User ID / Username / Email';
         },
         getPlaceholder: (m) => {
           if (isPayAppMeta(m)) return 'e.g. @username, $cashtag, or email';
@@ -538,6 +560,9 @@ export const EVENT_TYPE_CONFIG = {
         isRequired: isStandardMeta,
         when: (m) => !isDebitCardMeta(m),
       },
+      { key: 'securityPin', label: 'Security PIN / Support Code', type: 'text', monospace: true, placeholder: 'Optional PIN or support code' },
+      { key: 'recoveryInfo', label: 'Recovery Email / Phone / Backup', type: 'text', placeholder: 'Optional recovery contact', when: isStandardMeta },
+      { key: 'twoFaMethod', label: '2FA Method', type: 'select', options: ['None / Off', 'SMS Text', 'Authenticator App', 'Email', 'Security Key', 'Backup Codes'], defaultValue: 'None / Off' },
       { key: 'requires2FA', label: 'Requires Two-Factor Authentication (2FA)', type: 'checkbox' },
       { key: 'notes', label: 'Notes / Details', type: 'textarea', spanFull: true, placeholder: '- Updated login and verified access' },
     ],
@@ -572,12 +597,17 @@ export const EVENT_TYPE_CONFIG = {
     bg: 'rgba(217, 70, 239, 0.08)',
     border: 'rgba(232, 121, 249, 0.35)',
     icon: 'clock',
-    description: 'In-person or virtual appointment, handoff, or working session.',
+    description: 'Scheduled in-person or virtual appointment, handoff, or working session with calendar invite automation.',
     fields: [
-      { key: 'meetingTitle', label: 'Meeting Title / Subject', type: 'text', placeholder: 'e.g. Digital Navigator Intake at Somerset Library' },
+      { key: 'meetingTitle', label: 'Meeting Title / Subject', type: 'text', placeholder: 'e.g. Digital Navigator Intake at Somerset Library', required: true },
+      { key: 'scheduledDateTime', label: 'Meeting Date & Time', type: 'datetime-local', required: true },
+      { key: 'meetingStatus', label: 'Meeting Status', type: 'select', options: MEETING_STATUS_OPTIONS, defaultValue: 'Confirmed' },
       { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
-      { key: 'location', label: 'Location / Format', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom' },
+      { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL' },
       { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley' },
+      { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
+      { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
+      { key: 'sendToClientPortal', label: 'Post calendar event to Client Portal', type: 'checkbox', defaultValue: true },
       { key: 'notes', label: 'Meeting Notes & Decisions', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed devices and signed intake' },
     ],
   },
@@ -804,10 +834,13 @@ export function buildReadableNote(eventType, metadata = {}) {
       if (metadata.requires2FA) parts.push('2FA: Enabled/Required');
     } else {
       if (metadata.appSite) parts.push(`App/Site: ${metadata.appSite}`);
+      if (metadata.serviceUrl) parts.push(`Site URL: ${metadata.serviceUrl}`);
       if (metadata.accountStatus) parts.push(`Account Status: ${metadata.accountStatus}`);
       if (metadata.userId) parts.push(`User ID: ${metadata.userId}`);
       if (metadata.password) parts.push(`Password: ${metadata.password}`);
+      if (metadata.securityPin) parts.push(`Security PIN: ${metadata.securityPin}`);
       if (metadata.recoveryInfo) parts.push(`Recovery: ${metadata.recoveryInfo}`);
+      if (metadata.twoFaMethod && metadata.twoFaMethod !== 'None / Off') parts.push(`2FA Method: ${metadata.twoFaMethod}`);
       if (metadata.requires2FA) parts.push('2FA: Enabled/Required');
     }
   } else if (eventType === 'Credentials') {
@@ -820,9 +853,13 @@ export function buildReadableNote(eventType, metadata = {}) {
       if (metadata.requires2FA) parts.push('2FA: Required');
     } else {
       if (metadata.accountName) parts.push(`Account: ${metadata.accountName}`);
+      if (metadata.serviceUrl) parts.push(`Site URL: ${metadata.serviceUrl}`);
       if (metadata.action) parts.push(`Action: ${metadata.action}`);
       if (metadata.userId) parts.push(`User ID: ${metadata.userId}`);
       if (metadata.password) parts.push(`Password: ${metadata.password}`);
+      if (metadata.securityPin) parts.push(`Security PIN: ${metadata.securityPin}`);
+      if (metadata.recoveryInfo) parts.push(`Recovery: ${metadata.recoveryInfo}`);
+      if (metadata.twoFaMethod && metadata.twoFaMethod !== 'None / Off') parts.push(`2FA Method: ${metadata.twoFaMethod}`);
       if (metadata.requires2FA) parts.push('2FA: Required');
     }
   } else if (eventType === 'Communication') {
@@ -845,10 +882,15 @@ export function buildReadableNote(eventType, metadata = {}) {
   } else {
     cfg.fields.forEach((f) => {
       if (f.type === 'textarea' || f.type === 'file') return;
+      if (['autoCreateCalendar', 'sendToClientEmail', 'sendToClientPortal'].includes(f.key)) return;
       if (f.when && !f.when(metadata)) return;
       const val = metadata[f.key];
       if (val !== undefined && val !== null && val !== '' && val !== false) {
-        parts.push(`${f.label}: ${val === true ? 'Yes' : val}`);
+        if (f.key === 'scheduledDateTime') {
+          parts.push(`${f.label}: ${String(val).replace('T', ' ')}`);
+        } else {
+          parts.push(`${f.label}: ${val === true ? 'Yes' : val}`);
+        }
       }
     });
   }
@@ -1130,6 +1172,8 @@ export function deriveCardHeadline(ev) {
       return [m.contactMethod, m.contactTarget].filter(Boolean).join(' — ') || null;
     case 'Advocacy':
       return [m.actionType, m.organization].filter(Boolean).join(' — ') || null;
+    case 'Consult':
+      return m.topic || m.meetingTitle || m.location || null;
     case 'Meeting':
       return m.meetingTitle || m.location || null;
     case 'Outcome':
@@ -1169,12 +1213,16 @@ export function getMetadataChips(ev) {
       push('Category', `Financial (${m.financialSubType || 'Account'})`);
       push('Status', m.accountStatus);
       getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
+      if (m.twoFaMethod && m.twoFaMethod !== 'None / Off') push('2FA Method', m.twoFaMethod);
       if (m.requires2FA) push('2FA', 'Required');
     } else {
       push('Status', m.accountStatus);
+      push('URL', m.serviceUrl);
       push('User ID', m.userId);
       push('Password/PIN', m.password);
+      push('Security PIN', m.securityPin);
       push('Recovery', m.recoveryInfo);
+      if (m.twoFaMethod && m.twoFaMethod !== 'None / Off') push('2FA Method', m.twoFaMethod);
       if (m.requires2FA) push('2FA', 'Required');
     }
   } else if (ev?.event_type === 'Credentials') {
@@ -1182,11 +1230,16 @@ export function getMetadataChips(ev) {
       push('Category', `Financial (${m.financialSubType || 'Account'})`);
       push('Action', m.action);
       getFinancialDetailLines(m).forEach((line) => push(line.label, line.value));
+      if (m.twoFaMethod && m.twoFaMethod !== 'None / Off') push('2FA Method', m.twoFaMethod);
       if (m.requires2FA) push('2FA', 'Required');
     } else {
       push('Action', m.action);
+      push('URL', m.serviceUrl);
       push('User ID', m.userId);
       push('Password/PIN', m.password);
+      push('Security PIN', m.securityPin);
+      push('Recovery', m.recoveryInfo);
+      if (m.twoFaMethod && m.twoFaMethod !== 'None / Off') push('2FA Method', m.twoFaMethod);
       if (m.requires2FA) push('2FA', 'Required');
     }
   } else if (ev?.event_type === 'Communication') {
@@ -1202,12 +1255,18 @@ export function getMetadataChips(ev) {
     const cfg = getEventTypeConfig(ev?.event_type);
     cfg.fields.forEach((f) => {
       if (f.type === 'textarea' || f.type === 'file') return;
+      if (['autoCreateCalendar', 'sendToClientEmail', 'sendToClientPortal'].includes(f.key)) return;
       if (f.when && !f.when(m)) return;
       if (['subject', 'topic', 'area', 'target', 'label', 'headline', 'issueResolved', 'recommendation', 'issueTitle', 'appName', 'partName', 'programOrPlan', 'authScope', 'meetingTitle'].includes(f.key)) {
         return;
       }
       if (f.key === 'durationMinutes' && m[f.key]) {
         push('Duration', `${m[f.key]} mins`);
+        return;
+      }
+      if (f.key === 'scheduledDateTime' && m[f.key]) {
+        const dt = new Date(m[f.key]);
+        push('Scheduled', Number.isNaN(dt.getTime()) ? String(m[f.key]).replace('T', ' ') : dt.toLocaleString());
         return;
       }
       push(f.label, m[f.key]);

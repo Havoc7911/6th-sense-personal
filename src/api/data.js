@@ -28,6 +28,17 @@ import {
   collectTicketAttachments,
   fetchDocumentAppendixContent,
 } from '../lib/filePreviewUtils';
+import {
+  buildMeetingInterval,
+  buildGoogleCalendarUrl,
+  buildIcsContent,
+} from '../lib/calendarUtils';
+import {
+  calculateInvoiceTotals,
+  extractPaymentSchedule,
+  computeRetainerAmount,
+  computeMilestoneBreakdown,
+} from '../lib/invoiceSchedule';
 
 function isMissingColumnError(err, colNames = []) {
   const code = String(err?.code || '');
@@ -439,7 +450,7 @@ export async function fetchAllScheduledMeetings() {
     const { data, error } = await sb
       .from('ticket_events')
       .select('id, ticket_id, event_type, metadata, created_at')
-      .eq('event_type', 'Meeting');
+      .in('event_type', ['Meeting', 'Consult']);
     if (error) return [];
     return data || [];
   } catch {
@@ -778,6 +789,137 @@ export async function sendAssignmentNotification({
   return { chatMessage, emailResult };
 }
 
+/**
+ * Automatically builds calendar artifacts (.ics + Google Calendar link) for a Meeting or Consult
+ * event and dispatches notifications to the Client Portal thread and/or Client Email.
+ */
+export async function dispatchCalendarEventInvite({
+  ticketId,
+  ticketCode = '',
+  eventType = 'Meeting',
+  title = '',
+  scheduledDisplay = '',
+  entryDate = '',
+  entryTime = '',
+  durationMinutes = 60,
+  location = '',
+  attendees = '',
+  meetingStatus = 'Confirmed',
+  notes = '',
+  clientName = '',
+  clientEmail = '',
+  sendToClientEmail = true,
+  sendToClientPortal = true,
+}) {
+  let chatMessage = null;
+  let emailResult = null;
+
+  const eventTitle = title || `${eventType}${ticketCode ? ` — ${ticketCode}` : ''}`;
+  const interval = entryDate
+    ? buildMeetingInterval(entryDate, entryTime || '09:00', Number(durationMinutes) || 60)
+    : null;
+
+  const fullDesc = [
+    ticketCode ? `Ticket: ${ticketCode}` : '',
+    `Type: ${eventType}`,
+    `Status: ${meetingStatus}`,
+    notes || '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const googleCalendarUrl = interval
+    ? buildGoogleCalendarUrl({
+        title: `${eventTitle} (${meetingStatus})`,
+        start: interval.start,
+        end: interval.end,
+        location,
+        description: fullDesc,
+      })
+    : '';
+
+  const icsContent = interval
+    ? buildIcsContent({
+        uid: `${ticketCode || 'ticket'}-${entryDate}-${String(entryTime || '0900').replace(/[^0-9]/g, '')}@6thsensepersonal`,
+        title: eventTitle,
+        start: interval.start,
+        end: interval.end,
+        location,
+        description: fullDesc,
+        attendees,
+        attendeeEmail: clientEmail || '',
+        meetingStatus,
+      })
+    : '';
+
+  const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const portalUrl = portalOrigin
+    ? `${portalOrigin}/portal${ticketCode ? `?code=${encodeURIComponent(ticketCode)}` : ''}`
+    : '';
+
+  if (sendToClientPortal && ticketId) {
+    const portalLines = [
+      `📅 ${eventType} Scheduled [${meetingStatus}]: ${eventTitle}`,
+      scheduledDisplay ? `When: ${scheduledDisplay} (${durationMinutes} mins)` : '',
+      location ? `Where / Link: ${location}` : '',
+      notes ? `Details: ${notes}` : '',
+      googleCalendarUrl ? `Google Calendar: ${googleCalendarUrl}` : '',
+    ].filter(Boolean);
+
+    try {
+      chatMessage = await insertMessage({
+        ticketId,
+        sender: 'Jonathan McCulley',
+        text: portalLines.join('\n'),
+        isTech: true,
+      });
+    } catch (err) {
+      console.warn('Could not post calendar notification to client portal:', err);
+    }
+  }
+
+  if (sendToClientEmail && clientEmail) {
+    try {
+      const res = await fetch('/api/send-calendar-invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: clientEmail,
+          clientName,
+          ticketCode,
+          eventType,
+          title: eventTitle,
+          scheduledDisplay: scheduledDisplay || `${entryDate} ${entryTime}`.trim(),
+          durationMinutes,
+          location,
+          meetingStatus,
+          notes,
+          googleCalendarUrl,
+          portalUrl,
+          icsContent,
+          icsFilename: `${String(eventType).toLowerCase()}-${ticketCode || 'event'}.ics`,
+        }),
+      });
+      if (res.ok) {
+        emailResult = await res.json();
+      } else {
+        const errPayload = await res.json().catch(() => ({}));
+        emailResult = { success: false, error: errPayload?.error || `HTTP ${res.status}` };
+      }
+    } catch (err) {
+      console.warn('Could not send calendar invite email:', err);
+      emailResult = { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  return {
+    chatMessage,
+    emailResult,
+    googleCalendarUrl,
+    hasIcs: Boolean(icsContent),
+  };
+}
+
 // ─── Promotions ──────────────────────────────────────────────────────────
 
 export async function fetchAllPromotions() {
@@ -895,44 +1037,46 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
     paymentItems = [ticket.invoicePayment];
   }
 
-  let totalAmountPaid = 0;
-  paymentItems.forEach(p => {
-    const cleanAmt = String(p.amount || '').replace(/[^0-9.]/g, '');
-    const numAmt = parseFloat(cleanAmt);
-    if (!isNaN(numAmt)) totalAmountPaid += numAmt;
-  });
-
   // Filter out any metadata/payment records from billable line items
   let items = rawItems.filter(it => !it.__isPayment && !it.isPayment);
   if (items.length === 0) {
-    items = [{ 
-      description: ticket.service || ticket.intake?.service || 'Tech Support Services', 
-      qty: 1, 
-      price: runtimeEstimate ? `$${parseFloat(runtimeEstimate).toFixed(2)}` : 'TBD' 
+    items = [{
+      description: ticket.service || ticket.intake?.service || 'Tech Support Services',
+      qty: 1,
+      price: runtimeEstimate ? `$${parseFloat(runtimeEstimate).toFixed(2)}` : 'TBD',
     }];
   }
 
-  let subtotal = 0;
-  let hasPendingOrHourly = false;
+  const totals = calculateInvoiceTotals(items, paymentItems);
+  const subtotal = totals.subtotal;
+  const totalAmountPaid = totals.totalPaid;
+  const hasPendingOrHourly = totals.hasHourly;
+  const paymentSchedule = extractPaymentSchedule(ticket);
+  const retainerAmount = computeRetainerAmount(paymentSchedule, subtotal);
+  const milestoneBreakdown = computeMilestoneBreakdown(paymentSchedule, subtotal);
 
   const itemsHtml = items.map(item => {
     let lineTotalDisplay = 'TBD';
-    const isNegative = String(item.price || '').includes('-') || String(item.description || '').toLowerCase().includes('discount');
-    const cleanPrice = String(item.price || '').replace(/[^0-9.]/g, '');
-    let numPrice = parseFloat(cleanPrice);
-    
-    if (!isNaN(numPrice) && !String(item.price).includes('/hr')) {
-      if (isNegative && numPrice > 0) numPrice = -numPrice;
-      const qty = parseFloat(item.qty) || 1;
-      const lineTotal = numPrice * qty;
-      subtotal += lineTotal;
-      if (lineTotal < 0) {
-        lineTotalDisplay = `-$${Math.abs(lineTotal).toFixed(2)}`;
-      } else {
-        lineTotalDisplay = '$' + lineTotal.toFixed(2);
-      }
+    const rawPrice = String(item.price || '').trim();
+    const isPct = /^([+-]?\d+(?:\.\d+)?)\s*%$/.test(rawPrice);
+    const isNegative = rawPrice.includes('-') || String(item.description || '').toLowerCase().includes('discount');
+    let lineAmount = null;
+
+    if (isPct) {
+      const pct = parseFloat(rawPrice.match(/^([+-]?\d+(?:\.\d+)?)\s*%$/)[1]);
+      lineAmount = Number(((totals.positiveBase * pct) / 100).toFixed(2));
     } else {
-      hasPendingOrHourly = true;
+      const cleanPrice = rawPrice.replace(/[^0-9.]/g, '');
+      let numPrice = parseFloat(cleanPrice);
+      if (!isNaN(numPrice) && !rawPrice.includes('/hr')) {
+        if (isNegative && numPrice > 0) numPrice = -numPrice;
+        const qty = parseFloat(item.qty) || 1;
+        lineAmount = numPrice * qty;
+      }
+    }
+
+    if (lineAmount !== null) {
+      lineTotalDisplay = lineAmount < 0 ? `-$${Math.abs(lineAmount).toFixed(2)}` : '$' + lineAmount.toFixed(2);
     }
 
     const isDiscountRow = isNegative || (typeof lineTotalDisplay === 'string' && lineTotalDisplay.startsWith('-'));
@@ -947,10 +1091,86 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
     `;
   }).join('');
 
-  const totalDisplay = hasPendingOrHourly ? 'TBD' : '$' + Math.max(0, subtotal).toFixed(2);
+  const totalDisplay = hasPendingOrHourly && subtotal <= 0 ? 'TBD' : '$' + Math.max(0, subtotal).toFixed(2);
   const safeInvoiceStatus = ticket.invoiceStatus || 'Estimate. Not final.';
   const balanceDue = Math.max(0, subtotal - totalAmountPaid);
   const isPaidInFull = (totalAmountPaid >= subtotal && subtotal > 0) || safeInvoiceStatus === 'Paid In Full';
+
+  const scheduleSectionsHtml = `
+    ${paymentSchedule.retainer.enabled ? `
+      <div class="schedule-box" style="margin-top:24px; padding:16px 20px; border:1.5px solid #fdba74; background:#fff7ed; border-radius:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:#c2410c; font-weight:700;">Retainer (${paymentSchedule.retainer.dueTiming || 'Due Immediately'})</div>
+            <div style="font-size:14px; font-weight:600; color:#1e293b; margin-top:2px;">${escapeHtmlPrint(paymentSchedule.retainer.label || 'Retainer due upon authorization')} (${paymentSchedule.retainer.mode === 'percent' ? `${paymentSchedule.retainer.value}%` : `$${paymentSchedule.retainer.value}`})</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:18px; font-weight:800; color:#ea580c;">$${retainerAmount.toFixed(2)}</div>
+            <div style="font-size:11px; font-weight:700; color:${paymentSchedule.retainer.paid ? '#15803d' : '#b45309'};">${paymentSchedule.retainer.paid ? 'PAID' : 'DUE IMMEDIATELY'}</div>
+          </div>
+        </div>
+      </div>
+    ` : ''}
+    ${milestoneBreakdown.rows.length > 0 ? `
+      <div style="margin-top:22px; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden;">
+        <div style="background:#f8fafc; padding:10px 14px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:#334155; display:flex; justify-content:space-between;">
+          <span>Milestone Payment Schedule</span>
+          <span>Allocated: ${milestoneBreakdown.totalPercent.toFixed(1)}% ($${milestoneBreakdown.totalAmount.toFixed(2)})</span>
+        </div>
+        <table style="margin-top:0; font-size:13px;">
+          <thead>
+            <tr>
+              <th style="padding:8px 12px;">Milestone</th>
+              <th style="padding:8px 12px;">Trigger Condition</th>
+              <th style="padding:8px 12px;">Target Date</th>
+              <th style="padding:8px 12px;">Status</th>
+              <th style="padding:8px 12px; text-align:right;">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${milestoneBreakdown.rows.map(m => `
+              <tr>
+                <td style="padding:10px 12px; font-weight:600;">${escapeHtmlPrint(m.title)} (${m.mode === 'percent' ? `${m.value}%` : `$${m.value}`})</td>
+                <td style="padding:10px 12px; color:#475569;">${escapeHtmlPrint(m.condition || '—')}</td>
+                <td style="padding:10px 12px;">${escapeHtmlPrint(m.dueDate || 'Upon milestone')}</td>
+                <td style="padding:10px 12px; font-weight:600; color:${m.status === 'Paid' ? '#15803d' : m.status === 'Due Now' ? '#c2410c' : '#475569'};">${escapeHtmlPrint(m.status)}</td>
+                <td style="padding:10px 12px; text-align:right; font-weight:700;">$${m.computedAmount.toFixed(2)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : ''}
+    ${paymentSchedule.paymentPlan.enabled && paymentSchedule.paymentPlan.schedule.length > 0 ? `
+      <div style="margin-top:22px; border:1px solid #bfdbfe; border-radius:8px; overflow:hidden;">
+        <div style="background:#eff6ff; padding:10px 14px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:#1d4ed8; display:flex; justify-content:space-between;">
+          <span>Payment Plan (${escapeHtmlPrint(paymentSchedule.paymentPlan.frequency)} · ${paymentSchedule.paymentPlan.schedule.length} Installments)</span>
+          ${paymentSchedule.paymentPlan.downPayment ? `<span>Down Payment: $${Number(paymentSchedule.paymentPlan.downPayment).toFixed(2)}</span>` : ''}
+        </div>
+        <table style="margin-top:0; font-size:13px;">
+          <thead>
+            <tr>
+              <th style="padding:8px 12px;">Installment</th>
+              <th style="padding:8px 12px;">Due Date</th>
+              <th style="padding:8px 12px;">Status</th>
+              <th style="padding:8px 12px; text-align:right;">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${paymentSchedule.paymentPlan.schedule.map(row => `
+              <tr>
+                <td style="padding:9px 12px; font-weight:600;">Installment #${row.number}</td>
+                <td style="padding:9px 12px;">${escapeHtmlPrint(row.dueDate || 'TBD')}</td>
+                <td style="padding:9px 12px; font-weight:600; color:${row.status === 'Paid' ? '#15803d' : '#475569'};">${escapeHtmlPrint(row.status || 'Pending')}</td>
+                <td style="padding:9px 12px; text-align:right; font-weight:700;">$${(parseFloat(row.amount) || 0).toFixed(2)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+        ${paymentSchedule.paymentPlan.notes ? `<div style="padding:10px 14px; font-size:12px; color:#475569; background:#f8fafc;">${escapeHtmlPrint(paymentSchedule.paymentPlan.notes)}</div>` : ''}
+      </div>
+    ` : ''}
+  `;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -1037,6 +1257,8 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
       </tr>
     </tfoot>
   </table>
+
+  ${scheduleSectionsHtml}
 
   ${paymentItems.length > 0 ? `
     <div class="payment-box">

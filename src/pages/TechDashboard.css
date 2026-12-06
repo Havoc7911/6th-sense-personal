@@ -806,3 +806,186 @@
   color: #c084fc;
   border: 1px solid rgba(168, 85, 247, 0.3);
 }
+
+/* ── Obsidian Satin KPI Command Strip ── */
+.tech-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.5rem;
+}
+
+.tech-kpi-card {
+  background: linear-gradient(155deg, rgba(19, 25, 38, 0.94) 0%, rgba(10, 14, 23, 0.98) 100%);
+  border: 1px solid rgba(191, 219, 254, 0.16);
+  border-radius: 12px;
+  padding: 0.95rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  box-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.75);
+}
+
+.tech-kpi-card.accent-orange {
+  border-color: rgba(255, 140, 43, 0.28);
+}
+
+.tech-kpi-card.accent-cobalt {
+  border-color: rgba(59, 130, 246, 0.32);
+}
+
+.tech-kpi-card.accent-emerald {
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.tech-kpi-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94A3B8;
+  font-weight: 600;
+}
+
+.tech-kpi-val {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: #F8FAFC;
+  font-family: var(--font-mono, monospace);
+}
+
+.tech-kpi-card.accent-orange .tech-kpi-val { color: #FF8C2B; }
+.tech-kpi-card.accent-cobalt .tech-kpi-val { color: #93C5FD; }
+.tech-kpi-card.accent-emerald .tech-kpi-val { color: #34D399; }
+
+/* ── Top Tag Filter Bar ── */
+.tech-tag-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.95rem 1.15rem;
+  margin-bottom: 1.5rem;
+  border-radius: 12px;
+  background: rgba(13, 19, 32, 0.78);
+  backdrop-filter: blur(22px);
+  border: 1px solid rgba(191, 219, 254, 0.16);
+}
+
+.tech-filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.tech-filter-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #94A3B8;
+  margin-right: 0.25rem;
+}
+
+.tech-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.36rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid rgba(191, 219, 254, 0.16);
+  background: rgba(8, 11, 18, 0.72);
+  color: #CBD5E1;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.tech-filter-pill:hover {
+  border-color: rgba(147, 197, 253, 0.42);
+  color: #FFFFFF;
+}
+
+.tech-filter-pill.active {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: rgba(147, 197, 253, 0.55);
+  color: #FFFFFF;
+  box-shadow: 0 0 12px rgba(37, 99, 235, 0.22);
+}
+
+.tech-filter-pill.clear {
+  border-color: rgba(255, 107, 0, 0.35);
+  color: #FF9E53;
+}
+
+.tech-pill-cnt {
+  background: rgba(191, 219, 254, 0.14);
+  color: #93C5FD;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-family: var(--font-mono, monospace);
+}
+
+/* ── Dedicated Full-Page 8-Tab Workspace Strip ── */
+.tech-workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.5rem;
+  margin-top: 1.25rem;
+  border-radius: 12px;
+  background: rgba(10, 14, 23, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(191, 219, 254, 0.16);
+}
+
+.tech-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.58rem 0.92rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94A3B8;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.tech-tab-btn:hover {
+  background: rgba(191, 219, 254, 0.06);
+  color: #E2E8F0;
+}
+
+.tech-tab-btn.active {
+  background: rgba(37, 99, 235, 0.18);
+  border-color: rgba(147, 197, 253, 0.35);
+  border-bottom: 2px solid var(--primary);
+  color: #FFFFFF;
+}
+
+.tech-tab-count {
+  background: rgba(191, 219, 254, 0.14);
+  color: #93C5FD;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-family: var(--font-mono, monospace);
+}
+
+.tech-tab-btn.active .tech-tab-count {
+  background: rgba(255, 107, 0, 0.2);
+  color: #FF9E53;
+}
+
+.dev-badge.danger {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.38);
+  color: #FCA5A5;
+}

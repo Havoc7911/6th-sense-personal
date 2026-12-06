@@ -3,11 +3,12 @@ import {
   Clock, Calendar, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip, X,
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
   Sparkles, DollarSign, Search, Camera, Tag, RefreshCw, Smartphone, Monitor, HardDrive, FileText, MessageSquare, Cpu,
-  Download, ExternalLink, CalendarCheck, Eye,
+  Download, ExternalLink, CalendarCheck, Eye, Copy, Check, Link2, Mail,
 } from 'lucide-react';
 import {
   EVENT_TYPES,
   EVENT_STATUSES,
+  isScheduledEventType,
   getEventTypeConfig,
   stripLegacyPrefixes,
   isEventIncludedInSummary,
@@ -36,6 +37,7 @@ import {
   deleteTicketEvent,
   uploadTicketFile,
   fetchAllScheduledMeetings,
+  dispatchCalendarEventInvite,
 } from '../api/data';
 import {
   buildMeetingInterval,
@@ -75,16 +77,22 @@ function renderEventIcon(iconKey, size = 13) {
 
 function buildDefaultMeta(eventType) {
   const cfg = getEventTypeConfig(eventType);
+  const d = getCurrentLocalDate();
+  const t = getCurrentLocalTime();
   const meta = {
-    entryDate: getCurrentLocalDate(),
-    entryTime: getCurrentLocalTime(),
+    entryDate: d,
+    entryTime: t,
     attachments: [],
+    links: { events: [], credentials: [], objectives: [], devices: [] },
   };
   cfg.fields.forEach((f) => {
     if (f.defaultValue !== undefined) meta[f.key] = f.defaultValue;
     else if (f.type === 'checkbox') meta[f.key] = false;
     else meta[f.key] = '';
   });
+  if (isScheduledEventType(eventType)) {
+    meta.scheduledDateTime = `${d}T${t || '09:00'}`;
+  }
   return meta;
 }
 
@@ -127,6 +135,7 @@ function DynamicFieldsForm({
   ticketId,
   ticket = null,
   eventId = null,
+  events = [],
   ticketFiles = [],
   onStatusSuggest,
   onFileUploaded,
@@ -156,8 +165,12 @@ function DynamicFieldsForm({
         ...finPatch,
         selectedAccountKey: key,
         accountName: acc.appSite,
+        serviceUrl: acc.serviceUrl || meta.serviceUrl || '',
         userId: acc.userId,
         password: acc.password || meta.password || '',
+        securityPin: acc.securityPin || meta.securityPin || '',
+        recoveryInfo: acc.recoveryInfo || meta.recoveryInfo || '',
+        twoFaMethod: acc.twoFaMethod || meta.twoFaMethod || 'None / Off',
         requires2FA: acc.requires2FA,
         notes: meta.notes || acc.notes || '',
       });
@@ -167,8 +180,12 @@ function DynamicFieldsForm({
         ...finPatch,
         selectedAccountKey: key,
         appSite: acc.appSite,
+        serviceUrl: acc.serviceUrl || meta.serviceUrl || '',
         userId: acc.userId,
         password: acc.password || meta.password || '',
+        securityPin: acc.securityPin || meta.securityPin || '',
+        recoveryInfo: acc.recoveryInfo || meta.recoveryInfo || '',
+        twoFaMethod: acc.twoFaMethod || meta.twoFaMethod || 'None / Off',
         requires2FA: acc.requires2FA,
         notes: meta.notes || acc.notes || '',
       });
@@ -260,7 +277,14 @@ function DynamicFieldsForm({
             type="date"
             className="form-input text-xs"
             value={meta.entryDate || ''}
-            onChange={(e) => onMetaChange({ ...meta, entryDate: e.target.value })}
+            onChange={(e) => {
+              const nextDate = e.target.value;
+              const nextMeta = { ...meta, entryDate: nextDate };
+              if (isScheduledEventType(eventType) && nextDate) {
+                nextMeta.scheduledDateTime = `${nextDate}T${meta.entryTime || '09:00'}`;
+              }
+              onMetaChange(nextMeta);
+            }}
           />
         </div>
         <div className="slog-datetime-field">
@@ -272,7 +296,14 @@ function DynamicFieldsForm({
               type="time"
               className="form-input text-xs"
               value={meta.entryTime || ''}
-              onChange={(e) => onMetaChange({ ...meta, entryTime: e.target.value })}
+              onChange={(e) => {
+                const nextTime = e.target.value;
+                const nextMeta = { ...meta, entryTime: nextTime };
+                if (isScheduledEventType(eventType) && (meta.entryDate || getCurrentLocalDate())) {
+                  nextMeta.scheduledDateTime = `${meta.entryDate || getCurrentLocalDate()}T${nextTime || '09:00'}`;
+                }
+                onMetaChange(nextMeta);
+              }}
             />
             {meta.entryTime && (
               <button
@@ -287,11 +318,15 @@ function DynamicFieldsForm({
             <button
               type="button"
               className="slog-mini-btn"
-              onClick={() => onMetaChange({
-                ...meta,
-                entryDate: getCurrentLocalDate(),
-                entryTime: getCurrentLocalTime(),
-              })}
+              onClick={() => {
+                const d = getCurrentLocalDate();
+                const t = getCurrentLocalTime();
+                const nextMeta = { ...meta, entryDate: d, entryTime: t };
+                if (isScheduledEventType(eventType)) {
+                  nextMeta.scheduledDateTime = `${d}T${t}`;
+                }
+                onMetaChange(nextMeta);
+              }}
               title="Reset to current local date & time"
             >
               Now
@@ -439,7 +474,20 @@ function DynamicFieldsForm({
               placeholder={placeholder || ''}
               value={meta[field.key] || ''}
               required={isRequired}
-              onChange={(e) => onMetaChange({ ...meta, [field.key]: e.target.value })}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (field.key === 'scheduledDateTime') {
+                  const [dPart, tPart] = String(val || '').split('T');
+                  onMetaChange({
+                    ...meta,
+                    scheduledDateTime: val,
+                    entryDate: dPart || meta.entryDate || '',
+                    entryTime: tPart ? tPart.slice(0, 5) : (meta.entryTime || ''),
+                  });
+                  return;
+                }
+                onMetaChange({ ...meta, [field.key]: val });
+              }}
             />
           </div>
         );
@@ -508,13 +556,116 @@ function DynamicFieldsForm({
         )}
       </div>
 
-      {/* Calendar Sync & Multi-Calendar Conflict Check for Meetings */}
-      {eventType === 'Meeting' && (() => {
-        const meetingIv = buildMeetingInterval(meta.entryDate, meta.entryTime || '09:00', meta.durationMinutes || 60);
-        const meetingTitle = meta.meetingTitle || `6th Sense Personal Meeting — ${ticket?.client || ticket?.name || 'Client'}`;
+      {/* Cross-Link Related Events, Credentials, Objectives, or Devices */}
+      {(() => {
+        const currentLinks = meta.links || { events: [], credentials: [], objectives: [], devices: [] };
+        const addLink = (kind, rawVal) => {
+          if (!rawVal) return;
+          const [id, ...labelParts] = String(rawVal).split('|||');
+          const label = labelParts.join('|||') || id;
+          const existingArr = Array.isArray(currentLinks[kind]) ? currentLinks[kind] : [];
+          if (existingArr.some((x) => String(x.id) === String(id))) return;
+          onMetaChange({
+            ...meta,
+            links: {
+              ...currentLinks,
+              [kind]: [...existingArr, { id, label }],
+            },
+          });
+        };
+        const removeLink = (kind, id) => {
+          const existingArr = Array.isArray(currentLinks[kind]) ? currentLinks[kind] : [];
+          onMetaChange({
+            ...meta,
+            links: {
+              ...currentLinks,
+              [kind]: existingArr.filter((x) => String(x.id) !== String(id)),
+            },
+          });
+        };
+
+        const otherEvents = (Array.isArray(events) ? events : []).filter((x) => String(x.id) !== String(eventId || ''));
+        const ticketCreds = Array.isArray(ticket?.intake?.credentials) ? ticket.intake.credentials : [];
+        const ticketObjectives = Array.isArray(ticket?.intake?.objectives) ? ticket.intake.objectives : [];
+        const ticketDevices = Array.isArray(ticket?.intake?.lines) ? ticket.intake.lines : [];
+
+        const allChips = [
+          ...(currentLinks.events || []).map((x) => ({ kind: 'events', tag: 'Event', ...x })),
+          ...(currentLinks.credentials || []).map((x) => ({ kind: 'credentials', tag: 'Cred', ...x })),
+          ...(currentLinks.objectives || []).map((x) => ({ kind: 'objectives', tag: 'Objective', ...x })),
+          ...(currentLinks.devices || []).map((x) => ({ kind: 'devices', tag: 'Device', ...x })),
+        ];
+
+        return (
+          <div className="slog-crosslink-box slog-span-full">
+            <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#93C5FD', fontWeight: 700, marginBottom: '0.45rem' }}>
+              <Link2 size={13} /> Cross-Link Related Events, Credentials, Objectives &amp; Devices
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.45rem' }}>
+              <select className="form-input text-xs" value="" onChange={(e) => addLink('events', e.target.value)}>
+                <option value="">+ Link Event ({otherEvents.length})</option>
+                {otherEvents.slice(0, 25).map((evItem) => {
+                  const lbl = `[${evItem.event_type}] ${deriveCardHeadline(evItem) || stripLegacyPrefixes(evItem.note || '').slice(0, 42)}`;
+                  return <option key={evItem.id} value={`${evItem.id}|||${lbl}`}>{lbl}</option>;
+                })}
+              </select>
+              <select className="form-input text-xs" value="" onChange={(e) => addLink('credentials', e.target.value)}>
+                <option value="">+ Link Credential ({ticketCreds.length})</option>
+                {ticketCreds.map((c, idx) => {
+                  const cid = c.id || `cred-${idx}`;
+                  const lbl = `${c.accountName || c.type || 'Credential'}${c.username ? ` (${c.username})` : ''}`;
+                  return <option key={cid} value={`${cid}|||${lbl}`}>{lbl}</option>;
+                })}
+              </select>
+              <select className="form-input text-xs" value="" onChange={(e) => addLink('objectives', e.target.value)}>
+                <option value="">+ Link Objective ({ticketObjectives.length})</option>
+                {ticketObjectives.map((obj, idx) => {
+                  const oid = obj.id || `obj-${idx}`;
+                  const lbl = `${obj.code ? `${obj.code} · ` : ''}${obj.title || 'Objective'}`;
+                  return <option key={oid} value={`${oid}|||${lbl}`}>{lbl}</option>;
+                })}
+              </select>
+              <select className="form-input text-xs" value="" onChange={(e) => addLink('devices', e.target.value)}>
+                <option value="">+ Link Device ({ticketDevices.length})</option>
+                {ticketDevices.map((d, idx) => {
+                  const did = d.id || `dev-${idx}`;
+                  const lbl = `${d.deviceType || 'Device'}${d.brand ? ` · ${d.brand}` : ''}${d.model ? ` ${d.model}` : ''}`;
+                  return <option key={did} value={`${did}|||${lbl}`}>{lbl}</option>;
+                })}
+              </select>
+            </div>
+            {allChips.length > 0 && (
+              <div className="slog-attachment-chips" style={{ marginTop: '0.5rem' }}>
+                {allChips.map((lk, idx) => (
+                  <span key={`${lk.kind}-${lk.id}-${idx}`} className="slog-attachment-chip" style={{ borderColor: 'rgba(147,197,253,0.35)', background: 'rgba(37,99,235,0.14)' }}>
+                    <Link2 size={11} />
+                    <strong style={{ color: '#93C5FD', fontSize: '0.68rem', textTransform: 'uppercase' }}>{lk.tag}:</strong>
+                    <span>{lk.label}</span>
+                    <button
+                      type="button"
+                      className="slog-attachment-remove"
+                      onClick={() => removeLink(lk.kind, lk.id)}
+                      title="Remove cross-link"
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Calendar Sync & Multi-Calendar Conflict Check for Meetings & Consults */}
+      {isScheduledEventType(eventType) && (() => {
+        const resolvedDate = meta.entryDate || (meta.scheduledDateTime ? String(meta.scheduledDateTime).split('T')[0] : '');
+        const resolvedTime = meta.entryTime || (meta.scheduledDateTime ? String(meta.scheduledDateTime).split('T')[1]?.slice(0, 5) : '') || '09:00';
+        const meetingIv = buildMeetingInterval(resolvedDate, resolvedTime, meta.durationMinutes || 60);
+        const meetingTitle = meta.meetingTitle || meta.topic || `6th Sense Personal ${eventType} — ${ticket?.client || ticket?.name || 'Client'}`;
         const gcalUrl = meetingIv.isValid
           ? buildGoogleCalendarUrl({
-              title: meetingTitle,
+              title: `${meetingTitle} (${meta.meetingStatus || 'Confirmed'})`,
               start: meetingIv.start,
               end: meetingIv.end,
               location: meta.location || '',
@@ -579,13 +730,15 @@ function DynamicFieldsForm({
                       className="slog-mini-btn"
                       onClick={() =>
                         downloadMeetingIcs({
-                          uid: eventId ? `meeting-${eventId}@6thsensepersonal` : undefined,
+                          uid: eventId ? `${String(eventType).toLowerCase()}-${eventId}@6thsensepersonal` : undefined,
                           title: meetingTitle,
                           start: meetingIv.start,
                           end: meetingIv.end,
                           location: meta.location || '',
                           description: meta.notes || '',
                           attendees: meta.attendees || '',
+                          attendeeEmail: ticket?.email || '',
+                          meetingStatus: meta.meetingStatus || 'Confirmed',
                         })
                       }
                     >
@@ -661,7 +814,13 @@ function DynamicFieldsForm({
                             key={slot.time24}
                             type="button"
                             className="cal-slot-chip"
-                            onClick={() => onMetaChange({ ...meta, entryTime: slot.time24 })}
+                            onClick={() => {
+                              const nextMeta = { ...meta, entryTime: slot.time24 };
+                              if (nextMeta.entryDate) {
+                                nextMeta.scheduledDateTime = `${nextMeta.entryDate}T${slot.time24}`;
+                              }
+                              onMetaChange(nextMeta);
+                            }}
                           >
                             Use {slot.label}
                           </button>
@@ -688,10 +847,15 @@ export default function ServiceLogPanel({
   onCredentialsSynced,
   onFilesChanged,
   onPreviewFile = null,
+  onNavigateCrossLink = null,
+  onChatMessageSent = null,
 }) {
   const [eventsOpen, setEventsOpen] = useState(true);
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'summary'
   const [filterType, setFilterType] = useState('ALL');
+  const [copiedKey, setCopiedKey] = useState(null);
+  const [calendarNotice, setCalendarNotice] = useState('');
+  const [dispatchingEventId, setDispatchingEventId] = useState(null);
 
   // Add Composer State
   const [eventType, setEventType] = useState('Note');
@@ -747,8 +911,12 @@ export default function ServiceLogPanel({
         : (isAccount ? `${appLabel} (${statusTag})` : (appLabel || 'Credentials')),
       accountName: appLabel,
       accountStatus: statusTag,
+      serviceUrl: (m.serviceUrl || '').trim(),
       username: userId,
       password,
+      securityPin: (m.securityPin || '').trim(),
+      recoveryInfo: (m.recoveryInfo || '').trim(),
+      twoFaMethod: m.twoFaMethod || 'None / Off',
       notes: (m.notes || '').trim(),
       requires2FA: !!m.requires2FA,
       ...(isFin ? { ...pickFinancialFields(m), category: 'Financial' } : {}),
@@ -766,11 +934,83 @@ export default function ServiceLogPanel({
     }
   };
 
+  const maybeDispatchScheduledEvent = async (type, m) => {
+    if (!isScheduledEventType(type)) return;
+    const shouldCreate = m.autoCreateCalendar !== false;
+    const shouldEmail = m.sendToClientEmail !== false;
+    const shouldPortal = m.sendToClientPortal !== false;
+    if (!shouldCreate && !shouldEmail && !shouldPortal) return;
+
+    const resolvedDate = m.entryDate || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[0] : '');
+    const resolvedTime = m.entryTime || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[1]?.slice(0, 5) : '') || '09:00';
+    if (!resolvedDate) return;
+
+    const scheduledDisplay = formatEntryDateTime(resolvedDate, resolvedTime) || `${resolvedDate} ${resolvedTime}`;
+    const eventTitle = m.meetingTitle || m.topic || `${type} — ${ticket?.client || ticket?.name || 'Client'}`;
+
+    const res = await dispatchCalendarEventInvite({
+      ticketId: ticket?.id,
+      ticketCode: ticket?.ticket_code || ticket?.displayId || '',
+      eventType: type,
+      title: eventTitle,
+      scheduledDisplay,
+      entryDate: resolvedDate,
+      entryTime: resolvedTime,
+      durationMinutes: m.durationMinutes || 60,
+      location: m.location || '',
+      attendees: m.attendees || '',
+      meetingStatus: m.meetingStatus || 'Confirmed',
+      notes: m.notes || '',
+      clientName: ticket?.client || ticket?.name || '',
+      clientEmail: ticket?.email || '',
+      sendToClientEmail: shouldEmail,
+      sendToClientPortal: shouldPortal,
+    });
+
+    if (res?.chatMessage && onChatMessageSent) {
+      onChatMessageSent(res.chatMessage);
+    }
+
+    const parts = [];
+    if (res?.hasIcs) parts.push('Calendar event prepared');
+    if (shouldPortal && res?.chatMessage) parts.push('posted to Client Portal');
+    if (shouldEmail && ticket?.email) {
+      parts.push(res?.emailResult?.success ? `invite sent to ${ticket.email}` : 'email invite queued/logged');
+    } else if (shouldEmail && !ticket?.email) {
+      parts.push('no client email on file');
+    }
+    if (parts.length > 0) {
+      setCalendarNotice(`${type} "${eventTitle}": ${parts.join(' · ')}.`);
+    }
+  };
+
+  const handleManualDispatchInvite = async (ev) => {
+    if (!ev || !isScheduledEventType(ev.event_type)) return;
+    setDispatchingEventId(ev.id);
+    try {
+      await maybeDispatchScheduledEvent(ev.event_type, {
+        ...(ev.metadata || {}),
+        autoCreateCalendar: true,
+        sendToClientEmail: true,
+        sendToClientPortal: true,
+      });
+    } finally {
+      setDispatchingEventId(null);
+    }
+  };
+
   const handleAddEntry = async (e) => {
     e.preventDefault();
     if (!ticket?.id) return;
 
-    const readableNote = buildReadableNote(eventType, meta);
+    const cleanMeta = { ...meta, includeInSummary };
+    if (isScheduledEventType(eventType) && !cleanMeta.entryDate && cleanMeta.scheduledDateTime) {
+      const [dPart, tPart] = String(cleanMeta.scheduledDateTime).split('T');
+      cleanMeta.entryDate = dPart || '';
+      cleanMeta.entryTime = tPart ? tPart.slice(0, 5) : '';
+    }
+
+    const readableNote = buildReadableNote(eventType, cleanMeta);
     if (!readableNote) {
       alert('Please enter details for this service log entry.');
       return;
@@ -778,7 +1018,6 @@ export default function ServiceLogPanel({
 
     setAdding(true);
     try {
-      const cleanMeta = { ...meta, includeInSummary };
       await insertTicketEvent(
         ticket.id,
         eventType,
@@ -789,7 +1028,10 @@ export default function ServiceLogPanel({
       );
 
       if (eventType === 'Account' || eventType === 'Credentials') {
-        await syncAccountToTicketAndProfile(eventType, meta);
+        await syncAccountToTicketAndProfile(eventType, cleanMeta);
+      }
+      if (isScheduledEventType(eventType)) {
+        await maybeDispatchScheduledEvent(eventType, cleanMeta);
       }
 
       setMeta(buildDefaultMeta(eventType));
@@ -836,6 +1078,10 @@ export default function ServiceLogPanel({
       ? { ...defaults, ...existingMeta }
       : { ...defaults, notes: stripLegacyPrefixes(ev.note) };
 
+    if (isScheduledEventType(ev.event_type) && !base.scheduledDateTime && (resolvedDate || defaults.entryDate)) {
+      base.scheduledDateTime = `${resolvedDate || defaults.entryDate}T${resolvedTime || defaults.entryTime || '09:00'}`;
+    }
+
     if (isFinancialCredential(base) && !base.accountCategory) {
       base.accountCategory = 'Financial Account';
     }
@@ -845,6 +1091,7 @@ export default function ServiceLogPanel({
       entryDate: resolvedDate || defaults.entryDate,
       entryTime: existingMeta.entryTime === '' ? '' : (resolvedTime ?? defaults.entryTime),
       attachments: Array.isArray(existingMeta.attachments) ? existingMeta.attachments : [],
+      links: existingMeta.links || { events: [], credentials: [], objectives: [], devices: [] },
     });
   };
 
@@ -855,6 +1102,11 @@ export default function ServiceLogPanel({
       dateTime: editMeta.entryDate ? '' : (editMeta.dateTime || ''),
       includeInSummary: editIncludeInSummary,
     };
+    if (isScheduledEventType(editType) && !cleanedEditMeta.entryDate && cleanedEditMeta.scheduledDateTime) {
+      const [dPart, tPart] = String(cleanedEditMeta.scheduledDateTime).split('T');
+      cleanedEditMeta.entryDate = dPart || '';
+      cleanedEditMeta.entryTime = tPart ? tPart.slice(0, 5) : '';
+    }
     const readableNote = buildReadableNote(editType, cleanedEditMeta);
     if (!readableNote) {
       alert('Please enter note details.');
@@ -872,6 +1124,9 @@ export default function ServiceLogPanel({
 
       if (editType === 'Account' || editType === 'Credentials') {
         await syncAccountToTicketAndProfile(editType, cleanedEditMeta);
+      }
+      if (isScheduledEventType(editType)) {
+        await maybeDispatchScheduledEvent(editType, cleanedEditMeta);
       }
 
       setEditingId(null);
@@ -915,6 +1170,26 @@ export default function ServiceLogPanel({
 
       {eventsOpen && (
         <div>
+          {calendarNotice && (
+            <div
+              className="text-xs"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.75rem',
+                padding: '0.55rem 0.85rem',
+                marginBottom: '0.75rem',
+                borderRadius: '8px',
+                background: 'rgba(16, 185, 129, 0.12)',
+                border: '1px solid rgba(16, 185, 129, 0.32)',
+                color: '#6EE7B7',
+              }}
+            >
+              <span><CalendarCheck size={13} style={{ verticalAlign: 'middle', marginRight: '0.4rem' }} />{calendarNotice}</span>
+              <button type="button" className="slog-mini-btn" onClick={() => setCalendarNotice('')}>Dismiss</button>
+            </div>
+          )}
           {/* Filter Toolbar */}
           <div className="slog-toolbar">
             <div className="slog-filter-pills">
@@ -1015,6 +1290,7 @@ export default function ServiceLogPanel({
                           ticketId={ticket?.id}
                           ticket={ticket}
                           eventId={ev.id}
+                          events={events}
                           ticketFiles={ticketFiles}
                           onStatusSuggest={(s) => setEditStatus(s)}
                           onFileUploaded={onFilesChanged}
@@ -1055,6 +1331,7 @@ export default function ServiceLogPanel({
                 return (
                   <div
                     key={ev.id}
+                    id={`slog-card-${ev.id}`}
                     className="slog-card"
                     style={{
                       background: cfg.bg,
@@ -1075,6 +1352,11 @@ export default function ServiceLogPanel({
                           {renderEventIcon(cfg.icon, 13)}
                           {ev.event_type}
                         </span>
+                        {isScheduledEventType(ev.event_type) && ev.metadata?.meetingStatus && (
+                          <span className={`dev-badge ${ev.metadata.meetingStatus === 'Confirmed' ? 'emerald' : ev.metadata.meetingStatus === 'Canceled' ? 'danger' : 'orange'}`} style={{ fontSize: '0.68rem' }}>
+                            {ev.metadata.meetingStatus}
+                          </span>
+                        )}
                         {headline && <span className="slog-entry-title">{headline}</span>}
                         {displayDateTime && (
                           <span className="slog-date-badge">
@@ -1086,23 +1368,77 @@ export default function ServiceLogPanel({
 
                       {chips.length > 0 && (
                         <div className="slog-meta-chips">
-                          {chips.map((c, idx) => (
-                            <span key={idx} className="slog-chip">
-                              <strong>{c.label}:</strong> {c.value}
-                            </span>
-                          ))}
+                          {chips.map((c, idx) => {
+                            const isCopyable = ['User ID', 'Password/PIN', 'Security PIN', 'Recovery', 'URL'].includes(c.label);
+                            const chipCopyKey = `${ev.id}-${c.label}-${idx}`;
+                            return (
+                              <span key={idx} className="slog-chip">
+                                <strong>{c.label}:</strong> {c.value}
+                                {isCopyable && (
+                                  <button
+                                    type="button"
+                                    className="slog-mini-btn"
+                                    style={{ marginLeft: '0.35rem', padding: '1px 5px', fontSize: '0.65rem' }}
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(String(c.value || ''));
+                                      setCopiedKey(chipCopyKey);
+                                      setTimeout(() => setCopiedKey(null), 1500);
+                                    }}
+                                    title={`Copy ${c.label}`}
+                                  >
+                                    {copiedKey === chipCopyKey ? <Check size={10} /> : <Copy size={10} />}
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })}
                         </div>
                       )}
 
                       {bodyText && <BulletTree text={bodyText} />}
 
-                      {ev.event_type === 'Meeting' && ev.metadata?.entryDate && (() => {
+                      {ev.metadata?.links && (() => {
+                        const lk = ev.metadata.links;
+                        const items = [
+                          ...(lk.events || []).map((x) => ({ kind: 'events', tag: 'Event', ...x })),
+                          ...(lk.credentials || []).map((x) => ({ kind: 'credentials', tag: 'Credential', ...x })),
+                          ...(lk.objectives || []).map((x) => ({ kind: 'objectives', tag: 'Objective', ...x })),
+                          ...(lk.devices || []).map((x) => ({ kind: 'devices', tag: 'Device', ...x })),
+                        ];
+                        if (items.length === 0) return null;
+                        return (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.45rem' }}>
+                            {items.map((item, lIdx) => (
+                              <button
+                                key={`${item.kind}-${item.id}-${lIdx}`}
+                                type="button"
+                                className="dev-badge blue"
+                                style={{ cursor: 'pointer', fontSize: '0.7rem' }}
+                                onClick={() => {
+                                  if (item.kind === 'events') {
+                                    document.getElementById(`slog-card-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                  } else if (onNavigateCrossLink) {
+                                    onNavigateCrossLink(item.kind, item.id);
+                                  }
+                                }}
+                                title={`Jump to ${item.tag}: ${item.label}`}
+                              >
+                                <Link2 size={11} /> {item.tag}: {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
+                      {isScheduledEventType(ev.event_type) && (ev.metadata?.entryDate || ev.metadata?.scheduledDateTime) && (() => {
                         const m = ev.metadata || {};
-                        const iv = buildMeetingInterval(m.entryDate, m.entryTime || '09:00', m.durationMinutes || 60);
+                        const resolvedDate = m.entryDate || String(m.scheduledDateTime || '').split('T')[0];
+                        const resolvedTime = m.entryTime || String(m.scheduledDateTime || '').split('T')[1]?.slice(0, 5) || '09:00';
+                        const iv = buildMeetingInterval(resolvedDate, resolvedTime, m.durationMinutes || 60);
                         if (!iv.isValid) return null;
-                        const title = m.meetingTitle || `6th Sense Personal Meeting — ${ticket?.client || ticket?.name || 'Client'}`;
+                        const title = m.meetingTitle || m.topic || `6th Sense Personal ${ev.event_type} — ${ticket?.client || ticket?.name || 'Client'}`;
                         const gcalUrl = buildGoogleCalendarUrl({
-                          title,
+                          title: `${title} (${m.meetingStatus || 'Confirmed'})`,
                           start: iv.start,
                           end: iv.end,
                           location: m.location || '',
@@ -1125,17 +1461,28 @@ export default function ServiceLogPanel({
                               className="slog-mini-btn"
                               onClick={() =>
                                 downloadMeetingIcs({
-                                  uid: `meeting-${ev.id}@6thsensepersonal`,
+                                  uid: `${String(ev.event_type).toLowerCase()}-${ev.id}@6thsensepersonal`,
                                   title,
                                   start: iv.start,
                                   end: iv.end,
                                   location: m.location || '',
                                   description: m.notes || ev.note || '',
                                   attendees: m.attendees || '',
+                                  attendeeEmail: ticket?.email || '',
+                                  meetingStatus: m.meetingStatus || 'Confirmed',
                                 })
                               }
                             >
                               <Download size={11} /> Download .ics
+                            </button>
+                            <button
+                              type="button"
+                              className="slog-mini-btn"
+                              disabled={dispatchingEventId === ev.id}
+                              onClick={() => handleManualDispatchInvite(ev)}
+                              title="Send calendar invite to client email and post to Client Portal"
+                            >
+                              <Mail size={11} /> {dispatchingEventId === ev.id ? 'Sending...' : 'Send to Email & Portal'}
                             </button>
                           </div>
                         );
@@ -1296,6 +1643,7 @@ export default function ServiceLogPanel({
               knownAccounts={knownAccounts}
               ticketId={ticket?.id}
               ticket={ticket}
+              events={events}
               ticketFiles={ticketFiles}
               onStatusSuggest={(s) => setEventStatus(s)}
               onFileUploaded={onFilesChanged}

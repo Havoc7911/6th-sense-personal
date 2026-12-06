@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
   fetchMessages,
+  fetchTicketEvents,
   insertMessage,
   subscribeTickets,
   subscribeQuotes,
@@ -20,6 +21,22 @@ import {
   generateInvoicePrint,
   generateCostSavingAuditPrint,
 } from '../api/data';
+import {
+  extractPaymentSchedule,
+  calculateInvoiceTotals,
+  computeRetainerAmount,
+  computeMilestoneBreakdown,
+} from '../lib/invoiceSchedule';
+import {
+  isScheduledEventType,
+  formatEntryDateTime,
+  deriveCardHeadline,
+} from '../lib/serviceLogSchema';
+import {
+  buildMeetingInterval,
+  buildGoogleCalendarUrl,
+  downloadMeetingIcs,
+} from '../lib/calendarUtils';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatTicketId } from '../lib/ticketId';
 import { formatJobType } from '../lib/formatJobType';
@@ -115,6 +132,9 @@ export default function ClientDashboard() {
   });
   const [notifSaved, setNotifSaved] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [clientTicketTab, setClientTicketTab] = useState('overview');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState('ALL');
+  const [ticketEvents, setTicketEvents] = useState([]);
 
   // Code-based lookup
   const [lookupCode, setLookupCode] = useState('');
@@ -222,13 +242,29 @@ export default function ClientDashboard() {
   }, [effectiveEmail, loadData]);
 
   useEffect(() => {
-    if (!selectedTicketId || !isSupabaseConfigured()) { setMessages([]); return undefined; }
+    if (!selectedTicketId || !isSupabaseConfigured()) {
+      setMessages([]);
+      setTicketEvents([]);
+      return undefined;
+    }
+    setClientTicketTab('overview');
     let cancelled = false;
     (async () => {
       try {
-        const rows = await fetchMessages(selectedTicketId);
-        if (!cancelled) setMessages(rows.map(mapDbMessage));
-      } catch { if (!cancelled) setMessages([]); }
+        const [rows, evRows] = await Promise.all([
+          fetchMessages(selectedTicketId),
+          fetchTicketEvents(selectedTicketId).catch(() => []),
+        ]);
+        if (!cancelled) {
+          setMessages(rows.map(mapDbMessage));
+          setTicketEvents(Array.isArray(evRows) ? evRows : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setMessages([]);
+          setTicketEvents([]);
+        }
+      }
     })();
     const unsub = subscribeMessages(selectedTicketId, (row) => {
       const m = mapDbMessage(row);
@@ -859,14 +895,36 @@ export default function ClientDashboard() {
         )}
 
         {/* ── Tickets List Tab ── */}
-        {activeTab === 'tickets' && (
+        {activeTab === 'tickets' && (() => {
+          const clientFilteredTickets = tickets.filter((t) =>
+            ticketStatusFilter === 'ALL' ? true : (t.status || 'Pending') === ticketStatusFilter
+          );
+          const statusOpts = ['ALL', 'Pending', 'Needs Authorization', 'Authorized', 'In Progress', 'Completed'];
+          return (
           <div className="overview-tab animate-fade-in">
-            <h2 className="portal-title">Service Tickets</h2>
-            {tickets.length === 0 ? (
-              <p className="text-muted">No service tickets found.</p>
+            <h2 className="portal-title" style={{ marginBottom: '1rem' }}>Service Tickets</h2>
+            {tickets.length > 0 && (
+              <div className="client-filter-bar">
+                {statusOpts.map((st) => {
+                  const cnt = st === 'ALL' ? tickets.length : tickets.filter((t) => (t.status || 'Pending') === st).length;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`client-filter-pill ${ticketStatusFilter === st ? 'active' : ''}`}
+                      onClick={() => setTicketStatusFilter(st)}
+                    >
+                      {st === 'ALL' ? 'All Tickets' : st} <span className="client-pill-cnt">{cnt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {clientFilteredTickets.length === 0 ? (
+              <p className="text-muted">No service tickets match the selected status.</p>
             ) : (
               <div className="requests-list">
-                {tickets.map((req) => (
+                {clientFilteredTickets.map((req) => (
                   <div key={req.id} className="request-card glass-panel" style={{cursor: 'pointer'}} onClick={() => { setSelectedTicketId(req.id); setActiveTab('ticketDetail'); }}>
                     <div className="request-header">
                       <span className="request-id">
@@ -884,253 +942,512 @@ export default function ClientDashboard() {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
-        {/* ── Ticket Detail Tab ── */}
+        {/* ── Dedicated Full-Page 5-Tab Ticket Workspace ── */}
         {activeTab === 'ticketDetail' && (() => {
           const ticket = tickets.find(t => t.id === selectedTicketId) || tickets[0];
           if (!ticket) return <p className="text-muted">No ticket selected.</p>;
-          
+
+          const visibleObjectives = getTicketObjectives(ticket).filter((o) => o.clientVisible !== false);
+          const ticketResources = getTicketResources(ticket);
+          const ticketLines = getTicketLines(ticket);
+          const scheduledEvents = ticketEvents.filter((ev) => isScheduledEventType(ev.event_type));
+          const totals = calculateInvoiceTotals(ticket.invoice_items || []);
+          const paymentSchedule = extractPaymentSchedule(ticket);
+          const retainerAmount = computeRetainerAmount(paymentSchedule, totals.subtotal);
+          const milestoneBreakdown = computeMilestoneBreakdown(paymentSchedule, totals.subtotal);
+
+          const workspaceTabs = [
+            { id: 'overview', label: 'Overview & Schedule', icon: Calendar, count: scheduledEvents.length || null },
+            { id: 'devices', label: 'Devices & Intake', icon: Smartphone, count: ticketLines.length },
+            { id: 'plan', label: 'Action Plan', icon: Layers, count: visibleObjectives.length + ticketResources.length },
+            { id: 'invoice', label: 'Invoice & Payments', icon: ReceiptText, count: totals.billableItems.length },
+            { id: 'messages', label: 'Messages', icon: MessageSquare, count: messages.length },
+          ];
+
           return (
             <div className="overview-tab animate-fade-in">
               <button className="button secondary small-btn" style={{ marginBottom: '1rem' }} onClick={() => setActiveTab('tickets')}>
                 &larr; Back to Tickets
               </button>
-              
+
               <div className="glass-panel" style={{ padding: '2rem' }}>
-                <div className="flex justify-between items-start mb-6">
+                <div className="flex justify-between items-start flex-wrap gap-4 mb-4">
                   <div>
-                    <h2 className="text-2xl font-bold mb-2">{formatJobType(ticket.job_type || ticket.service)}</h2>
-                    <p className="text-muted text-lg">{ticket.ticket_code || formatTicketId(ticket.id)} • Submitted {new Date(ticket.created_at).toLocaleDateString()}</p>
+                    <div className="flex items-center gap-3 flex-wrap mb-1">
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '1.15rem', fontWeight: 800, color: 'var(--primary)' }}>
+                        {ticket.ticket_code || formatTicketId(ticket.id)}
+                      </span>
+                      <span className={`status-badge ${ticket.status.replace(/ /g, '-').toLowerCase()}`}>
+                        {ticket.status}
+                      </span>
+                    </div>
+                    <h2 className="text-2xl font-bold mb-1">{formatJobType(ticket.job_type || ticket.service)}</h2>
+                    <p className="text-muted text-sm">Submitted {new Date(ticket.created_at).toLocaleDateString()}</p>
                   </div>
-                  <span className={`status-badge ${ticket.status.replace(/ /g, '-').toLowerCase()}`} style={{ fontSize: '1rem', padding: '0.5rem 1rem' }}>
-                    {ticket.status}
-                  </span>
+                  {['Estimated', 'Needs Authorization'].includes(ticket.status) && !ticket.accepted_at && (
+                    <button
+                      className="button accept-btn"
+                      onClick={(e) => { e.stopPropagation(); handleAccept(ticket.id); }}
+                      disabled={accepting === ticket.id}
+                    >
+                      <ThumbsUp size={16} />
+                      {accepting === ticket.id ? 'Processing…' : 'Authorize Service'}
+                    </button>
+                  )}
                 </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  {/* Left Column: Details & Summary */}
-                  <div className="flex flex-col gap-6">
-                    {/* Device Details Card */}
-                    <div className="p-6 glass-panel" style={{ border: '1px solid rgba(255,255,255,0.05)', borderRadius: '12px' }}>
-                      <h3 className="flex items-center gap-2 mb-5 text-lg font-semibold"><Smartphone size={20} style={{color:'var(--primary)'}}/> Device &amp; Line Details</h3>
-                      <DeviceLineDisplay lines={getTicketLines(ticket)} emptyText="No devices listed for this consulting request." />
+
+                {/* 5-Tab Bar */}
+                <div className="client-workspace-tabs" role="tablist">
+                  {workspaceTabs.map((tb) => {
+                    const TbIcon = tb.icon;
+                    return (
+                      <button
+                        key={tb.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={clientTicketTab === tb.id}
+                        className={`client-tab-btn ${clientTicketTab === tb.id ? 'active' : ''}`}
+                        onClick={() => setClientTicketTab(tb.id)}
+                      >
+                        <TbIcon size={15} />
+                        <span>{tb.label}</span>
+                        {tb.count !== null && <span className="client-pill-cnt">{tb.count}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Tab 1: Overview & Scheduled Meetings / Consults */}
+                {clientTicketTab === 'overview' && (
+                  <div className="flex flex-col gap-6 mt-4">
+                    <div className="dashboard-stats">
+                      <div className="stat-card glass-panel">
+                        <ReceiptText className="stat-icon" size={22} style={{ color: 'var(--primary)' }} />
+                        <div className="stat-details">
+                          <h4>Invoice Total</h4>
+                          <span className="stat-number" style={{ fontSize: '1.35rem' }}>
+                            {totals.hasHourly && totals.subtotal <= 0 ? 'TBD' : `$${totals.subtotal.toFixed(2)}`}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="stat-card glass-panel">
+                        <ShieldCheck className="stat-icon" size={22} style={{ color: '#34D399' }} />
+                        <div className="stat-details">
+                          <h4>Balance Due</h4>
+                          <span className="stat-number" style={{ fontSize: '1.35rem', color: totals.balanceDue > 0 ? '#FF8C2B' : '#34D399' }}>
+                            ${totals.balanceDue.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="stat-card glass-panel">
+                        <Calendar className="stat-icon" size={22} style={{ color: '#93C5FD' }} />
+                        <div className="stat-details">
+                          <h4>Scheduled Sessions</h4>
+                          <span className="stat-number" style={{ fontSize: '1.35rem' }}>{scheduledEvents.length}</span>
+                        </div>
+                      </div>
                     </div>
 
-                    {/* Client Goals, Action Steps & Required Resources */}
-                    {(() => {
-                      const visibleObjectives = getTicketObjectives(ticket).filter((o) => o.clientVisible !== false);
-                      const ticketResources = getTicketResources(ticket);
-                      if (visibleObjectives.length === 0 && ticketResources.length === 0) return null;
-                      return (
-                        <div className="p-6 glass-panel client-action-plan-card" style={{ border: '1px solid rgba(255,107,0,0.2)', borderRadius: '12px' }}>
-                          <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
-                            <h3 className="flex items-center gap-2 text-lg font-semibold" style={{ margin: 0 }}>
-                              <Target size={20} style={{ color: 'var(--primary)' }} /> Your Goals, Steps &amp; Needed Items
-                            </h3>
-                            <button
-                              type="button"
-                              className="button secondary small-btn"
-                              onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
-                            >
-                              <Printer size={14} /> Print / Save Action Plan
-                            </button>
-                          </div>
-
-                          {visibleObjectives.length > 0 && (
-                            <div className="flex flex-col gap-3 mb-4">
-                              {visibleObjectives.map((obj) => (
-                                <div key={obj.id} className="client-portal-obj-card">
-                                  <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="obj-code-pill">{obj.code}</span>
-                                      <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>
-                                        {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
-                                      </span>
-                                    </div>
-                                    <span className="status-badge" style={{ fontSize: '0.72rem', padding: '0.15rem 0.55rem' }}>{obj.status}</span>
-                                  </div>
-                                  <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#f8fafc', marginTop: '0.3rem' }}>{obj.title}</div>
-                                  {obj.description && (
-                                    <div className="text-sm text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
-                                  )}
-                                  <div className="text-xs text-muted mt-2 flex gap-4 flex-wrap">
-                                    <span>Handled by: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(obj.assignedTo, ticket.name)}</strong></span>
-                                    {obj.dueDate && <span>Target Date: <strong style={{ color: '#e2e8f0' }}>{obj.dueDate}</strong></span>}
-                                  </div>
-                                  {(obj.steps || []).length > 0 && (
-                                    <div className="obj-steps-box" style={{ marginTop: '0.65rem' }}>
-                                      <div className="obj-steps-header">Action Steps</div>
-                                      {obj.steps.map((s) => (
-                                        <div key={s.id} className={`obj-step-row ${s.completed ? 'completed' : ''}`}>
-                                          <span className="obj-step-check" style={{ cursor: 'default' }}>
-                                            {s.completed ? <CheckCircle size={15} /> : <Circle size={15} />}
-                                          </span>
-                                          <div className="obj-step-content">
-                                            <div className="obj-step-title-line">
-                                              <span className="obj-step-num">Step {s.order}:</span>
-                                              <span className="obj-step-title">{s.title}</span>
-                                              <span className="obj-step-owner">{resolveAssigneeDisplay(s.assignedTo, ticket.name)}</span>
-                                            </div>
-                                            {s.instructions && <div className="obj-step-inst">{s.instructions}</div>}
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
+                    {/* Scheduled Meetings & Consults */}
+                    <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                      <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
+                        <Calendar size={20} style={{ color: '#93C5FD' }} /> Scheduled Meetings &amp; Consultations
+                      </h3>
+                      {scheduledEvents.length === 0 ? (
+                        <p className="text-muted text-sm" style={{ margin: 0 }}>
+                          No consultations or meetings scheduled on this ticket yet.
+                        </p>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.9rem' }}>
+                          {scheduledEvents.map((ev) => {
+                            const m = ev.metadata || {};
+                            const resolvedDate = m.entryDate || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[0] : '');
+                            const resolvedTime = m.entryTime || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[1]?.slice(0, 5) : '') || '09:00';
+                            const iv = buildMeetingInterval(resolvedDate, resolvedTime, m.durationMinutes || 60);
+                            const evTitle = deriveCardHeadline(ev) || m.meetingTitle || m.topic || `${ev.event_type} Session`;
+                            const whenText = formatEntryDateTime(resolvedDate, resolvedTime, m.dateTime, ev.created_at);
+                            const meetStatus = m.meetingStatus || 'Confirmed';
+                            const gcalUrl = iv.isValid
+                              ? buildGoogleCalendarUrl({
+                                  title: `${evTitle} (${meetStatus})`,
+                                  start: iv.start,
+                                  end: iv.end,
+                                  location: m.location || '',
+                                  description: m.notes || ev.note || '',
+                                  attendees: m.attendees || '',
+                                })
+                              : '';
+                            return (
+                              <div key={ev.id} className="client-meeting-card">
+                                <div className="flex justify-between items-center gap-2 mb-2">
+                                  <span className="dev-badge blue" style={{ fontSize: '0.7rem' }}>{ev.event_type}</span>
+                                  <span className={`dev-badge ${meetStatus === 'Confirmed' ? 'emerald' : meetStatus === 'Canceled' ? 'danger' : 'orange'}`} style={{ fontSize: '0.7rem' }}>
+                                    {meetStatus}
+                                  </span>
                                 </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {ticketResources.length > 0 && (
-                            <div>
-                              <h4 className="flex items-center gap-2 text-sm font-semibold mb-2" style={{ color: '#38bdf8' }}>
-                                <Package size={15} /> Required Resources &amp; Preparation Checklist
-                              </h4>
-                              <div className="flex flex-col gap-2">
-                                {ticketResources.map((r) => {
-                                  const isUrl = /^https?:\/\//i.test(r.contactOrLocation || '');
-                                  return (
-                                    <div key={r.id} className="res-card" style={{ padding: '0.7rem 0.85rem' }}>
-                                      <div className="flex justify-between items-center gap-2 flex-wrap">
-                                        <div className="flex items-center gap-2">
-                                          <span className="obj-code-pill res">{r.code}</span>
-                                          <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{r.name}</strong>
-                                        </div>
-                                        <span className="res-cat-badge">{r.status}</span>
-                                      </div>
-                                      <div className="text-xs text-muted mt-1">
-                                        {r.category} • Responsible: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(r.assignedTo, ticket.name)}</strong>
-                                      </div>
-                                      {r.contactOrLocation && (
-                                        <div className="text-xs mt-1">
-                                          {isUrl ? (
-                                            <a href={r.contactOrLocation} target="_blank" rel="noreferrer" className="res-link">
-                                              <ExternalLink size={11} /> {r.contactOrLocation}
-                                            </a>
-                                          ) : (
-                                            <span style={{ color: '#cbd5e1' }}>Where / Contact: {r.contactOrLocation}</span>
-                                          )}
-                                        </div>
-                                      )}
-                                      {r.notes && <div className="text-xs text-muted mt-1">{r.notes}</div>}
-                                    </div>
-                                  );
-                                })}
+                                <div style={{ fontWeight: 700, fontSize: '1rem', color: '#F8FAFC' }}>{evTitle}</div>
+                                <div className="text-xs text-muted mt-1">
+                                  {whenText || 'Scheduled'}{m.durationMinutes ? ` · ${m.durationMinutes} mins` : ''}
+                                </div>
+                                {m.location && (
+                                  <div className="text-xs mt-1" style={{ color: '#CBD5E1' }}>Location / Link: {m.location}</div>
+                                )}
+                                {m.notes && (
+                                  <div className="text-xs text-muted mt-2" style={{ whiteSpace: 'pre-wrap' }}>{m.notes}</div>
+                                )}
+                                {iv.isValid && (
+                                  <div className="flex gap-2 flex-wrap mt-3">
+                                    <a
+                                      href={gcalUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="button secondary small-btn"
+                                      style={{ textDecoration: 'none', fontSize: '0.75rem' }}
+                                    >
+                                      <ExternalLink size={12} /> Add to Google Calendar
+                                    </a>
+                                    <button
+                                      type="button"
+                                      className="button secondary small-btn"
+                                      style={{ fontSize: '0.75rem' }}
+                                      onClick={() =>
+                                        downloadMeetingIcs({
+                                          uid: `${String(ev.event_type).toLowerCase()}-${ev.id}@6thsensepersonal`,
+                                          title: evTitle,
+                                          start: iv.start,
+                                          end: iv.end,
+                                          location: m.location || '',
+                                          description: m.notes || ev.note || '',
+                                          attendees: m.attendees || '',
+                                          meetingStatus: meetStatus,
+                                        })
+                                      }
+                                    >
+                                      <Download size={12} /> Download .ics
+                                    </button>
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          )}
+                            );
+                          })}
                         </div>
-                      );
-                    })()}
-                    
-                    {/* Service Log Card */}
-                    {ticket.summary && (
-                      <div className="p-6 glass-panel" style={{ border: '1px solid rgba(255,255,255,0.05)', borderRadius: '12px' }}>
-                        <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold"><FileCheck size={20} style={{color:'var(--primary)'}}/> Service Log</h3>
-                        <div className="p-4" style={{ background: 'rgba(0,0,0,0.25)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.03)' }}>
-                          <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.9rem', lineHeight: '1.6', color: '#e2e8f0' }}>{ticket.summary}</pre>
-                        </div>
-                      </div>
-                    )}
-                    
-                    {/* Inline Chat Toggle */}
-                    <button className="button secondary w-full md:w-auto mt-2 flex justify-center items-center py-3" onClick={() => setChatOpen(!chatOpen)}>
-                      {chatOpen ? <ChevronUp size={18} className="mr-2" /> : <ChevronDown size={18} className="mr-2" />}
-                      <MessageSquare size={18} className="mr-2" />
-                      {chatOpen ? 'Hide Chat' : 'Chat with Technician'}
-                    </button>
+                      )}
+                    </div>
 
-                    {chatOpen && (
-                      <div className="glass-panel" style={{ padding: '1rem', borderRadius: '8px', maxHeight: '300px', display: 'flex', flexDirection: 'column' }}>
-                        <div style={{ flex: 1, overflowY: 'auto', marginBottom: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                          {messages.length === 0 && <p className="text-muted text-sm">No messages yet. Start the conversation.</p>}
-                          {messages.map((msg) => (
-                            <div key={msg.id} className={`message-bubble ${msg.isTech ? 'tech' : 'client'}`} style={{ fontSize: '0.85rem', padding: '0.5rem 0.75rem' }}>
-                              <div className="message-sender">{msg.sender} <span className="message-time">{msg.time}</span></div>
-                              <div className="message-text">{msg.text}</div>
-                            </div>
-                          ))}
-                        </div>
-                        <form onSubmit={sendMessage} style={{ display: 'flex', gap: '0.5rem' }}>
-                          <input type="text" className="form-input" placeholder="Type a message…" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} style={{ flex: 1 }} />
-                          <button type="submit" className="button small-btn"><MessageSquare size={16} /></button>
-                        </form>
+                    {/* Service Log Summary */}
+                    {ticket.summary && (
+                      <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                        <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
+                          <FileCheck size={20} style={{ color: 'var(--primary)' }} /> Service Log Summary
+                        </h3>
+                        <pre className="summary-text">{ticket.summary}</pre>
                       </div>
                     )}
                   </div>
-                  
-                  {/* Right Column: Invoice */}
-                  <div className="flex flex-col gap-6">
-                    <div className="p-6" style={{ background: 'linear-gradient(145deg, rgba(255,107,0,0.08) 0%, rgba(255,107,0,0.02) 100%)', border: '1px solid rgba(255,107,0,0.15)', borderRadius: '12px', boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }}>
-                      <h3 className="flex items-center gap-2 mb-6 text-lg font-semibold"><ReceiptText size={20} style={{color:'var(--primary)'}}/> Invoice & Estimate</h3>
-                      
-                      <div className="flex justify-between items-center mb-6 pb-4" style={{ borderBottom: '1px dashed rgba(255,107,0,0.2)' }}>
-                        <span className="text-muted uppercase tracking-wider text-xs font-semibold">Status</span>
-                        <strong className="px-3 py-1 rounded-full text-sm" style={{ background: ticket.invoice_status === 'Paid In Full' ? 'rgba(16,185,129,0.1)' : 'rgba(255,107,0,0.1)', color: ticket.invoice_status === 'Paid In Full' ? '#34d399' : 'var(--primary)' }}>
+                )}
+
+                {/* Tab 2: Devices & Intake */}
+                {clientTicketTab === 'devices' && (
+                  <div className="p-6 glass-panel mt-4" style={{ borderRadius: '12px' }}>
+                    <div className="flex justify-between items-center flex-wrap gap-3 mb-5">
+                      <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
+                        <Smartphone size={20} style={{ color: 'var(--primary)' }} /> Device &amp; Line Details
+                      </h3>
+                      <button type="button" className="button secondary small-btn" onClick={() => setActiveTab('intake')}>
+                        Edit Devices / Intake
+                      </button>
+                    </div>
+                    <DeviceLineDisplay lines={ticketLines} emptyText="No devices listed for this consulting request." />
+                  </div>
+                )}
+
+                {/* Tab 3: Action Plan */}
+                {clientTicketTab === 'plan' && (
+                  <div className="mt-4">
+                    {visibleObjectives.length === 0 && ticketResources.length === 0 ? (
+                      <div className="p-6 glass-panel text-muted text-sm" style={{ borderRadius: '12px' }}>
+                        No consulting action plan items have been published for this ticket yet.
+                      </div>
+                    ) : (
+                      <div className="p-6 glass-panel client-action-plan-card" style={{ borderRadius: '12px' }}>
+                        <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
+                          <h3 className="flex items-center gap-2 text-lg font-semibold" style={{ margin: 0 }}>
+                            <Target size={20} style={{ color: 'var(--primary)' }} /> Your Goals, Steps &amp; Needed Items
+                          </h3>
+                          <button
+                            type="button"
+                            className="button secondary small-btn"
+                            onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
+                          >
+                            <Printer size={14} /> Print / Save Action Plan
+                          </button>
+                        </div>
+                        {visibleObjectives.length > 0 && (
+                          <div className="flex flex-col gap-3 mb-4">
+                            {visibleObjectives.map((obj) => (
+                              <div key={obj.id} className="client-portal-obj-card">
+                                <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="obj-code-pill">{obj.code}</span>
+                                    <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>
+                                      {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
+                                    </span>
+                                  </div>
+                                  <span className="status-badge" style={{ fontSize: '0.72rem', padding: '0.15rem 0.55rem' }}>{obj.status}</span>
+                                </div>
+                                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#f8fafc', marginTop: '0.3rem' }}>{obj.title}</div>
+                                {obj.description && (
+                                  <div className="text-sm text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
+                                )}
+                                <div className="text-xs text-muted mt-2 flex gap-4 flex-wrap">
+                                  <span>Handled by: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(obj.assignedTo, ticket.name)}</strong></span>
+                                  {obj.dueDate && <span>Target Date: <strong style={{ color: '#e2e8f0' }}>{obj.dueDate}</strong></span>}
+                                </div>
+                                {(obj.steps || []).length > 0 && (
+                                  <div className="obj-steps-box" style={{ marginTop: '0.65rem' }}>
+                                    <div className="obj-steps-header">Action Steps</div>
+                                    {obj.steps.map((s) => (
+                                      <div key={s.id} className={`obj-step-row ${s.completed ? 'completed' : ''}`}>
+                                        <span className="obj-step-check" style={{ cursor: 'default' }}>
+                                          {s.completed ? <CheckCircle size={15} /> : <Circle size={15} />}
+                                        </span>
+                                        <div className="obj-step-content">
+                                          <div className="obj-step-title-line">
+                                            <span className="obj-step-num">Step {s.order}:</span>
+                                            <span className="obj-step-title">{s.title}</span>
+                                            <span className="obj-step-owner">{resolveAssigneeDisplay(s.assignedTo, ticket.name)}</span>
+                                          </div>
+                                          {s.instructions && <div className="obj-step-inst">{s.instructions}</div>}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {ticketResources.length > 0 && (
+                          <div>
+                            <h4 className="flex items-center gap-2 text-sm font-semibold mb-2" style={{ color: '#38bdf8' }}>
+                              <Package size={15} /> Required Resources &amp; Preparation Checklist
+                            </h4>
+                            <div className="flex flex-col gap-2">
+                              {ticketResources.map((r) => {
+                                const isUrl = /^https?:\/\//i.test(r.contactOrLocation || '');
+                                return (
+                                  <div key={r.id} className="res-card" style={{ padding: '0.7rem 0.85rem' }}>
+                                    <div className="flex justify-between items-center gap-2 flex-wrap">
+                                      <div className="flex items-center gap-2">
+                                        <span className="obj-code-pill res">{r.code}</span>
+                                        <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{r.name}</strong>
+                                      </div>
+                                      <span className="res-cat-badge">{r.status}</span>
+                                    </div>
+                                    <div className="text-xs text-muted mt-1">
+                                      {r.category} • Responsible: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(r.assignedTo, ticket.name)}</strong>
+                                    </div>
+                                    {r.contactOrLocation && (
+                                      <div className="text-xs mt-1">
+                                        {isUrl ? (
+                                          <a href={r.contactOrLocation} target="_blank" rel="noreferrer" className="res-link">
+                                            <ExternalLink size={11} /> {r.contactOrLocation}
+                                          </a>
+                                        ) : (
+                                          <span style={{ color: '#cbd5e1' }}>Where / Contact: {r.contactOrLocation}</span>
+                                        )}
+                                      </div>
+                                    )}
+                                    {r.notes && <div className="text-xs text-muted mt-1">{r.notes}</div>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Tab 4: Invoice, Retainer, Milestones & Payment Plan */}
+                {clientTicketTab === 'invoice' && (
+                  <div className="flex flex-col gap-5 mt-4">
+                    <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                      <div className="flex justify-between items-center flex-wrap gap-3 mb-5 pb-4" style={{ borderBottom: '1px solid rgba(191,219,254,0.14)' }}>
+                        <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
+                          <ReceiptText size={20} style={{ color: 'var(--primary)' }} /> Invoice &amp; Payment Schedule
+                        </h3>
+                        <strong className="px-3 py-1 rounded-full text-sm" style={{ background: ticket.invoice_status === 'Paid In Full' ? 'rgba(16,185,129,0.14)' : 'rgba(255,107,0,0.14)', color: ticket.invoice_status === 'Paid In Full' ? '#34d399' : 'var(--primary)' }}>
                           {ticket.invoice_status || 'Estimate. Not final.'}
                         </strong>
                       </div>
-                      
-                      {ticket.invoice_items && ticket.invoice_items.length > 0 ? (
+
+                      {totals.billableItems.length > 0 ? (
                         <div className="mb-4">
-                          {ticket.invoice_items.map((item, idx) => (
-                            <div key={idx} className="flex justify-between mb-3 text-sm items-center" style={{ paddingBottom: '0.5rem', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                              <span className="text-gray-300"><span className="text-muted mr-2">{item.qty}x</span> {item.description}</span>
-                              <span className="font-medium text-gray-200">{item.price}</span>
+                          {totals.billableItems.map((item, idx) => (
+                            <div key={idx} className="flex justify-between mb-3 text-sm items-center" style={{ paddingBottom: '0.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                              <span className="text-gray-300"><span className="text-muted mr-2">{item.qty || 1}x</span> {item.description}</span>
+                              <span className="font-medium text-gray-200">{item.price || 'TBD'}</span>
                             </div>
                           ))}
-                          {/* Subtotal */}
-                          {(() => {
-                            const sub = calcSubtotal(ticket.invoice_items);
-                            const hasHourly = ticket.invoice_items.some(i => String(i.price).includes('/hr'));
-                            return (
-                              <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '2px solid rgba(255,107,0,0.3)' }}>
-                                <div className="flex justify-between items-center">
-                                  <span style={{ fontWeight: 700, fontSize: '1rem' }}>Total</span>
-                                  <span style={{ fontWeight: 800, fontSize: '1.25rem', color: 'var(--primary)' }}>
-                                    {hasHourly ? 'TBD' : `$${sub.toFixed(2)}`}
-                                  </span>
-                                </div>
-                                {hasHourly && <p className="text-muted text-xs" style={{ marginTop: '0.25rem' }}>Includes hourly items — final total will vary.</p>}
+                          <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(191,219,254,0.18)' }}>
+                            <div className="flex justify-between items-center">
+                              <span style={{ fontWeight: 700, fontSize: '1rem' }}>Invoice Total</span>
+                              <span style={{ fontWeight: 800, fontSize: '1.25rem', color: 'var(--primary)' }}>
+                                {totals.hasHourly && totals.subtotal <= 0 ? 'TBD' : `$${totals.subtotal.toFixed(2)}`}
+                              </span>
+                            </div>
+                            {totals.totalPaid > 0 && (
+                              <div className="flex justify-between items-center mt-2 text-sm">
+                                <span style={{ color: '#34D399' }}>Payments Applied</span>
+                                <strong style={{ color: '#34D399' }}>-${totals.totalPaid.toFixed(2)}</strong>
                               </div>
-                            );
-                          })()}
+                            )}
+                            {totals.totalPaid > 0 && (
+                              <div className="flex justify-between items-center mt-1 text-sm">
+                                <span style={{ color: '#CBD5E1', fontWeight: 700 }}>Remaining Balance</span>
+                                <strong style={{ color: '#FF9E53' }}>${totals.balanceDue.toFixed(2)}</strong>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       ) : (
-                        <p className="text-sm text-muted mb-8 italic text-center p-4 bg-black bg-opacity-20 rounded">Estimate pending evaluation.</p>
+                        <p className="text-sm text-muted mb-4 italic text-center p-4 bg-black bg-opacity-20 rounded">Estimate pending evaluation.</p>
                       )}
-                      
-                      <button className="button w-full flex items-center justify-center gap-2 py-3" onClick={() => generateInvoicePrint({ ...ticket, invoiceStatus: ticket.invoice_status, invoiceItems: ticket.invoice_items })}>
-                        <Download size={18}/> Print / Save Invoice
-                      </button>
 
-                      {(ticket.service === 'cost-saving-audit' || ticket.job_type === 'cost-saving-audit' || ticket.intake?.auditAnswers || ticket.intake?.breakdown) && (
-                        <button 
-                          className="button secondary w-full flex items-center justify-center gap-2 py-3 mt-3" 
-                          onClick={() => generateCostSavingAuditPrint(ticket)}
-                        >
-                          <TrendingUp size={18} className="text-primary"/> Print / Save Audit Report
-                        </button>
+                      {/* Immediate Retainer Box */}
+                      {paymentSchedule.retainer.enabled && (
+                        <div className="client-schedule-box retainer">
+                          <div className="flex justify-between items-center flex-wrap gap-2">
+                            <div>
+                              <div className="text-xs font-bold" style={{ color: '#FF9E53', textTransform: 'uppercase' }}>
+                                Retainer · {paymentSchedule.retainer.dueTiming || 'Due Immediately'}
+                              </div>
+                              <div className="text-sm font-semibold" style={{ color: '#F8FAFC' }}>
+                                {paymentSchedule.retainer.label || 'Retainer due upon authorization'} ({paymentSchedule.retainer.mode === 'percent' ? `${paymentSchedule.retainer.value}%` : `$${paymentSchedule.retainer.value}`})
+                              </div>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#FF8C2B' }}>${retainerAmount.toFixed(2)}</div>
+                              <span className={`dev-badge ${paymentSchedule.retainer.paid ? 'emerald' : 'orange'}`} style={{ fontSize: '0.68rem' }}>
+                                {paymentSchedule.retainer.paid ? 'PAID' : 'DUE IMMEDIATELY'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
                       )}
-                    </div>
-                    
-                    {['Estimated', 'Needs Authorization'].includes(ticket.status) && !ticket.accepted_at && (
-                      <div className="p-5" style={{ background: 'linear-gradient(145deg, rgba(252,211,77,0.1) 0%, rgba(252,211,77,0.02) 100%)', border: '1px solid rgba(252,211,77,0.2)', borderRadius: '12px' }}>
-                        <p className="text-sm mb-4 text-warning font-medium text-center">Review the estimate and authorize service to proceed.</p>
-                        <button
-                          className="button accept-btn w-full flex items-center justify-center gap-2 py-3 shadow-lg"
-                          onClick={(e) => { e.stopPropagation(); handleAccept(ticket.id); }}
-                          disabled={accepting === ticket.id}
-                        >
-                          <ThumbsUp size={18} />
-                          {accepting === ticket.id ? 'Processing…' : 'Authorize Service'}
+
+                      {/* Milestones */}
+                      {milestoneBreakdown.rows.length > 0 && (
+                        <div className="client-schedule-box">
+                          <div className="flex justify-between items-center mb-2">
+                            <strong className="text-xs" style={{ color: '#93C5FD', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                              Milestone Payment Schedule
+                            </strong>
+                            <span className="text-xs text-muted">
+                              {milestoneBreakdown.totalPercent.toFixed(1)}% (${milestoneBreakdown.totalAmount.toFixed(2)})
+                            </span>
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {milestoneBreakdown.rows.map((m) => (
+                              <div key={m.id} className="flex justify-between items-center flex-wrap gap-2 text-xs" style={{ padding: '0.5rem 0.65rem', background: 'rgba(8,11,18,0.65)', borderRadius: '8px', border: '1px solid rgba(191,219,254,0.12)' }}>
+                                <div>
+                                  <strong style={{ color: '#F8FAFC' }}>{m.title}</strong>
+                                  <span className="text-muted"> ({m.mode === 'percent' ? `${m.value}%` : `$${m.value}`})</span>
+                                  {m.condition && <div className="text-muted">{m.condition}{m.dueDate ? ` · Target: ${m.dueDate}` : ''}</div>}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className={`dev-badge ${m.status === 'Paid' ? 'emerald' : m.status === 'Due Now' ? 'orange' : 'blue'}`} style={{ fontSize: '0.68rem' }}>
+                                    {m.status}
+                                  </span>
+                                  <strong style={{ color: '#34D399', fontFamily: 'var(--font-mono)' }}>${m.computedAmount.toFixed(2)}</strong>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Payment Plan Installments */}
+                      {paymentSchedule.paymentPlan.enabled && paymentSchedule.paymentPlan.schedule.length > 0 && (
+                        <div className="client-schedule-box">
+                          <div className="flex justify-between items-center mb-2">
+                            <strong className="text-xs" style={{ color: '#93C5FD', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                              Payment Plan ({paymentSchedule.paymentPlan.frequency})
+                            </strong>
+                            {paymentSchedule.paymentPlan.downPayment && (
+                              <span className="text-xs text-muted">Down Payment: ${Number(paymentSchedule.paymentPlan.downPayment).toFixed(2)}</span>
+                            )}
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {paymentSchedule.paymentPlan.schedule.map((row, idx) => (
+                              <div key={row.id || idx} className="flex justify-between items-center text-xs" style={{ padding: '0.45rem 0.65rem', background: 'rgba(8,11,18,0.65)', borderRadius: '8px', border: '1px solid rgba(191,219,254,0.12)' }}>
+                                <span style={{ color: '#E2E8F0', fontWeight: 600 }}>Installment #{row.number || idx + 1} · Due {row.dueDate || 'TBD'}</span>
+                                <div className="flex items-center gap-2">
+                                  <span className={`dev-badge ${row.status === 'Paid' ? 'emerald' : row.status === 'Due Now' ? 'orange' : 'blue'}`} style={{ fontSize: '0.68rem' }}>
+                                    {row.status || 'Pending'}
+                                  </span>
+                                  <strong style={{ color: '#34D399', fontFamily: 'var(--font-mono)' }}>${(parseFloat(row.amount) || 0).toFixed(2)}</strong>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {paymentSchedule.paymentPlan.notes && (
+                            <p className="text-xs text-muted mt-2" style={{ marginBottom: 0 }}>{paymentSchedule.paymentPlan.notes}</p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex gap-3 flex-wrap mt-5">
+                        <button className="button flex-1 flex items-center justify-center gap-2 py-3" onClick={() => generateInvoicePrint({ ...ticket, invoiceStatus: ticket.invoice_status, invoiceItems: ticket.invoice_items })}>
+                          <Download size={18}/> Print / Save Invoice
                         </button>
+                        {(ticket.service === 'cost-saving-audit' || ticket.job_type === 'cost-saving-audit' || ticket.intake?.auditAnswers || ticket.intake?.breakdown) && (
+                          <button
+                            className="button secondary flex-1 flex items-center justify-center gap-2 py-3"
+                            onClick={() => generateCostSavingAuditPrint(ticket)}
+                          >
+                            <TrendingUp size={18} className="text-primary"/> Print / Save Audit Report
+                          </button>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* Tab 5: Direct Ticket Messages */}
+                {clientTicketTab === 'messages' && (
+                  <div className="p-6 glass-panel mt-4" style={{ borderRadius: '12px' }}>
+                    <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
+                      <MessageSquare size={20} style={{ color: 'var(--primary)' }} /> Support Chat for {ticket.ticket_code || formatTicketId(ticket.id)}
+                    </h3>
+                    <div className="message-list" style={{ maxHeight: '360px', overflowY: 'auto' }}>
+                      {messages.length === 0 && <p className="text-muted text-sm">No messages yet. Start the conversation.</p>}
+                      {messages.map((msg) => (
+                        <div key={msg.id} className={`message-bubble ${msg.isTech ? 'tech' : 'client'}`}>
+                          <div className="message-sender">{msg.sender} <span className="message-time">{msg.time}</span></div>
+                          <div className="message-text">{msg.text}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <form onSubmit={sendMessage} className="message-input-area" style={{ marginTop: '1rem' }}>
+                      <input
+                        type="text"
+                        className="form-input chat-input"
+                        placeholder="Type your message to Jonathan…"
+                        value={newMessage}
+                        onChange={(e) => setNewMessage(e.target.value)}
+                      />
+                      <button type="submit" className="button square-btn" disabled={!newMessage.trim()}>
+                        <MessageSquare size={18} />
+                      </button>
+                    </form>
+                  </div>
+                )}
               </div>
             </div>
           );

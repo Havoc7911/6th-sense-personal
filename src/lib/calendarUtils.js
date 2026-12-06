@@ -142,6 +142,8 @@ export function buildIcsContent({
   location = '',
   description = '',
   attendees = '',
+  attendeeEmail = '',
+  meetingStatus = 'Confirmed',
   organizerName = 'Jonathan McCulley',
   organizerEmail = 'jmcc5271@gmail.com',
 }) {
@@ -150,6 +152,14 @@ export function buildIcsContent({
   const dtStamp = toIcsUtcString(new Date());
   const dtStart = toIcsUtcString(start);
   const dtEnd = toIcsUtcString(end);
+  const normalizedStatus = String(meetingStatus || 'Confirmed').trim().toLowerCase();
+  const icsMethod = normalizedStatus === 'canceled' ? 'CANCEL' : 'PUBLISH';
+  const icsStatus =
+    normalizedStatus === 'canceled'
+      ? 'CANCELLED'
+      : normalizedStatus === 'tentative'
+        ? 'TENTATIVE'
+        : 'CONFIRMED';
   const fullDesc = [description, attendees ? `Attendees: ${attendees}` : '']
     .filter(Boolean)
     .join('\n\n');
@@ -159,7 +169,7 @@ export function buildIcsContent({
     'VERSION:2.0',
     'PRODID:-//6th Sense Personal//Service Portal//EN',
     'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
+    `METHOD:${icsMethod}`,
     'BEGIN:VEVENT',
     `UID:${safeUid}`,
     `DTSTAMP:${dtStamp}`,
@@ -169,7 +179,8 @@ export function buildIcsContent({
     location ? `LOCATION:${escapeIcsText(location)}` : null,
     fullDesc ? `DESCRIPTION:${escapeIcsText(fullDesc)}` : null,
     organizerEmail ? `ORGANIZER;CN=${escapeIcsText(organizerName)}:mailto:${organizerEmail}` : null,
-    'STATUS:CONFIRMED',
+    attendeeEmail ? `ATTENDEE;RSVP=TRUE;ROLE=REQ-PARTICIPANT:mailto:${attendeeEmail}` : null,
+    `STATUS:${icsStatus}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT30M',
     'ACTION:DISPLAY',
@@ -218,8 +229,9 @@ export async function checkCalendarAvailability({
   const internalConflicts = [];
   (Array.isArray(internalMeetings) ? internalMeetings : []).forEach((ev) => {
     if (excludeEventId && ev.id === excludeEventId) return;
-    if (ev.event_type !== 'Meeting') return;
+    if (ev.event_type !== 'Meeting' && ev.event_type !== 'Consult') return;
     const m = ev.metadata || {};
+    if (m.meetingStatus === 'Canceled') return;
     if (!m.entryDate) return;
     const iv = buildMeetingInterval(m.entryDate, m.entryTime || '09:00', m.durationMinutes || 60);
     if (!iv.isValid) return;
