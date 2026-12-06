@@ -19,6 +19,9 @@ import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import GeminiAssistantPanel from '../components/GeminiAssistantPanel';
+import SmsConsentModal from '../components/SmsConsentModal';
+import SmsComposerModal from '../components/SmsComposerModal';
+import { getTicketSmsConsent } from '../lib/smsUtils';
 import { classifyFile, collectTicketAttachments } from '../lib/filePreviewUtils';
 import { getTicketNotificationPrefs, getTicketResources } from '../lib/consultingSchema';
 import {
@@ -75,6 +78,11 @@ import {
   deleteTicket,
   authorizeTicketFromPortal,
   sendSignedDocumentsEmail,
+  sendClientSmsUpdate,
+  fetchSmsIntegrationHealth,
+  fetchUnmatchedSmsMessages,
+  assignUnmatchedSmsToTicket,
+  subscribeTicketFiles,
 } from '../api/data';
 import {
   getTicketAuthorizationStatus,
@@ -285,6 +293,8 @@ function mapDbMessage(row) {
     text: row.text,
     time: new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     isTech: row.is_tech,
+    channel: row.channel || 'portal',
+    attachments: Array.isArray(row.attachments) ? row.attachments : [],
   };
 }
 
@@ -712,6 +722,18 @@ function SettingsPanel() {
   const [calSaved, setCalSaved] = useState(false);
   const [testingCal, setTestingCal] = useState(false);
   const [calTestResult, setCalTestResult] = useState(null);
+
+  const [smsHealth, setSmsHealth] = useState(null);
+  const [smsHealthErr, setSmsHealthErr] = useState('');
+  const [testSmsPhone, setTestSmsPhone] = useState('');
+  const [testSmsSending, setTestSmsSending] = useState(false);
+  const [testSmsResult, setTestSmsResult] = useState('');
+
+  useEffect(() => {
+    fetchSmsIntegrationHealth()
+      .then((h) => setSmsHealth(h))
+      .catch((err) => setSmsHealthErr(err?.message || 'Could not load SMS health'));
+  }, []);
 
   useEffect(() => {
     if (sigMode !== 'draw') return;
@@ -1564,6 +1586,97 @@ function SettingsPanel() {
           </div>
         )}
       </form>
+
+      {/* 5. Two-Way SMS & MMS (Twilio) Configuration & Webhook Status */}
+      <div className="glass-panel p-6" style={{ maxWidth: '720px', marginTop: '1.5rem' }}>
+        <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
+          <h3 className="text-emerald-400 m-0" style={{ fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Smartphone size={17} /> Two-Way SMS &amp; MMS Messaging (Twilio)
+          </h3>
+          <span className={`dev-badge ${smsHealth?.smsConfigured ? 'emerald' : 'orange'}`} style={{ fontSize: '0.7rem' }}>
+            {smsHealth?.smsConfigured ? `Live (${smsHealth.publicSmsNumber || 'Twilio'})` : 'Logged Fallback Mode'}
+          </span>
+        </div>
+        <p className="text-muted text-sm mb-4">
+          Configure <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, and <code>TWILIO_FROM_NUMBER</code> in Vercel environment variables for live SMS/MMS delivery, or test end-to-end in Logged Fallback Mode right now.
+        </p>
+
+        {smsHealthErr && <p className="text-xs" style={{ color: '#fca5a5' }}>{smsHealthErr}</p>}
+
+        {smsHealth && (
+          <div className="flex flex-col gap-3 mb-4">
+            <div className="cal-provider-pills">
+              <span className={`cal-provider-pill ${smsHealth.hasTwilioAccountSid ? 'cal-status-clear' : 'cal-status-error'}`}>
+                Account SID: {smsHealth.hasTwilioAccountSid ? 'Set' : 'Not Set'}
+              </span>
+              <span className={`cal-provider-pill ${smsHealth.hasTwilioAuthToken ? 'cal-status-clear' : 'cal-status-error'}`}>
+                Auth Token: {smsHealth.hasTwilioAuthToken ? 'Set' : 'Not Set'}
+              </span>
+              <span className={`cal-provider-pill ${smsHealth.hasTwilioFromNumber ? 'cal-status-clear' : 'cal-status-error'}`}>
+                From Number: {smsHealth.publicSmsNumber || (smsHealth.hasTwilioFromNumber ? 'Set' : 'Not Set')}
+              </span>
+            </div>
+
+            <div className="text-xs" style={{ background: 'rgba(8,12,22,0.75)', border: '1px solid rgba(147,197,253,0.18)', borderRadius: '8px', padding: '0.7rem 0.85rem' }}>
+              <div style={{ marginBottom: '0.45rem' }}>
+                <strong style={{ color: '#93c5fd' }}>Twilio Inbound Webhook URL (HTTP POST):</strong>
+                <div style={{ fontFamily: 'monospace', color: '#e2e8f0', wordBreak: 'break-all', marginTop: '0.15rem' }}>
+                  {smsHealth.inboundWebhookUrl}
+                </div>
+              </div>
+              <div>
+                <strong style={{ color: '#93c5fd' }}>Twilio StatusCallback URL (HTTP POST):</strong>
+                <div style={{ fontFamily: 'monospace', color: '#e2e8f0', wordBreak: 'break-all', marginTop: '0.15rem' }}>
+                  {smsHealth.statusWebhookUrl}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex gap-2 items-center flex-wrap">
+          <input
+            type="tel"
+            className="form-input text-xs"
+            style={{ maxWidth: '240px' }}
+            placeholder="Test phone: (724) 555-0199"
+            value={testSmsPhone}
+            onChange={(e) => setTestSmsPhone(formatPhone(e.target.value))}
+          />
+          <button
+            type="button"
+            className="button secondary small-btn"
+            disabled={testSmsSending || !testSmsPhone.trim()}
+            onClick={async () => {
+              setTestSmsSending(true);
+              setTestSmsResult('');
+              try {
+                const res = await sendClientSmsUpdate({
+                  toPhone: testSmsPhone,
+                  body: '6th Sense Personal: Test SMS from Tech Portal Settings. Two-way SMS/MMS integration is working!',
+                  postToChat: false,
+                  updateEventMetadata: false,
+                  testMode: true,
+                });
+                setTestSmsResult(
+                  `✓ Test SMS ${res?.provider === 'logged' ? 'logged cleanly (configure Twilio env vars for live carrier delivery)' : `dispatched to ${res?.to} (SID: ${res?.sid})`}.`
+                );
+              } catch (err) {
+                setTestSmsResult(`Failed: ${err?.message || 'Error sending test SMS'}`);
+              } finally {
+                setTestSmsSending(false);
+              }
+            }}
+          >
+            <Send size={13} /> {testSmsSending ? 'Sending...' : 'Send Test SMS'}
+          </button>
+        </div>
+        {testSmsResult && (
+          <div className="text-xs mt-2" style={{ color: testSmsResult.startsWith('✓') ? '#6ee7b7' : '#fca5a5' }}>
+            {testSmsResult}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1644,6 +1757,12 @@ export default function TechDashboard() {
   const [showClientAuthModal, setShowClientAuthModal] = useState(false);
   const [techAuthNotice, setTechAuthNotice] = useState('');
   const [sendingSignedEmailKind, setSendingSignedEmailKind] = useState('');
+  const [showSmsConsentModal, setShowSmsConsentModal] = useState(false);
+  const [smsComposerModalTarget, setSmsComposerModalTarget] = useState(null);
+  const [alsoSendChatViaSms, setAlsoSendChatViaSms] = useState(false);
+  const [unmatchedSmsList, setUnmatchedSmsList] = useState([]);
+  const [assigningSmsId, setAssigningSmsId] = useState('');
+  const [assignTicketChoice, setAssignTicketChoice] = useState({});
 
   const loadTickets = useCallback(async () => {
     if (!isSupabaseConfigured()) { setLoading(false); return; }
@@ -1664,7 +1783,10 @@ export default function TechDashboard() {
     }
   }, []);
 
-  useEffect(() => { loadTickets(); }, [loadTickets]);
+  useEffect(() => {
+    loadTickets();
+    fetchUnmatchedSmsMessages().then(setUnmatchedSmsList).catch(() => {});
+  }, [loadTickets]);
   useEffect(() => {
     if (!isSupabaseConfigured()) return undefined;
     
@@ -1702,7 +1824,10 @@ export default function TechDashboard() {
         });
       }
     });
-    return () => { cancelled = true; unsub(); };
+    const unsubFiles = subscribeTicketFiles(ticketId, () => {
+      fetchTicketFiles(ticketId).then(setFiles).catch(() => {});
+    });
+    return () => { cancelled = true; unsub(); unsubFiles(); };
   }, [selectedTicket?.id]);
 
   // Load events, files, & client profile for selected ticket
@@ -1796,9 +1921,29 @@ export default function TechDashboard() {
     if (!techReply.trim() || !selectedTicket) return;
     setMsgSending(true);
     try {
-      const row = await insertMessage({ ticketId: selectedTicket.id, sender: 'Tech', text: techReply.trim(), isTech: true });
-      const m = mapDbMessage(row);
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      const replyText = techReply.trim();
+      if (alsoSendChatViaSms) {
+        const consent = getTicketSmsConsent(selectedTicket, clientProfile);
+        if (!consent.authorized || consent.optedOut) {
+          alert(consent.optedOut ? 'Client opted out of SMS (STOP).' : 'Client has not authorized SMS updates yet. Record verbal consent first.');
+          setMsgSending(false);
+          return;
+        }
+        const smsRes = await sendClientSmsUpdate({
+          ticket: selectedTicket,
+          toPhone: consent.phoneE164,
+          body: `[6th Sense${selectedTicket.ticket_code ? ` · ${selectedTicket.ticket_code}` : ''}] ${replyText}`,
+          postToChat: true,
+        });
+        if (smsRes?.chatMessage) {
+          const m = mapDbMessage(smsRes.chatMessage);
+          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+        }
+      } else {
+        const row = await insertMessage({ ticketId: selectedTicket.id, sender: 'Tech', text: replyText, isTech: true });
+        const m = mapDbMessage(row);
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      }
       setTechReply('');
     } catch (err) {
       alert(err.message || 'Could not send');
@@ -2164,6 +2309,26 @@ export default function TechDashboard() {
       alert(err.message || 'Could not save objectives and resources');
       throw err;
     }
+  };
+
+  const handleLinkFilesToResource = async (resourceId, fileObjs = []) => {
+    if (!selectedTicket || !resourceId || !Array.isArray(fileObjs) || fileObjs.length === 0) return;
+    const currentObjs = selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || [];
+    const currentRes = getTicketResources(selectedTicket);
+    const nextRes = currentRes.map((r) => {
+      if (String(r.id) !== String(resourceId)) return r;
+      const existingAtts = Array.isArray(r.attachments) ? r.attachments : [];
+      const merged = [...existingAtts];
+      fileObjs.forEach((f) => {
+        const url = f.url || f.storage_path || '';
+        const fileName = f.fileName || f.file_name || 'Attachment';
+        if (!merged.some((a) => (a.id && f.id && String(a.id) === String(f.id)) || (a.url && url && a.url === url))) {
+          merged.push({ id: f.id || null, fileName, url });
+        }
+      });
+      return { ...r, attachments: merged };
+    });
+    await handleSaveConsultingPlan(currentObjs, nextRes);
   };
 
   const handleUpdateNotificationPrefs = async (nextPrefs) => {
@@ -2536,6 +2701,71 @@ export default function TechDashboard() {
                           <strong className="tech-kpi-val">${activeValue.toFixed(0)}</strong>
                         </div>
                       </div>
+
+                      {unmatchedSmsList.length > 0 && (
+                        <div className="sms-unmatched-banner animate-fade-in">
+                          <div className="flex justify-between items-center flex-wrap gap-2">
+                            <strong className="text-xs" style={{ color: '#fcd34d', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <Smartphone size={14} /> Unmatched Inbound SMS / MMS ({unmatchedSmsList.length})
+                            </strong>
+                            <span className="text-xs text-muted">Assign incoming texts from unrecognized numbers to a ticket:</span>
+                          </div>
+                          {unmatchedSmsList.map((u) => (
+                            <div key={u.id} className="sms-unmatched-row">
+                              <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                                <div className="text-xs font-bold" style={{ color: '#f8fafc' }}>
+                                  {formatPhone(u.from_phone) || u.from_phone}
+                                  {Array.isArray(u.media_items) && u.media_items.length > 0 && (
+                                    <span className="dev-badge blue" style={{ marginLeft: '0.4rem', fontSize: '0.64rem' }}>
+                                      📎 {u.media_items.length} file{u.media_items.length > 1 ? 's' : ''}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-muted truncate">{u.body || '(Media attachment only)'}</div>
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <select
+                                  className="form-input text-xs"
+                                  style={{ width: '210px', padding: '0.3rem 0.5rem' }}
+                                  value={assignTicketChoice[u.id] || ''}
+                                  onChange={(e) => setAssignTicketChoice({ ...assignTicketChoice, [u.id]: e.target.value })}
+                                >
+                                  <option value="">-- Choose Ticket --</option>
+                                  {tickets.map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                      {t.ticket_code || t.displayId} — {t.client}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="button small-btn"
+                                  disabled={assigningSmsId === u.id || !assignTicketChoice[u.id]}
+                                  onClick={async () => {
+                                    const targetT = tickets.find((t) => t.id === assignTicketChoice[u.id]);
+                                    if (!targetT) return;
+                                    setAssigningSmsId(u.id);
+                                    try {
+                                      await assignUnmatchedSmsToTicket(u, targetT);
+                                      setUnmatchedSmsList((prev) => prev.filter((item) => item.id !== u.id));
+                                      if (selectedTicket?.id === targetT.id) {
+                                        fetchTicketEvents(targetT.id).then(setEvents).catch(() => {});
+                                        fetchTicketFiles(targetT.id).then(setFiles).catch(() => {});
+                                      }
+                                    } catch (err) {
+                                      alert(err?.message || 'Could not assign SMS to ticket');
+                                    } finally {
+                                      setAssigningSmsId('');
+                                    }
+                                  }}
+                                >
+                                  Assign to Ticket
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       <div className="tech-header" style={{ marginBottom: '1rem' }}>
                         <div>
@@ -2919,13 +3149,31 @@ export default function TechDashboard() {
                               </span>
                               {(() => {
                                 const np = getTicketNotificationPrefs(selectedTicket);
+                                const smsState = getTicketSmsConsent(selectedTicket, clientProfile);
                                 return (
-                                  <span
-                                    className={`dev-badge ${np.emailClientAuthorized ? 'blue' : ''}`}
-                                    title="Client Email Notification Authorization"
-                                  >
-                                    Email Alerts: {np.emailClientAuthorized ? 'Authorized' : 'Chat Default Only'}
-                                  </span>
+                                  <>
+                                    <span
+                                      className={`dev-badge ${np.emailClientAuthorized ? 'blue' : ''}`}
+                                      title="Client Email Notification Authorization"
+                                    >
+                                      Email Alerts: {np.emailClientAuthorized ? 'Authorized' : 'Chat Default Only'}
+                                    </span>
+                                    <span
+                                      className={`dev-badge ${smsState.optedOut ? 'danger' : smsState.authorized ? 'emerald' : ''}`}
+                                      title="Client SMS/MMS Consent Status"
+                                    >
+                                      SMS Alerts: {smsState.optedOut ? 'Opted Out (STOP)' : smsState.authorized ? `Authorized (${smsState.methodLabel})` : 'Not Authorized'}
+                                    </span>
+                                    {!smsState.optedOut && (
+                                      <button
+                                        type="button"
+                                        className="slog-mini-btn"
+                                        onClick={() => setShowSmsConsentModal(true)}
+                                      >
+                                        <Smartphone size={11} /> {smsState.authorized ? 'Manage SMS Consent' : 'Record Verbal SMS Consent'}
+                                      </button>
+                                    )}
+                                  </>
                                 );
                               })()}
                             </div>
@@ -4143,6 +4391,13 @@ export default function TechDashboard() {
                     onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
                     onPreviewFile={(fileObj) => setPreviewFile(fileObj)}
                     onNavigateCrossLink={handleNavigateCrossLink}
+                    onSmsConsentChanged={() => {
+                      loadTickets();
+                      if (selectedTicket?.email) {
+                        fetchClientProfileByEmail(selectedTicket.email).then(setClientProfile).catch(() => {});
+                      }
+                    }}
+                    onLinkFileToResource={handleLinkFilesToResource}
                     onChatMessageSent={(msgRow) => {
                       if (!msgRow) return;
                       const mapped = mapDbMessage(msgRow);
@@ -4233,6 +4488,39 @@ export default function TechDashboard() {
                                      Log ×{linkedCount}
                                    </span>
                                  )}
+                                 {(f.source === 'sms_inbound' || String(fileName).startsWith('sms_')) && (
+                                   <span className="sms-badge-inbound" title="Received from client via SMS/MMS">
+                                     SMS
+                                   </span>
+                                 )}
+                                 {ticketResourcesList.length > 0 && (
+                                   <select
+                                     className="form-input text-xs"
+                                     style={{ width: 'auto', padding: '0.16rem 0.4rem', fontSize: '0.68rem' }}
+                                     value=""
+                                     onChange={(e) => {
+                                       if (e.target.value) {
+                                         handleLinkFilesToResource(e.target.value, [{ id: f.id, fileName, url: fileUrl }]);
+                                       }
+                                     }}
+                                     title="Link file to Required Resource"
+                                   >
+                                     <option value="">+ Resource</option>
+                                     {ticketResourcesList.map((res) => (
+                                       <option key={res.id} value={res.id}>
+                                         {res.code}
+                                       </option>
+                                     ))}
+                                   </select>
+                                 )}
+                                 <button
+                                   type="button"
+                                   onClick={() => setSmsComposerModalTarget({ files: [{ id: f.id, fileName, url: fileUrl }] })}
+                                   className="icon-button"
+                                   title="Send this file to client via SMS/MMS"
+                                 >
+                                   <Send size={14} />
+                                 </button>
                                  <button
                                    type="button"
                                    onClick={openPreview}
@@ -4476,14 +4764,49 @@ export default function TechDashboard() {
                         <div key={m.id} className={`message-bubble ${m.isTech ? 'tech' : 'client'}`}>
                           <div className="message-sender">
                             {m.isTech ? 'You (Technician)' : selectedTicket.client}
+                            {m.channel === 'sms' && <span className="sms-chat-channel-pill">SMS</span>}
                             <span className="message-time">{m.time}</span>
                           </div>
                           <div className="message-text">{m.text}</div>
+                          {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {m.attachments.map((att, aIdx) => (
+                                <a
+                                  key={`${att.url || att.fileName}-${aIdx}`}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="dev-badge blue"
+                                  style={{ textDecoration: 'none', fontSize: '0.7rem' }}
+                                >
+                                  <Paperclip size={11} /> {att.fileName || 'Attachment'}
+                                </a>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       ))
                     )}
                   </div>
-                  <form onSubmit={sendTechReply} className="message-input-area mt-6">
+                  <div className="flex items-center justify-between flex-wrap gap-2 mt-4">
+                    <label className="checkbox-label text-xs" style={{ marginBottom: 0, gap: '0.4rem', color: '#6ee7b7' }}>
+                      <input
+                        type="checkbox"
+                        checked={alsoSendChatViaSms}
+                        onChange={(e) => setAlsoSendChatViaSms(e.target.checked)}
+                        style={{ width: '15px', height: '15px' }}
+                      />
+                      <span>Also send reply via SMS to client</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="slog-mini-btn"
+                      onClick={() => setSmsComposerModalTarget({ initialBody: techReply.trim() })}
+                    >
+                      <Paperclip size={11} /> Send SMS + Attachment / .ics
+                    </button>
+                  </div>
+                  <form onSubmit={sendTechReply} className="message-input-area mt-3">
                     <input
                       type="text"
                       className="form-input chat-input"
@@ -4544,6 +4867,50 @@ export default function TechDashboard() {
           }}
           onClose={() => setShowClientAuthModal(false)}
           onAuthorized={handleTechCollectClientAuth}
+        />
+      )}
+
+      {showSmsConsentModal && selectedTicket && (
+        <SmsConsentModal
+          open={showSmsConsentModal}
+          mode="tech-verbal"
+          ticket={selectedTicket}
+          clientProfile={clientProfile}
+          onClose={() => setShowSmsConsentModal(false)}
+          onSaved={async () => {
+            await loadTickets();
+            fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {});
+            if (selectedTicket.email) {
+              fetchClientProfileByEmail(selectedTicket.email).then(setClientProfile).catch(() => {});
+            }
+          }}
+        />
+      )}
+
+      {smsComposerModalTarget && selectedTicket && (
+        <SmsComposerModal
+          open={Boolean(smsComposerModalTarget)}
+          ticket={selectedTicket}
+          clientProfile={clientProfile}
+          initialEvent={smsComposerModalTarget.event || null}
+          initialFiles={smsComposerModalTarget.files || []}
+          ticketFiles={files}
+          initialBody={smsComposerModalTarget.initialBody || ''}
+          onClose={() => setSmsComposerModalTarget(null)}
+          onOpenConsentModal={() => setShowSmsConsentModal(true)}
+          onSent={async (res) => {
+            if (res?.chatMessage) {
+              const m = mapDbMessage(res.chatMessage);
+              setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+            }
+            if (res?.icsFile) {
+              fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {});
+            }
+            fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {});
+            setTechAuthNotice(
+              `SMS update ${res?.provider === 'logged' ? 'logged' : `sent to ${res?.to || selectedTicket.phone}`}.`
+            );
+          }}
         />
       )}
     </div>

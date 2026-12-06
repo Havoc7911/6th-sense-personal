@@ -210,7 +210,9 @@ export default function ConsultingObjectivesPanel({
       assigneeName,
       clientName,
       clientEmail,
+      clientPhone: ticket?.raw?.phone || ticket?.phone || '',
       clientEmailAuthorized: notifPrefs.emailClientAuthorized,
+      clientSmsAuthorized: Boolean(notifPrefs.smsClientAuthorized && !notifPrefs.smsOptedOut),
       inTicketChat: notifPrefs.inTicketChat,
       techEmail: TECHNICIAN_EMAIL,
     });
@@ -221,6 +223,7 @@ export default function ConsultingObjectivesPanel({
     const parts = [];
     if (res?.chatMessage) parts.push('Ticket Chat');
     if (emailTargets.length > 0) parts.push(`Email (${emailTargets.join(', ')})`);
+    if (res?.smsResult?.success) parts.push(`SMS (${res.smsResult.to || 'sent'})`);
     showToast(parts.length > 0 ? `Notified via ${parts.join(' + ')}` : 'Notification logged');
   };
 
@@ -1189,6 +1192,9 @@ export default function ConsultingObjectivesPanel({
           </span>
           <span className="notify-pill">
             <User size={12} /> Client: {clientName}{clientEmail ? ` (${clientEmail})` : ''}
+          </span>
+          <span className={`notify-pill ${notifPrefs.smsClientAuthorized && !notifPrefs.smsOptedOut ? 'active' : ''}`}>
+            SMS: {notifPrefs.smsOptedOut ? 'Opted Out' : notifPrefs.smsClientAuthorized ? 'Authorized' : 'Off'}
           </span>
         </div>
 
