@@ -9,7 +9,8 @@ import {
   subscribeTickets,
   subscribeQuotes,
   subscribeMessages,
-  updateTicketAccepted,
+  subscribeTicketEvents,
+  authorizeTicketFromPortal,
   markMagicLinkRequested,
   updateTicketInfo,
   updateQuote,
@@ -21,6 +22,12 @@ import {
   generateInvoicePrint,
   generateCostSavingAuditPrint,
 } from '../api/data';
+import {
+  ticketRequiresAuthorization,
+  getTicketClientAuthorization,
+  formatAuthorizationDateTime,
+} from '../lib/authorization';
+import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import {
   extractPaymentSchedule,
   calculateInvoiceTotals,
@@ -101,8 +108,8 @@ export default function ClientDashboard() {
   const [messages, setMessages] = useState([]);
   const [selectedTicketId, setSelectedTicketId] = useState(null);
   const [selectedQuoteId, setSelectedQuoteId] = useState(null);
-  const [accepting, setAccepting] = useState(null);
-  const [acceptingQuote, setAcceptingQuote] = useState(null);
+  const [authModalTarget, setAuthModalTarget] = useState(null);
+  const [authSuccessNotice, setAuthSuccessNotice] = useState('');
   
   const [editingIntake, setEditingIntake] = useState(false);
   const [intakeForm, setIntakeForm] = useState({ lines: [], notes: '', eligibleForUnlock: 'unsure' });
@@ -270,7 +277,12 @@ export default function ClientDashboard() {
       const m = mapDbMessage(row);
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
     });
-    return () => { cancelled = true; unsub(); };
+    const unsubEvents = subscribeTicketEvents(selectedTicketId, () => {
+      fetchTicketEvents(selectedTicketId)
+        .then((rows) => { if (!cancelled) setTicketEvents(Array.isArray(rows) ? rows : []); })
+        .catch(() => {});
+    });
+    return () => { cancelled = true; unsub(); unsubEvents(); };
   }, [selectedTicketId]);
 
   const handleEmailGate = (e) => {
@@ -322,34 +334,54 @@ export default function ClientDashboard() {
     }
   };
 
-  const handleAccept = async (ticketId) => {
-    if (!window.confirm('By clicking OK you confirm your acceptance of the quoted price and authorize 6th Sense Personal to begin service.')) return;
-    setAccepting(ticketId);
-    try {
-      const updated = await updateTicketAccepted(ticketId);
-      setTickets(prev => prev.map(t => t.id === ticketId ? { ...t, ...updated } : t));
-    } catch (err) {
-      alert(err.message || 'Could not accept quote');
-    } finally {
-      setAccepting(null);
-    }
+  const handleAccept = (ticketId) => {
+    const found = tickets.find((t) => t.id === ticketId);
+    if (!found) return;
+    setAuthModalTarget({ kind: 'ticket', item: found });
   };
 
-  const handleAcceptQuote = async (quoteId) => {
-    if (!window.confirm('By clicking OK you authorize 6th Sense Personal to begin work at the quoted price.')) return;
-    const quote = quotes.find(q => q.id === quoteId);
-    if (!quote) return;
-    
-    setAcceptingQuote(quoteId);
-    try {
+  const handleAcceptQuote = (quoteId) => {
+    const found = quotes.find((q) => q.id === quoteId);
+    if (!found) return;
+    setAuthModalTarget({ kind: 'quote', item: found });
+  };
+
+  const handleConfirmAuthorization = async (authInput) => {
+    if (!authModalTarget?.item) return;
+    if (authModalTarget.kind === 'ticket') {
+      const targetTicket = authModalTarget.item;
+      const res = await authorizeTicketFromPortal(targetTicket, authInput);
+      const updatedTicket = res?.ticket || targetTicket;
+      setTickets((prev) => prev.map((t) => (t.id === targetTicket.id ? { ...t, ...updatedTicket } : t)));
+      if (res?.event) {
+        setTicketEvents((prev) => (prev.some((ev) => ev.id === res.event.id) ? prev : [...prev, res.event]));
+      } else {
+        fetchTicketEvents(targetTicket.id)
+          .then((rows) => setTicketEvents(Array.isArray(rows) ? rows : []))
+          .catch(() => {});
+      }
+      setSelectedTicketId(targetTicket.id);
+      setActiveTab('ticketDetail');
+      setAuthModalTarget(null);
+      setAuthSuccessNotice(
+        `Authorized & digitally signed (${res?.authorization?.authorizationId || 'Confirmed'}). Invoice and Action Plan & Guide are signed, and your ticket status is now Authorized.`
+      );
+      return;
+    }
+
+    if (authModalTarget.kind === 'quote') {
+      const targetQuote = authModalTarget.item;
       const ticketCode = generateTicketCode();
-      await convertQuoteToTicket(quote, ticketCode);
-      alert('Service authorized! A new ticket has been created: ' + ticketCode);
-      loadData(); // Refresh to show the new ticket
-    } catch (err) {
-      alert(err.message || 'Could not authorize service');
-    } finally {
-      setAcceptingQuote(null);
+      const createdTicket = await convertQuoteToTicket(targetQuote, ticketCode, authInput);
+      setAuthModalTarget(null);
+      await loadData();
+      if (createdTicket?.id) {
+        setSelectedTicketId(createdTicket.id);
+        setActiveTab('ticketDetail');
+      }
+      setAuthSuccessNotice(
+        `Service authorized & digitally signed! Ticket ${ticketCode} has been created with status Authorized.`
+      );
     }
   };
 
@@ -570,8 +602,8 @@ export default function ClientDashboard() {
   const techMsgCount = messages.filter((m) => m.isTech).length;
   const pendingRequests = quotes.filter(q => ['Pending', 'Replied', 'Estimated'].includes(q.status)).length;
   const pendingEstimates = [
-    ...tickets.filter(t => ['Estimated', 'Needs Authorization'].includes(t.status) && !t.accepted_at),
-    ...quotes.filter(q => q.estimate_amount && !q.accepted_at && q.status !== 'Authorized'),
+    ...tickets.filter((t) => ticketRequiresAuthorization(t)),
+    ...quotes.filter((q) => q.estimate_amount && !q.accepted_at && q.status !== 'Authorized' && q.status !== 'Converted'),
   ];
 
   if (!isSupabaseConfigured()) {
@@ -806,29 +838,28 @@ export default function ClientDashboard() {
                         <p className="request-date">Submitted: {new Date(req.created_at).toLocaleDateString()}</p>
                       </div>
 
-                      {['Estimated', 'Needs Authorization'].includes(req.status) && !req.accepted_at && (
+                      {ticketRequiresAuthorization(req) && (
                         <div className="accept-quote-section">
                           <div className="accept-quote-info">
                             <p className="text-sm" style={{ color: '#fcd34d', marginBottom: '0.5rem' }}>
-                              💰 A price estimate is ready for your review.
+                              💰 Service authorization &amp; digital signature required.
                               {req.estimate_amount ? ` Quoted: $${req.estimate_amount}` : ''}
                             </p>
                           </div>
                           <button
                             className="button accept-btn w-full"
                             onClick={(e) => { e.stopPropagation(); handleAccept(req.id); }}
-                            disabled={accepting === req.id}
                           >
                             <ThumbsUp size={16} />
-                            {accepting === req.id ? 'Processing…' : 'Accept Quote & Authorize Service'}
+                            Review &amp; Authorize Service
                           </button>
                         </div>
                       )}
 
-                      {req.accepted_at && (
+                      {getTicketClientAuthorization(req) && (
                         <div className="accepted-badge">
                           <CheckCircle size={16} />
-                          Service authorized on {new Date(req.accepted_at).toLocaleDateString()}
+                          Digitally authorized on {formatAuthorizationDateTime(getTicketClientAuthorization(req).signedAt)}
                         </div>
                       )}
 
@@ -875,8 +906,8 @@ export default function ClientDashboard() {
                         <div style={{ marginTop: '0.75rem', padding: '0.75rem 1rem', background: 'rgba(255,107,0,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>💰 Estimate: ${q.estimate_amount}</span>
                           {!q.accepted_at && q.status !== 'Authorized' && (
-                            <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} disabled={acceptingQuote === q.id} style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}>
-                              <ThumbsUp size={14} /> {acceptingQuote === q.id ? '...' : 'Authorize'}
+                            <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}>
+                              <ThumbsUp size={14} /> Review &amp; Authorize
                             </button>
                           )}
                           {q.accepted_at && <span style={{ color: '#6ee7b7', fontSize: '0.85rem' }}>✓ Authorized</span>}
@@ -937,6 +968,25 @@ export default function ClientDashboard() {
                       <p className="text-muted">{req.brand} {req.device_type ? `• ${req.device_type}` : ''}</p>
                       <p className="request-date">Submitted: {new Date(req.created_at).toLocaleDateString()}</p>
                     </div>
+                    {ticketRequiresAuthorization(req) && (
+                      <div className="accept-quote-section" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <span className="dev-badge orange">Authorization Required</span>
+                        <button
+                          type="button"
+                          className="button small-btn accept-btn"
+                          style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}
+                          onClick={(e) => { e.stopPropagation(); handleAccept(req.id); }}
+                        >
+                          <ShieldCheck size={14} /> Review &amp; Authorize
+                        </button>
+                      </div>
+                    )}
+                    {getTicketClientAuthorization(req) && (
+                      <div className="accepted-badge" style={{ marginTop: '0.75rem' }}>
+                        <CheckCircle size={15} />
+                        Digitally authorized by {getTicketClientAuthorization(req).signedBy}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -958,6 +1008,8 @@ export default function ClientDashboard() {
           const paymentSchedule = extractPaymentSchedule(ticket);
           const retainerAmount = computeRetainerAmount(paymentSchedule, totals.subtotal);
           const milestoneBreakdown = computeMilestoneBreakdown(paymentSchedule, totals.subtotal);
+          const needsAuth = ticketRequiresAuthorization(ticket);
+          const clientAuth = getTicketClientAuthorization(ticket);
 
           const workspaceTabs = [
             { id: 'overview', label: 'Overview & Schedule', icon: Calendar, count: scheduledEvents.length || null },
@@ -973,6 +1025,16 @@ export default function ClientDashboard() {
                 &larr; Back to Tickets
               </button>
 
+              {authSuccessNotice && (
+                <div className="client-signed-banner" style={{ marginBottom: '1rem', justifyContent: 'space-between' }}>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle size={18} style={{ flexShrink: 0 }} />
+                    <span>{authSuccessNotice}</span>
+                  </div>
+                  <button type="button" className="slog-mini-btn" onClick={() => setAuthSuccessNotice('')}>Dismiss</button>
+                </div>
+              )}
+
               <div className="glass-panel" style={{ padding: '2rem' }}>
                 <div className="flex justify-between items-start flex-wrap gap-4 mb-4">
                   <div>
@@ -987,17 +1049,71 @@ export default function ClientDashboard() {
                     <h2 className="text-2xl font-bold mb-1">{formatJobType(ticket.job_type || ticket.service)}</h2>
                     <p className="text-muted text-sm">Submitted {new Date(ticket.created_at).toLocaleDateString()}</p>
                   </div>
-                  {['Estimated', 'Needs Authorization'].includes(ticket.status) && !ticket.accepted_at && (
+                  {needsAuth && (
                     <button
                       className="button accept-btn"
                       onClick={(e) => { e.stopPropagation(); handleAccept(ticket.id); }}
-                      disabled={accepting === ticket.id}
                     >
-                      <ThumbsUp size={16} />
-                      {accepting === ticket.id ? 'Processing…' : 'Authorize Service'}
+                      <ShieldCheck size={16} />
+                      Review &amp; Authorize Service
                     </button>
                   )}
                 </div>
+
+                {needsAuth && (
+                  <div className="client-auth-banner">
+                    <div style={{ flex: 1, minWidth: '220px' }}>
+                      <strong style={{ color: '#ffb84d', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.25rem' }}>
+                        <AlertCircle size={17} /> Authorization &amp; Digital Signature Required
+                      </strong>
+                      <p className="text-xs text-muted" style={{ margin: 0, lineHeight: 1.5 }}>
+                        Review your invoice estimate and action plan, then digitally sign to authorize service. Signing updates the Invoice, Action Plan &amp; Guide, Service Event Log, and ticket status automatically.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="button accept-btn"
+                      style={{ padding: '0.65rem 1.15rem', fontSize: '0.85rem' }}
+                      onClick={() => handleAccept(ticket.id)}
+                    >
+                      <ShieldCheck size={15} /> Review &amp; Digitally Sign
+                    </button>
+                  </div>
+                )}
+
+                {clientAuth && (
+                  <div className="client-signed-banner" style={{ marginBottom: '1rem', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <div>
+                      <div className="flex items-center gap-2 font-semibold text-sm">
+                        <CheckCircle size={16} />
+                        Digitally Authorized &amp; Signed by {clientAuth.signedBy}
+                      </div>
+                      <div className="text-xs" style={{ opacity: 0.85, marginTop: '0.2rem' }}>
+                        {formatAuthorizationDateTime(clientAuth.signedAt)} · Ref: <span style={{ fontFamily: 'var(--font-mono)' }}>{clientAuth.authorizationId}</span> · Signed: {(clientAuth.documentsSigned || []).join(', ')}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        style={{ fontSize: '0.75rem' }}
+                        onClick={() => generateInvoicePrint({ ...ticket, invoiceStatus: ticket.invoice_status, invoiceItems: ticket.invoice_items })}
+                      >
+                        <ReceiptText size={13} /> View Signed Invoice
+                      </button>
+                      {(visibleObjectives.length > 0 || ticketResources.length > 0) && (
+                        <button
+                          type="button"
+                          className="button secondary small-btn"
+                          style={{ fontSize: '0.75rem' }}
+                          onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
+                        >
+                          <Printer size={13} /> View Signed Plan &amp; Guide
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* 5-Tab Bar */}
                 <div className="client-workspace-tabs" role="tablist">
@@ -1177,13 +1293,30 @@ export default function ClientDashboard() {
                           <h3 className="flex items-center gap-2 text-lg font-semibold" style={{ margin: 0 }}>
                             <Target size={20} style={{ color: 'var(--primary)' }} /> Your Goals, Steps &amp; Needed Items
                           </h3>
-                          <button
-                            type="button"
-                            className="button secondary small-btn"
-                            onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
-                          >
-                            <Printer size={14} /> Print / Save Action Plan
-                          </button>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {clientAuth && (
+                              <span className="dev-badge emerald" style={{ fontSize: '0.72rem' }}>
+                                ✔ Digitally Signed by {clientAuth.signedBy} ({clientAuth.authorizationId})
+                              </span>
+                            )}
+                            {needsAuth && (
+                              <button
+                                type="button"
+                                className="button small-btn accept-btn"
+                                style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
+                                onClick={() => handleAccept(ticket.id)}
+                              >
+                                <ShieldCheck size={14} /> Authorize &amp; Sign Plan
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="button secondary small-btn"
+                              onClick={() => generateConsultingActionPlanPrint(ticket, visibleObjectives, ticketResources, { clientOnly: true })}
+                            >
+                              <Printer size={14} /> Print / Save Action Plan
+                            </button>
+                          </div>
                         </div>
                         {visibleObjectives.length > 0 && (
                           <div className="flex flex-col gap-3 mb-4">
@@ -1402,9 +1535,18 @@ export default function ClientDashboard() {
                         </div>
                       )}
 
-                      <div className="flex gap-3 flex-wrap mt-5">
+                      <div className="flex gap-3 flex-wrap mt-5 items-center">
+                        {needsAuth && (
+                          <button
+                            type="button"
+                            className="button accept-btn flex-1 flex items-center justify-center gap-2 py-3"
+                            onClick={() => handleAccept(ticket.id)}
+                          >
+                            <ShieldCheck size={18} /> Approve &amp; Digitally Sign Invoice
+                          </button>
+                        )}
                         <button className="button flex-1 flex items-center justify-center gap-2 py-3" onClick={() => generateInvoicePrint({ ...ticket, invoiceStatus: ticket.invoice_status, invoiceItems: ticket.invoice_items })}>
-                          <Download size={18}/> Print / Save Invoice
+                          <Download size={18}/> Print / Save {clientAuth ? 'Signed ' : ''}Invoice
                         </button>
                         {(ticket.service === 'cost-saving-audit' || ticket.job_type === 'cost-saving-audit' || ticket.intake?.auditAnswers || ticket.intake?.breakdown) && (
                           <button
@@ -1608,10 +1750,9 @@ export default function ClientDashboard() {
                       <button
                         className="button accept-btn w-full flex items-center justify-center gap-2 py-3"
                         onClick={() => handleAcceptQuote(q.id)}
-                        disabled={acceptingQuote === q.id}
                       >
                         <ThumbsUp size={18} />
-                        {acceptingQuote === q.id ? 'Processing…' : 'Accept Quote & Authorize Service'}
+                        Review &amp; Digitally Authorize Service
                       </button>
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#6ee7b7', fontWeight: 600 }}>
@@ -2101,6 +2242,23 @@ export default function ClientDashboard() {
           </div>
         )}
       </div>
+
+      <ClientAuthorizationModal
+        open={Boolean(authModalTarget)}
+        ticket={authModalTarget?.kind === 'ticket' ? authModalTarget.item : null}
+        quote={authModalTarget?.kind === 'quote' ? authModalTarget.item : null}
+        onClose={() => setAuthModalTarget(null)}
+        onAuthorized={handleConfirmAuthorization}
+        onRequestChanges={
+          authModalTarget?.kind === 'ticket'
+            ? () => {
+                setSelectedTicketId(authModalTarget.item.id);
+                setActiveTab('ticketDetail');
+                setClientTicketTab('messages');
+              }
+            : null
+        }
+      />
     </div>
   );
 }

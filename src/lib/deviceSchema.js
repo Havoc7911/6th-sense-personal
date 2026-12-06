@@ -237,3 +237,68 @@ export function formatDeviceLineSummaryText(line, idx = 0) {
 
   return `${title} | Provider: ${providerDisp} | IMEI 1: ${line.imei || 'N/A'}${line.imei2 ? ` | IMEI 2: ${line.imei2}` : ''} | ICCID 1: ${line.iccid || 'N/A'}${line.iccid2 ? ` | ICCID 2: ${line.iccid2}` : ''} | SIM: ${line.simType || 'N/A'} | Lock: ${line.lockStatus || 'N/A'} | Owed: ${line.amountOwed || '$0'} | Managed: ${line.managed || 'No'}${planInfo ? `\n   Plan Details: ${planInfo}` : ''}${redemptionInfo ? `\n   Card/Kit: ${redemptionInfo}` : ''}${childStr}`;
 }
+
+export function getTicketDevices(ticket) {
+  if (!ticket) return [];
+  const rawIntake = ticket?.intake?.rawIntake || ticket?.raw?.intake || ticket?.intake || {};
+  const candidateLines =
+    (Array.isArray(ticket?.intake?.rawIntake?.lines) && ticket.intake.rawIntake.lines.length > 0 && ticket.intake.rawIntake.lines) ||
+    (Array.isArray(ticket?.raw?.intake?.lines) && ticket.raw.intake.lines.length > 0 && ticket.raw.intake.lines) ||
+    (Array.isArray(ticket?.intake?.lines) && ticket.intake.lines.length > 0 && ticket.intake.lines) ||
+    null;
+
+  if (candidateLines) {
+    return candidateLines.map((l, i) => normalizeDeviceLine(l, i));
+  }
+
+  const hasNoDevices =
+    rawIntake.hasDevices === false ||
+    ticket?.intake?.deviceType === 'None / Consulting' ||
+    ticket?.raw?.device_type === 'None / Consulting' ||
+    ticket?.device_type === 'None / Consulting';
+
+  if (hasNoDevices) return [];
+
+  const deviceType = ticket?.intake?.deviceType || ticket?.raw?.device_type || ticket?.device_type || '';
+  const brand = ticket?.intake?.brand || ticket?.raw?.brand || ticket?.brand || '';
+  const model = rawIntake.model || ticket?.intake?.model || '';
+  const os = ticket?.intake?.os || ticket?.raw?.os || ticket?.os || '';
+  const imei = ticket?.intake?.imei || ticket?.raw?.imei || ticket?.imei || '';
+  const iccid = ticket?.intake?.iccid || ticket?.raw?.iccid || ticket?.iccid || '';
+  const provider = ticket?.intake?.provider || ticket?.raw?.provider || ticket?.provider || '';
+
+  const hasAny = [deviceType, brand, model, os, imei, iccid, provider].some(
+    (v) => v && String(v).trim() && !['Unknown', 'N/A'].includes(String(v).trim())
+  );
+  if (!hasAny) return [];
+
+  return [
+    normalizeDeviceLine(
+      {
+        id: 'dev_1',
+        type: deviceType && deviceType !== 'Unknown' ? deviceType : 'Smartphone',
+        brand: brand === 'Unknown' ? '' : brand,
+        model,
+        os: os === 'Unknown' ? '' : os,
+        provider,
+        imei,
+        imei2: ticket?.intake?.imei2 || ticket?.raw?.imei2 || rawIntake.imei2 || '',
+        iccid,
+        iccid2: ticket?.intake?.iccid2 || ticket?.raw?.iccid2 || rawIntake.iccid2 || '',
+        phoneNumber: rawIntake.phoneNumber || '',
+        serialNumber: rawIntake.serialNumber || '',
+      },
+      0
+    ),
+  ];
+}
+
+export function formatDeviceLabel(device = {}, idx = 0) {
+  const type = device.type || device.deviceType || 'Device';
+  const brandModel = [device.brand, device.model].filter((v) => v && String(v).trim() && v !== 'Unknown').join(' ');
+  const phone = device.phoneNumber ? ` (${device.phoneNumber})` : '';
+  if (brandModel) {
+    return `${type} · ${brandModel}${phone}`;
+  }
+  return `${type} #${idx + 1}${phone}`;
+}

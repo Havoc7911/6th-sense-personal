@@ -676,7 +676,7 @@ export default function ConsultingObjectivesPanel({
         : '';
 
     return (
-      <div key={obj.id} className={`obj-tree-node ${isChild ? 'obj-tree-child' : ''}`}>
+      <div key={obj.id} id={`obj-card-${obj.id}`} className={`obj-tree-node ${isChild ? 'obj-tree-child' : ''}`}>
         {showThis && (
           <div className="obj-card">
             <div className="obj-card-top">
@@ -1617,7 +1617,7 @@ export default function ConsultingObjectivesPanel({
                 const isUrl = /^https?:\/\//i.test(res.contactOrLocation || '');
                 const resOwner = resolveAssigneeDisplay(res.assignedTo, clientName);
                 return (
-                  <div key={res.id} className="res-card">
+                  <div key={res.id} id={`res-card-${res.id}`} className="res-card">
                     <div className="res-card-top">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="obj-code-pill res">{res.code}</span>

@@ -1950,3 +1950,76 @@
   margin-top: 0.75rem;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
+
+/* ─── Event Log Attendees / Parties Quick-Select ─────────────────────────── */
+.slog-people-picker {
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(147, 197, 253, 0.18);
+}
+
+.slog-people-picker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.slog-people-picker-label {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #93c5fd;
+}
+
+.slog-people-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.slog-person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.slog-person-chip:hover {
+  border-color: rgba(147, 197, 253, 0.55);
+  background: rgba(59, 130, 246, 0.15);
+  color: #ffffff;
+}
+
+.slog-person-chip.active {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+.slog-person-role {
+  font-size: 0.63rem;
+  font-weight: 600;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #94a3b8;
+}
+
+.slog-person-chip.active .slog-person-role {
+  color: #a7f3d0;
+  background: rgba(6, 78, 59, 0.55);
+}

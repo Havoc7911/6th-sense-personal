@@ -4,6 +4,10 @@ import {
   CLIENT_TIER_DISPLAY,
   resolveAssigneeDisplay,
 } from './consultingSchema.js';
+import {
+  renderClientDigitalSignatureHtml,
+  renderAuthorizationBannerHtml,
+} from './authorization.js';
 
 function getTicketMeta(ticket = {}) {
   const raw = ticket.raw || ticket;
@@ -650,6 +654,8 @@ export function generateConsultingActionPlanPrint(
     </div>
   </div>
 
+  ${renderAuthorizationBannerHtml(ticket)}
+
   <div class="section-heading">Goals &amp; Action Plan</div>
   ${
     roots.length > 0
@@ -705,13 +711,10 @@ export function generateConsultingActionPlanPrint(
         Date: ${escapeHtml(today)}
       </div>
     </div>
-    <div>
-      <div class="section-label">Client Copy / Notes</div>
-      <div style="font-size:14px; font-weight:600;">${escapeHtml(meta.clientName)}</div>
-      <div style="border-top:1px solid #94a3b8; width:85%; margin-top:46px; padding-top:4px; font-size:11px; color:#64748b;">
-        Reviewed / Date: ________
-      </div>
-    </div>
+    ${renderClientDigitalSignatureHtml(ticket, {
+      sectionLabel: 'Client Authorization & Digital Signature',
+      emptyLineLabel: 'Reviewed / Date: ________',
+    })}
   </div>
 
   <div class="footer">

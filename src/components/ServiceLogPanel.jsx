@@ -23,7 +23,20 @@ import {
   parseMultiLevelBullets,
   deriveCardHeadline,
   getMetadataChips,
+  collectKnownIndividuals,
+  parsePeopleList,
+  togglePersonInList,
+  addMultiplePeopleToList,
 } from '../lib/serviceLogSchema';
+import {
+  TECHNICIAN_NAME,
+  getTicketObjectives,
+  getTicketResources,
+} from '../lib/consultingSchema';
+import {
+  getTicketDevices,
+  formatDeviceLabel,
+} from '../lib/deviceSchema';
 import {
   isFinancialCredential,
   getFinancialDisplayTitle,
@@ -83,7 +96,7 @@ function buildDefaultMeta(eventType) {
     entryDate: d,
     entryTime: t,
     attachments: [],
-    links: { events: [], credentials: [], objectives: [], devices: [] },
+    links: { events: [], credentials: [], objectives: [], resources: [], devices: [] },
   };
   cfg.fields.forEach((f) => {
     if (f.defaultValue !== undefined) meta[f.key] = f.defaultValue;
@@ -132,8 +145,10 @@ function DynamicFieldsForm({
   meta,
   onMetaChange,
   knownAccounts,
+  knownIndividuals = [],
   ticketId,
   ticket = null,
+  ticketDevices = null,
   eventId = null,
   events = [],
   ticketFiles = [],
@@ -465,6 +480,11 @@ function DynamicFieldsForm({
           );
         }
 
+        const selectedPeopleLower = field.peoplePicker
+          ? new Set(parsePeopleList(meta[field.key]).map((p) => p.toLowerCase()))
+          : null;
+        const clientDisplayName = String(ticket?.client || ticket?.name || ticket?.raw?.name || '').trim();
+
         return (
           <div key={field.key} className={`form-group ${field.spanFull ? 'slog-span-full' : ''}`} style={{ marginBottom: 0 }}>
             <label className="form-label text-xs">{label}</label>
@@ -489,6 +509,50 @@ function DynamicFieldsForm({
                 onMetaChange({ ...meta, [field.key]: val });
               }}
             />
+            {field.peoplePicker && knownIndividuals.length > 0 && (
+              <div className="slog-people-picker">
+                <div className="slog-people-picker-header">
+                  <span className="slog-people-picker-label">Quick Select Attendees / Parties:</span>
+                  {clientDisplayName && (
+                    <button
+                      type="button"
+                      className="slog-mini-btn"
+                      onClick={() =>
+                        onMetaChange({
+                          ...meta,
+                          [field.key]: addMultiplePeopleToList(meta[field.key], [clientDisplayName, TECHNICIAN_NAME]),
+                        })
+                      }
+                      title="Select both Client and Technician"
+                    >
+                      + Client &amp; Tech
+                    </button>
+                  )}
+                </div>
+                <div className="slog-people-chips">
+                  {knownIndividuals.map((person) => {
+                    const isSelected = selectedPeopleLower?.has(person.name.toLowerCase());
+                    return (
+                      <button
+                        key={person.name.toLowerCase()}
+                        type="button"
+                        className={`slog-person-chip ${isSelected ? 'active' : ''}`}
+                        onClick={() =>
+                          onMetaChange({
+                            ...meta,
+                            [field.key]: togglePersonInList(meta[field.key], person.name),
+                          })
+                        }
+                        title={`${isSelected ? 'Remove' : 'Add'} ${person.name} (${person.role})`}
+                      >
+                        <span>{isSelected ? '✓ ' : '+ '}{person.name}</span>
+                        <span className="slog-person-role">{person.role}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         );
       })}
@@ -556,9 +620,16 @@ function DynamicFieldsForm({
         )}
       </div>
 
-      {/* Cross-Link Related Events, Credentials, Objectives, or Devices */}
+      {/* Cross-Link Related Events, Credentials, Objectives, Resources, or Devices */}
       {(() => {
-        const currentLinks = meta.links || { events: [], credentials: [], objectives: [], devices: [] };
+        const currentLinks = {
+          events: [],
+          credentials: [],
+          objectives: [],
+          resources: [],
+          devices: [],
+          ...(meta.links || {}),
+        };
         const addLink = (kind, rawVal) => {
           if (!rawVal) return;
           const [id, ...labelParts] = String(rawVal).split('|||');
@@ -585,23 +656,32 @@ function DynamicFieldsForm({
         };
 
         const otherEvents = (Array.isArray(events) ? events : []).filter((x) => String(x.id) !== String(eventId || ''));
-        const ticketCreds = Array.isArray(ticket?.intake?.credentials) ? ticket.intake.credentials : [];
-        const ticketObjectives = Array.isArray(ticket?.intake?.objectives) ? ticket.intake.objectives : [];
-        const ticketDevices = Array.isArray(ticket?.intake?.lines) ? ticket.intake.lines : [];
+        const ticketCreds =
+          (Array.isArray(ticket?.intake?.credentials) && ticket.intake.credentials.length > 0 && ticket.intake.credentials) ||
+          (Array.isArray(ticket?.raw?.credentials) && ticket.raw.credentials.length > 0 && ticket.raw.credentials) ||
+          (Array.isArray(ticket?.credentials) && ticket.credentials.length > 0 && ticket.credentials) ||
+          [];
+        const ticketObjectives = getTicketObjectives(ticket);
+        const ticketResources = getTicketResources(ticket);
+        const resolvedDevices =
+          Array.isArray(ticketDevices) && ticketDevices.length > 0
+            ? ticketDevices
+            : getTicketDevices(ticket);
 
         const allChips = [
           ...(currentLinks.events || []).map((x) => ({ kind: 'events', tag: 'Event', ...x })),
           ...(currentLinks.credentials || []).map((x) => ({ kind: 'credentials', tag: 'Cred', ...x })),
           ...(currentLinks.objectives || []).map((x) => ({ kind: 'objectives', tag: 'Objective', ...x })),
+          ...(currentLinks.resources || []).map((x) => ({ kind: 'resources', tag: 'Resource', ...x })),
           ...(currentLinks.devices || []).map((x) => ({ kind: 'devices', tag: 'Device', ...x })),
         ];
 
         return (
           <div className="slog-crosslink-box slog-span-full">
             <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#93C5FD', fontWeight: 700, marginBottom: '0.45rem' }}>
-              <Link2 size={13} /> Cross-Link Related Events, Credentials, Objectives &amp; Devices
+              <Link2 size={13} /> Cross-Link Related Events, Credentials, Objectives, Resources &amp; Devices
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.45rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.45rem' }}>
               <select className="form-input text-xs" value="" onChange={(e) => addLink('events', e.target.value)}>
                 <option value="">+ Link Event ({otherEvents.length})</option>
                 {otherEvents.slice(0, 25).map((evItem) => {
@@ -613,7 +693,11 @@ function DynamicFieldsForm({
                 <option value="">+ Link Credential ({ticketCreds.length})</option>
                 {ticketCreds.map((c, idx) => {
                   const cid = c.id || `cred-${idx}`;
-                  const lbl = `${c.accountName || c.type || 'Credential'}${c.username ? ` (${c.username})` : ''}`;
+                  const title = isFinancialCredential(c)
+                    ? getFinancialDisplayTitle(c)
+                    : (c.accountName || c.appSite || c.type || 'Credential');
+                  const loginHint = c.username || c.userId || '';
+                  const lbl = `${title}${loginHint ? ` (${loginHint})` : ''}`;
                   return <option key={cid} value={`${cid}|||${lbl}`}>{lbl}</option>;
                 })}
               </select>
@@ -625,11 +709,19 @@ function DynamicFieldsForm({
                   return <option key={oid} value={`${oid}|||${lbl}`}>{lbl}</option>;
                 })}
               </select>
+              <select className="form-input text-xs" value="" onChange={(e) => addLink('resources', e.target.value)}>
+                <option value="">+ Link Resource ({ticketResources.length})</option>
+                {ticketResources.map((resItem, idx) => {
+                  const rid = resItem.id || `res-${idx}`;
+                  const lbl = `${resItem.code ? `${resItem.code} · ` : ''}${resItem.name || 'Resource'}${resItem.category ? ` (${resItem.category})` : ''}`;
+                  return <option key={rid} value={`${rid}|||${lbl}`}>{lbl}</option>;
+                })}
+              </select>
               <select className="form-input text-xs" value="" onChange={(e) => addLink('devices', e.target.value)}>
-                <option value="">+ Link Device ({ticketDevices.length})</option>
-                {ticketDevices.map((d, idx) => {
+                <option value="">+ Link Device ({resolvedDevices.length})</option>
+                {resolvedDevices.map((d, idx) => {
                   const did = d.id || `dev-${idx}`;
-                  const lbl = `${d.deviceType || 'Device'}${d.brand ? ` · ${d.brand}` : ''}${d.model ? ` ${d.model}` : ''}`;
+                  const lbl = formatDeviceLabel(d, idx);
                   return <option key={did} value={`${did}|||${lbl}`}>{lbl}</option>;
                 })}
               </select>
@@ -843,6 +935,7 @@ export default function ServiceLogPanel({
   events = [],
   clientProfile = null,
   ticketFiles = [],
+  ticketDevices = null,
   onEventsChanged,
   onCredentialsSynced,
   onFilesChanged,
@@ -877,6 +970,11 @@ export default function ServiceLogPanel({
     [ticket, events, clientProfile]
   );
 
+  const knownIndividuals = useMemo(
+    () => collectKnownIndividuals(ticket, events, clientProfile),
+    [ticket, events, clientProfile]
+  );
+
   const handleTypeChange = (nextType) => {
     setEventType(nextType);
     const nextDefaults = buildDefaultMeta(nextType);
@@ -885,6 +983,10 @@ export default function ServiceLogPanel({
       entryDate: meta.entryDate || nextDefaults.entryDate,
       entryTime: meta.entryTime !== undefined ? meta.entryTime : nextDefaults.entryTime,
       attachments: Array.isArray(meta.attachments) ? meta.attachments : [],
+      links: {
+        ...nextDefaults.links,
+        ...(meta.links || {}),
+      },
     });
   };
 
@@ -1091,7 +1193,14 @@ export default function ServiceLogPanel({
       entryDate: resolvedDate || defaults.entryDate,
       entryTime: existingMeta.entryTime === '' ? '' : (resolvedTime ?? defaults.entryTime),
       attachments: Array.isArray(existingMeta.attachments) ? existingMeta.attachments : [],
-      links: existingMeta.links || { events: [], credentials: [], objectives: [], devices: [] },
+      links: {
+        events: [],
+        credentials: [],
+        objectives: [],
+        resources: [],
+        devices: [],
+        ...(existingMeta.links || {}),
+      },
     });
   };
 
@@ -1257,6 +1366,10 @@ export default function ServiceLogPanel({
                                 entryDate: editMeta.entryDate || nextDef.entryDate,
                                 entryTime: editMeta.entryTime !== undefined ? editMeta.entryTime : nextDef.entryTime,
                                 attachments: Array.isArray(editMeta.attachments) ? editMeta.attachments : [],
+                                links: {
+                                  ...nextDef.links,
+                                  ...(editMeta.links || {}),
+                                },
                                 notes: editMeta.notes || '',
                               });
                             }}
@@ -1287,8 +1400,10 @@ export default function ServiceLogPanel({
                           meta={editMeta}
                           onMetaChange={setEditMeta}
                           knownAccounts={knownAccounts}
+                          knownIndividuals={knownIndividuals}
                           ticketId={ticket?.id}
                           ticket={ticket}
+                          ticketDevices={ticketDevices}
                           eventId={ev.id}
                           events={events}
                           ticketFiles={ticketFiles}
@@ -1313,7 +1428,7 @@ export default function ServiceLogPanel({
                 const chips = getMetadataChips(ev);
                 const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
                 const nonMetaKeys = Object.keys(ev.metadata || {}).filter(
-                  (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime'].includes(k)
+                  (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime', 'links'].includes(k)
                 );
                 const bodyText = hasMetaNotes
                   ? ev.metadata.notes
@@ -1403,6 +1518,7 @@ export default function ServiceLogPanel({
                           ...(lk.events || []).map((x) => ({ kind: 'events', tag: 'Event', ...x })),
                           ...(lk.credentials || []).map((x) => ({ kind: 'credentials', tag: 'Credential', ...x })),
                           ...(lk.objectives || []).map((x) => ({ kind: 'objectives', tag: 'Objective', ...x })),
+                          ...(lk.resources || []).map((x) => ({ kind: 'resources', tag: 'Resource', ...x })),
                           ...(lk.devices || []).map((x) => ({ kind: 'devices', tag: 'Device', ...x })),
                         ];
                         if (items.length === 0) return null;
@@ -1641,8 +1757,10 @@ export default function ServiceLogPanel({
               meta={meta}
               onMetaChange={setMeta}
               knownAccounts={knownAccounts}
+              knownIndividuals={knownIndividuals}
               ticketId={ticket?.id}
               ticket={ticket}
+              ticketDevices={ticketDevices}
               events={events}
               ticketFiles={ticketFiles}
               onStatusSuggest={(s) => setEventStatus(s)}

@@ -12,7 +12,14 @@ import {
   deriveCardHeadline,
   getMetadataChips,
   parseMultiLevelBullets,
+  getCurrentLocalDate,
+  getCurrentLocalTime,
+  buildReadableNote,
 } from '../lib/serviceLogSchema';
+import {
+  renderClientDigitalSignatureHtml,
+  renderAuthorizationBannerHtml,
+} from '../lib/authorization';
 import {
   isFinancialCredential,
   getFinancialDisplayTitle,
@@ -133,7 +140,7 @@ export async function updateQuote(quoteId, updates) {
   return data;
 }
 
-export async function convertQuoteToTicket(quote, ticketCode) {
+export async function convertQuoteToTicket(quote, ticketCode, authInput = null) {
   const quoteIntake = quote.intake || {};
   const hasDevices = quoteIntake.hasDevices !== false && quote.device_type !== 'None / Consulting';
   const lines = !hasDevices
@@ -148,6 +155,35 @@ export async function convertQuoteToTicket(quote, ticketCode) {
         }];
   const primary = lines[0] || {};
   const childInfo = extractChildList(lines, quoteIntake.childInfo || []);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const isPortalSigned = Boolean(authInput && (authInput.signedBy || authInput.signatureType || authInput.agreedTerms));
+  const isAuthorized = Boolean(isPortalSigned || quote.accepted_at);
+  const signedBy = String(authInput?.signedBy || quote.name || 'Client').trim();
+  const signedEmail = String(authInput?.signedEmail || quote.email || '').trim().toLowerCase();
+  const authorizationId = `AUTH-${String(ticketCode || quote.id || 'QUOTE').replace(/[^A-Z0-9-]/gi, '').toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+  const amountDisplay =
+    authInput?.authorizedAmount ||
+    (quote.estimate_amount ? `$${Number(quote.estimate_amount).toFixed(2)}` : 'Per Estimate / Scope');
+
+  const clientAuthorization = isPortalSigned
+    ? {
+        authorizationId,
+        status: 'Authorized',
+        method: 'Client Portal Digital Signature',
+        signedBy,
+        signedEmail,
+        signatureType: authInput.signatureType === 'drawn' ? 'drawn' : 'typed',
+        typedSignature: authInput.signatureType === 'drawn' ? '' : signedBy,
+        signatureDataUrl: authInput.signatureType === 'drawn' ? (authInput.signatureDataUrl || '') : '',
+        signedAt: nowIso,
+        authorizedAmount: amountDisplay,
+        documentsSigned: ['Invoice / Estimate', 'Action Plan & Step-by-Step Guide'],
+        agreedTerms: true,
+        clientNotes: String(authInput.clientNotes || '').trim(),
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 140) : '',
+      }
+    : undefined;
 
   const payload = {
     name: quote.name,
@@ -170,7 +206,9 @@ export async function convertQuoteToTicket(quote, ticketCode) {
     eligible_for_unlock: hasDevices ? (quote.eligible_for_unlock || false) : false,
     notes: `Converted from Information Request (${quote.ticket_code || ''}). Original Description: ${quote.description || ''}`,
     credentials: [],
-    status: 'Pending',
+    status: isAuthorized ? 'Authorized' : 'Pending',
+    accepted_at: isAuthorized ? (quote.accepted_at || nowIso) : null,
+    estimate_amount: quote.estimate_amount || null,
     priority: quote.priority || 'Normal',
     ticket_code: ticketCode,
     intake: {
@@ -182,19 +220,40 @@ export async function convertQuoteToTicket(quote, ticketCode) {
       os: hasDevices ? (primary.os || quote.os || '') : '',
       lines,
       childInfo,
-      authorizationStatus: quote.accepted_at ? 'Authorized' : 'Pending Authorization',
+      authorizationStatus: isAuthorized ? 'Authorized' : 'Pending Authorization',
+      ...(clientAuthorization ? { clientAuthorization } : {}),
     },
   };
   
   const ticket = await insertTicket(payload);
-  await updateQuote(quote.id, { status: 'Converted', accepted_at: new Date().toISOString() });
+  await updateQuote(quote.id, { status: 'Converted', accepted_at: nowIso });
   
   // Log the authorization
+  const eventMeta = {
+    entryDate: getCurrentLocalDate(now),
+    entryTime: getCurrentLocalTime(now),
+    authScope: authInput?.authScope || 'Converted from Information Request · Invoice / Estimate & Action Plan',
+    authMethod: 'Portal Approval',
+    authorizedAmount: amountDisplay,
+    partiesPresent: signedBy,
+    digitalSignatureId: isPortalSigned ? authorizationId : '',
+    signedBy,
+    signedEmail,
+    signedAt: nowIso,
+    documentsSigned: ['Invoice / Estimate', 'Action Plan & Step-by-Step Guide'],
+    notes: [
+      isPortalSigned
+        ? `- Digitally authorized & signed via Client Portal by ${signedBy} (${authorizationId})`
+        : '- Quote/estimate accepted and converted to service ticket',
+      '- Digitally signed documents: Invoice / Estimate, Action Plan & Step-by-Step Guide',
+      `- Ticket status set to ${isAuthorized ? 'Authorized' : 'Pending'}`,
+      authInput?.clientNotes ? `- Client note: ${String(authInput.clientNotes).trim()}` : '',
+    ].filter(Boolean).join('\n'),
+    includeInSummary: true,
+  };
+  const eventNote = buildReadableNote('Client Authorization', eventMeta);
   try {
-    await insertTicketEvent(ticket.id, 'Client Authorization', 'Quote/estimate accepted. Work Authorized', 'Successful', {
-      authScope: 'Converted from Information Request',
-      authMethod: 'Portal Approval',
-    }, true);
+    await insertTicketEvent(ticket.id, 'Client Authorization', eventNote, 'Successful', eventMeta, true);
   } catch (e) { console.error('Failed to log authorization', e); }
   
   return ticket;
@@ -256,6 +315,8 @@ export async function insertTicket(row) {
     intake: row.intake || null,
     status: row.status || 'Pending',
     priority: row.priority || 'Normal',
+    accepted_at: row.accepted_at || null,
+    estimate_amount: row.estimate_amount ?? null,
     eligible_for_unlock: row.eligible_for_unlock || false,
     ticket_code: row.ticket_code || null,
     invoice_status: row.invoice_status || initialInvoiceStatus,
@@ -366,22 +427,187 @@ export async function updateTicketPriority(ticketId, priority) {
   if (error) throw error;
 }
 
-export async function updateTicketAccepted(ticketId) {
+function isRlsOrPermissionError(err) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === '42501' ||
+    code === 'PGRST301' ||
+    msg.includes('row-level security') ||
+    msg.includes('permission denied') ||
+    msg.includes('violates row-level security')
+  );
+}
+
+export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
   const sb = assertSupabase();
-  const { data, error } = await sb
+  const isObj = ticketOrId && typeof ticketOrId === 'object';
+  const ticketId = isObj ? ticketOrId.id : ticketOrId;
+  if (!ticketId) throw new Error('Ticket ID is required for authorization.');
+
+  // Fetch latest ticket row so concurrent technician edits to intake (objectives, resources, schedule) are preserved
+  let currentTicket = null;
+  try {
+    const { data } = await sb.from('tickets').select('*').eq('id', ticketId).maybeSingle();
+    if (data) currentTicket = data;
+  } catch {
+    // ignore and fallback to passed object
+  }
+  if (!currentTicket) {
+    currentTicket = isObj ? (ticketOrId.raw || ticketOrId) : { id: ticketId };
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const previousStatus = currentTicket.status || 'Pending';
+  const ticketCode = currentTicket.ticket_code || (isObj ? ticketOrId.ticket_code : '') || '';
+  const codeTag = String(ticketCode || ticketId).replace(/[^A-Z0-9-]/gi, '').slice(0, 12).toUpperCase();
+  const authorizationId = `AUTH-${codeTag}-${Date.now().toString(36).toUpperCase()}`;
+
+  const signedBy = String(authInput.signedBy || currentTicket.name || (isObj ? ticketOrId.client : '') || 'Client').trim();
+  const signedEmail = String(authInput.signedEmail || currentTicket.email || '').trim().toLowerCase();
+  const signatureType = authInput.signatureType === 'drawn' ? 'drawn' : 'typed';
+
+  const invoiceTotals = calculateInvoiceTotals(currentTicket.invoice_items || []);
+  const computedAmount = invoiceTotals.subtotal > 0
+    ? `$${invoiceTotals.subtotal.toFixed(2)}`
+    : (currentTicket.estimate_amount ? `$${Number(currentTicket.estimate_amount).toFixed(2)}` : 'Per Estimate / Scope');
+  const authorizedAmountDisplay = String(authInput.authorizedAmount || computedAmount).trim();
+
+  const clientAuthorization = {
+    authorizationId,
+    status: 'Authorized',
+    method: 'Client Portal Digital Signature',
+    signedBy,
+    signedEmail,
+    signatureType,
+    typedSignature: signatureType === 'drawn' ? '' : (authInput.typedSignature || signedBy),
+    signatureDataUrl: signatureType === 'drawn' ? (authInput.signatureDataUrl || '') : '',
+    signedAt: nowIso,
+    authorizedAmount: authorizedAmountDisplay,
+    documentsSigned: ['Invoice / Estimate', 'Action Plan & Step-by-Step Guide'],
+    agreedTerms: true,
+    clientNotes: String(authInput.clientNotes || '').trim(),
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 140) : '',
+  };
+
+  const existingIntake =
+    (currentTicket.intake && typeof currentTicket.intake === 'object' ? currentTicket.intake : null) ||
+    (isObj && ticketOrId.intake?.rawIntake && typeof ticketOrId.intake.rawIntake === 'object' ? ticketOrId.intake.rawIntake : {}) ||
+    {};
+
+  const nextIntake = {
+    ...existingIntake,
+    authorizationStatus: 'Authorized',
+    clientAuthorization,
+  };
+
+  const eventMeta = {
+    entryDate: getCurrentLocalDate(now),
+    entryTime: getCurrentLocalTime(now),
+    authScope: authInput.authScope || 'Service Scope, Invoice / Estimate, Action Plan & Step-by-Step Guide',
+    authMethod: 'Portal Approval',
+    authorizedAmount: authorizedAmountDisplay,
+    partiesPresent: signedBy,
+    digitalSignatureId: authorizationId,
+    signedBy,
+    signedEmail,
+    signedAt: nowIso,
+    documentsSigned: ['Invoice / Estimate', 'Action Plan & Step-by-Step Guide'],
+    notes: [
+      `- Digitally authorized & signed via Client Portal by ${signedBy} (${authorizationId})`,
+      '- Digitally signed documents: Invoice / Estimate, Action Plan & Step-by-Step Guide',
+      `- Ticket status updated from ${previousStatus} to Authorized`,
+      authInput.clientNotes ? `- Client note: ${String(authInput.clientNotes).trim()}` : '',
+    ].filter(Boolean).join('\n'),
+    includeInSummary: true,
+  };
+  const eventNote = buildReadableNote('Client Authorization', eventMeta);
+
+  let updatedTicket = null;
+  let createdEvent = null;
+  let eventWarning = '';
+
+  const { data: directTicket, error: ticketErr } = await sb
     .from('tickets')
-    .update({ accepted_at: new Date().toISOString(), status: 'Authorized' })
+    .update({
+      accepted_at: nowIso,
+      status: 'Authorized',
+      intake: nextIntake,
+    })
     .eq('id', ticketId)
     .select()
     .single();
-  if (error) throw error;
 
-  // Log the authorization
-  try {
-    await insertTicketEvent(ticketId, 'Client Authorization', 'Quote/estimate accepted. Work Authorized');
-  } catch (e) { console.error('Failed to log authorization', e); }
+  if (!ticketErr && directTicket) {
+    updatedTicket = directTicket;
+    try {
+      createdEvent = await insertTicketEvent(
+        ticketId,
+        'Client Authorization',
+        eventNote,
+        'Successful',
+        eventMeta,
+        true
+      );
+    } catch (evErr) {
+      if (isRlsOrPermissionError(evErr)) {
+        const { data: rpcRes } = await sb.rpc('authorize_ticket_from_portal', {
+          p_ticket_id: ticketId,
+          p_client_email: signedEmail,
+          p_authorization: clientAuthorization,
+          p_event_note: eventNote,
+          p_event_metadata: eventMeta,
+        });
+        if (rpcRes?.ticket) updatedTicket = rpcRes.ticket;
+        if (rpcRes?.event) createdEvent = rpcRes.event;
+      }
+      if (!createdEvent) {
+        eventWarning = evErr?.message || 'Authorized ticket, but could not write service log event.';
+        console.warn('Could not log client authorization event:', evErr);
+      }
+    }
+  } else if (ticketErr && isRlsOrPermissionError(ticketErr)) {
+    const { data: rpcRes, error: rpcErr } = await sb.rpc('authorize_ticket_from_portal', {
+      p_ticket_id: ticketId,
+      p_client_email: signedEmail,
+      p_authorization: clientAuthorization,
+      p_event_note: eventNote,
+      p_event_metadata: eventMeta,
+    });
+    if (rpcErr) throw rpcErr;
+    updatedTicket = rpcRes?.ticket || {
+      ...currentTicket,
+      status: 'Authorized',
+      accepted_at: nowIso,
+      intake: nextIntake,
+    };
+    createdEvent = rpcRes?.event || null;
+  } else if (ticketErr) {
+    throw ticketErr;
+  }
 
-  return data;
+  notifyTech({
+    type: 'authorization',
+    title: 'Client Authorization Signed',
+    message: `${signedBy} digitally authorized and signed (${authorizationId}) for ${authorizedAmountDisplay}.`,
+    ticketCode,
+    clientName: signedBy,
+    clientEmail: signedEmail,
+    clientPhone: currentTicket.phone || '',
+  });
+
+  return {
+    ticket: updatedTicket,
+    event: createdEvent,
+    authorization: clientAuthorization,
+    eventWarning,
+  };
+}
+
+export async function updateTicketAccepted(ticketId, authInput = {}) {
+  const res = await authorizeTicketFromPortal(ticketId, authInput);
+  return res.ticket;
 }
 
 export async function updateTicketSummary(ticketId, summary) {
@@ -1002,6 +1228,27 @@ export function subscribeMessages(ticketId, onInsert) {
   };
 }
 
+export function subscribeTicketEvents(ticketId, onChange) {
+  const sb = getSupabase();
+  if (!sb || !ticketId) return () => {};
+  const channel = sb
+    .channel(`public:ticket_events:${ticketId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'ticket_events',
+        filter: `ticket_id=eq.${ticketId}`,
+      },
+      onChange
+    )
+    .subscribe();
+  return () => {
+    sb.removeChannel(channel);
+  };
+}
+
 export function subscribeAllMessages(onInsert) {
   const sb = getSupabase();
   if (!sb) return () => {};
@@ -1310,7 +1557,7 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
   ` : ''}
 
   ${!isPaidInFull && safeInvoiceStatus !== 'Paid In Full' ? `<div class="status-row estimate">ℹ Current Invoice Status: <strong>${safeInvoiceStatus}</strong></div>` : ''}
-  ${ticket.raw?.accepted_at ? `<div class="status-row">✔ Service authorized by client on ${new Date(ticket.raw.accepted_at).toLocaleDateString()}</div>` : ''}
+  ${renderAuthorizationBannerHtml(ticket)}
 
   <!-- Business Representative & Client Signatures -->
   <div class="signoff-section" style="margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px;">
@@ -1325,16 +1572,10 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
         </div>
       </div>
     </div>
-    <div>
-      <div class="section-title">Client Acceptance / Authorization</div>
-      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${ticket.client || ticket.name || 'Client'}</div>
-      <div style="font-size: 12px; color: #64748b;">${ticket.email || ''}</div>
-      <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: 36px;">
-          Client Signature / Acknowledgement • Date: ________
-        </div>
-      </div>
-    </div>
+    ${renderClientDigitalSignatureHtml(ticket, {
+      sectionLabel: 'Client Acceptance / Authorization',
+      emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
+    })}
   </div>
 
   <div class="footer">
@@ -1457,7 +1698,7 @@ export function buildServiceSummaryPrintHtml(
     const chips = getMetadataChips(ev);
     const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
     const nonMetaKeys = Object.keys(ev.metadata || {}).filter(
-      (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime'].includes(k)
+      (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime', 'links'].includes(k)
     );
     const bodyText = hasMetaNotes
       ? ev.metadata.notes
@@ -1737,16 +1978,10 @@ export function buildServiceSummaryPrintHtml(
         </div>
       </div>
     </div>
-    <div>
-      <div class="section-title">Client Confirmation</div>
-      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${escapeHtmlPrint(ticket.client || ticket.name || 'Client')}</div>
-      <div class="field-label">${escapeHtmlPrint(ticket.email || '')}</div>
-      <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: 36px;">
-          Client Signature / Acknowledgement • Date: ________
-        </div>
-      </div>
-    </div>
+    ${renderClientDigitalSignatureHtml(ticket, {
+      sectionLabel: 'Client Confirmation',
+      emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
+    })}
   </div>
 
   <div class="footer">
@@ -2055,12 +2290,10 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
       <div class="field-label">Confluence, PA</div>
       <div class="signature-line">Lead Consultant Signature / Date</div>
     </div>
-    <div>
-      <div class="section-title">Client Acknowledgement</div>
-      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${clientName}</div>
-      <div class="field-label">${clientEmail}</div>
-      <div class="signature-line">Client Signature / Implementation Acceptance</div>
-    </div>
+    ${renderClientDigitalSignatureHtml(ticket, {
+      sectionLabel: 'Client Acknowledgement',
+      emptyLineLabel: 'Client Signature / Implementation Acceptance',
+    })}
   </div>
 
   <div class="footer">

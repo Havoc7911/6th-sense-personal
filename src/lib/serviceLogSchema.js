@@ -8,6 +8,15 @@ import {
   pickFinancialFields,
   buildCredentialDedupKey,
 } from './credentialSchema.js';
+import {
+  TECHNICIAN_NAME,
+  getTicketObjectives,
+  getTicketResources,
+} from './consultingSchema.js';
+import {
+  getTicketDevices,
+  extractChildList,
+} from './deviceSchema.js';
 
 export const EVENT_TYPES = [
   'Account',
@@ -379,7 +388,7 @@ export const EVENT_TYPE_CONFIG = {
         defaultValue: 'Client Present (Verbal)',
       },
       { key: 'referenceNumber', label: 'Reference / Confirmation / Case #', type: 'text', placeholder: 'Confirmation or case number' },
-      { key: 'partiesPresent', label: 'Parties Present / Representative', type: 'text', placeholder: 'e.g. Client, Caseworker Jane D.' },
+      { key: 'partiesPresent', label: 'Parties Present / Representative', type: 'text', placeholder: 'e.g. Client, Caseworker Jane D.', peoplePicker: true, spanFull: true },
       { key: 'notes', label: 'Action Details & Outcomes', type: 'textarea', spanFull: true, required: true, placeholder: '- Submitted application with client review\n  - Uploaded supporting ID documents' },
     ],
   },
@@ -419,6 +428,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'authScope', label: 'Authorized Scope / Item', type: 'text', placeholder: 'e.g. Carrier switch & $30 service fee', required: true },
       { key: 'authMethod', label: 'Authorization Method', type: 'select', options: ['Portal Approval', 'Verbal / Phone', 'In-Person Signature', 'SMS / Email Confirmation'], defaultValue: 'Portal Approval' },
       { key: 'authorizedAmount', label: 'Approved Amount ($)', type: 'text', placeholder: 'e.g. $50.00' },
+      { key: 'partiesPresent', label: 'Authorized By / Parties Present', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley', peoplePicker: true, spanFull: true },
       { key: 'notes', label: 'Notes', type: 'textarea', spanFull: true, placeholder: '- Client reviewed and approved scope' },
     ],
   },
@@ -452,7 +462,7 @@ export const EVENT_TYPE_CONFIG = {
         defaultValue: 'Human Agent',
       },
       { key: 'agentRef', label: 'Agent Name / Reference # / AI Agent', type: 'text', placeholder: 'e.g. Sarah M. (Ref #88412) or Verizon AI' },
-      { key: 'otherParties', label: 'Other Parties Involved', type: 'text', placeholder: 'e.g. Client on speaker, supervisor, spouse' },
+      { key: 'otherParties', label: 'Other Parties Involved', type: 'text', placeholder: 'e.g. Client on speaker, supervisor, spouse', peoplePicker: true, spanFull: true },
       {
         key: 'communicationSuccessful',
         label: 'Communication Successful?',
@@ -489,7 +499,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'meetingStatus', label: 'Consult Status', type: 'select', options: MEETING_STATUS_OPTIONS, defaultValue: 'Confirmed' },
       { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
       { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL' },
-      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley' },
+      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley', peoplePicker: true, spanFull: true },
       { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientPortal', label: 'Post calendar event to Client Portal', type: 'checkbox', defaultValue: true },
@@ -604,7 +614,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'meetingStatus', label: 'Meeting Status', type: 'select', options: MEETING_STATUS_OPTIONS, defaultValue: 'Confirmed' },
       { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
       { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL' },
-      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley' },
+      { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley', peoplePicker: true, spanFull: true },
       { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientPortal', label: 'Post calendar event to Client Portal', type: 'checkbox', defaultValue: true },
@@ -1251,6 +1261,11 @@ export function getMetadataChips(ev) {
     push('Auth Basis', m.authorizationBasis);
     push('Ref / Case #', m.referenceNumber);
     push('Parties', m.partiesPresent);
+  } else if (ev?.event_type === 'Client Authorization') {
+    push('Method', m.authMethod);
+    push('Amount', m.authorizedAmount);
+    push('Parties', m.partiesPresent);
+    push('Signature Ref', m.digitalSignatureId);
   } else {
     const cfg = getEventTypeConfig(ev?.event_type);
     cfg.fields.forEach((f) => {
@@ -1274,4 +1289,159 @@ export function getMetadataChips(ev) {
   }
 
   return chips;
+}
+
+const GENERIC_PERSON_TOKENS = new Set([
+  'client',
+  'technician',
+  'n/a',
+  'na',
+  'none',
+  'unknown',
+  'both',
+  'self',
+  'you',
+  'external / partner',
+  'client on speaker',
+]);
+
+export function parsePeopleList(value = '') {
+  return String(value || '')
+    .split(/[,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function togglePersonInList(currentValue = '', personName = '') {
+  const target = String(personName || '').trim();
+  if (!target) return String(currentValue || '');
+  const list = parsePeopleList(currentValue);
+  const lowerTarget = target.toLowerCase();
+  const existsIdx = list.findIndex((p) => p.toLowerCase() === lowerTarget);
+  if (existsIdx >= 0) {
+    list.splice(existsIdx, 1);
+  } else {
+    list.push(target);
+  }
+  return list.join(', ');
+}
+
+export function addMultiplePeopleToList(currentValue = '', names = []) {
+  const list = parsePeopleList(currentValue);
+  const seen = new Set(list.map((p) => p.toLowerCase()));
+  (Array.isArray(names) ? names : []).forEach((n) => {
+    const clean = String(n || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(clean);
+    }
+  });
+  return list.join(', ');
+}
+
+export function collectKnownIndividuals(ticket = null, events = [], clientProfile = null) {
+  const map = new Map();
+
+  const registerPerson = (rawName, role = 'Individual') => {
+    const cleaned = String(rawName || '').replace(/\s+/g, ' ').trim();
+    if (!cleaned || cleaned.length < 2) return;
+    const lower = cleaned.toLowerCase();
+    if (GENERIC_PERSON_TOKENS.has(lower)) return;
+    if (lower.startsWith('joint (') || lower === 'joint') return;
+    if (!map.has(lower)) {
+      map.set(lower, { name: cleaned, role });
+    }
+  };
+
+  const registerDelimited = (rawStr, role) => {
+    String(rawStr || '')
+      .split(/[,;]|\s+&\s+/)
+      .forEach((part) => registerPerson(part, role));
+  };
+
+  // 1. Client
+  const clientName = ticket?.client || ticket?.name || ticket?.raw?.name || clientProfile?.name || '';
+  registerPerson(clientName, 'Client');
+
+  // 2. Technician
+  registerPerson(TECHNICIAN_NAME, 'Technician');
+
+  // 3. Family / Children from devices, ticket intake, and client profile
+  const ticketDevices = getTicketDevices(ticket);
+  const explicitChildInfo = [
+    ...(Array.isArray(ticket?.intake?.rawIntake?.childInfo) ? ticket.intake.rawIntake.childInfo : []),
+    ...(Array.isArray(ticket?.raw?.intake?.childInfo) ? ticket.raw.intake.childInfo : []),
+    ...(Array.isArray(ticket?.intake?.childInfo) ? ticket.intake.childInfo : []),
+    ...(Array.isArray(clientProfile?.child_info) ? clientProfile.child_info : []),
+  ];
+  extractChildList(ticketDevices, explicitChildInfo).forEach((ch) => {
+    registerPerson(ch.name, 'Family');
+  });
+
+  // 4. Contact / Person resources & custom assignees on objectives/resources
+  const resources = getTicketResources(ticket);
+  resources.forEach((r) => {
+    if (r.category === 'Contact / Person') {
+      registerPerson(r.name, 'Contact');
+    }
+    registerPerson(r.assignedTo, 'Assigned');
+  });
+
+  const objectives = getTicketObjectives(ticket);
+  objectives.forEach((o) => {
+    registerPerson(o.assignedTo, 'Assigned');
+    (o.steps || []).forEach((s) => {
+      registerPerson(s.assignedTo, 'Assigned');
+    });
+  });
+
+  // 5. Financial account holders & invoice payers
+  const ticketCreds =
+    (Array.isArray(ticket?.intake?.credentials) && ticket.intake.credentials) ||
+    (Array.isArray(ticket?.raw?.credentials) && ticket.raw.credentials) ||
+    (Array.isArray(ticket?.credentials) && ticket.credentials) ||
+    [];
+  ticketCreds.forEach((c) => registerPerson(c?.accountHolder, 'Account / Payer'));
+  (Array.isArray(clientProfile?.accounts) ? clientProfile.accounts : []).forEach((a) => {
+    registerPerson(a?.accountHolder, 'Account / Payer');
+  });
+
+  const invoiceItems =
+    (Array.isArray(ticket?.invoiceItems) && ticket.invoiceItems) ||
+    (Array.isArray(ticket?.raw?.invoice_items) && ticket.raw.invoice_items) ||
+    (Array.isArray(ticket?.invoice_items) && ticket.invoice_items) ||
+    [];
+  invoiceItems.forEach((it) => {
+    if (it && (it.__isPayment || it.isPayment)) {
+      registerPerson(it.name || it.payerName, 'Account / Payer');
+    }
+  });
+
+  // 6. Digital Authorization Signer
+  const signerName =
+    ticket?.intake?.rawIntake?.clientAuthorization?.signedBy ||
+    ticket?.raw?.intake?.clientAuthorization?.signedBy ||
+    ticket?.intake?.clientAuthorization?.signedBy ||
+    '';
+  registerPerson(signerName, 'Signer');
+
+  // 7. Previously mentioned individuals from prior log events
+  (Array.isArray(events) ? events : []).forEach((ev) => {
+    const m = ev?.metadata || {};
+    registerDelimited(m.attendees, 'Prior Event');
+    registerDelimited(m.partiesPresent, 'Prior Event');
+    registerDelimited(m.otherParties, 'Prior Event');
+    registerPerson(m.signedBy, 'Prior Event');
+    if (m.agentRef && m.agentType !== 'Automated / IVR' && m.agentType !== 'AI Agent / Chatbot') {
+      const cleanedAgent = String(m.agentRef)
+        .replace(/\(ref[^)]*\)/gi, '')
+        .replace(/\bref\s*#?\s*[a-z0-9-]+/gi, '')
+        .trim();
+      registerPerson(cleanedAgent, 'Prior Event');
+    }
+  });
+
+  return Array.from(map.values());
 }

@@ -37,6 +37,7 @@ import {
   insertMessage,
   subscribeTickets,
   subscribeMessages,
+  subscribeTicketEvents,
   updateTicketStatus,
   updateTicketPriority,
   fetchTicketEvents,
@@ -57,6 +58,11 @@ import {
   deletePromotion,
   deleteTicket,
 } from '../api/data';
+import {
+  getTicketAuthorizationStatus,
+  getTicketClientAuthorization,
+  formatAuthorizationDateTime,
+} from '../lib/authorization';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatTicketId } from '../lib/ticketId';
 import { formatJobType } from '../lib/formatJobType';
@@ -532,12 +538,7 @@ const PRIORITY_OPTIONS = ['Low', 'Normal', 'High', 'Urgent'];
 const AUTHORIZATION_OPTIONS = ['Not Required', 'Pending Authorization', 'Authorized', 'Declined'];
 
 function getAuthorizationStatus(ticket) {
-  if (!ticket) return 'Not Required';
-  const explicit = ticket.intake?.rawIntake?.authorizationStatus || ticket.raw?.intake?.authorizationStatus;
-  if (explicit) return explicit;
-  if (ticket.raw?.accepted_at || ticket.status === 'Authorized') return 'Authorized';
-  if (ticket.status === 'Needs Authorization') return 'Pending Authorization';
-  return 'Not Required';
+  return getTicketAuthorizationStatus(ticket);
 }
 
 // ─── Summary Modal ─────────────────────────────────────────────────────────────────────────────
@@ -1127,13 +1128,32 @@ export default function TechDashboard() {
     fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => setEvents([]));
     fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => setFiles([]));
     fetchClientProfileByEmail(selectedTicket.email).then(setClientProfile).catch(() => setClientProfile(null));
+
+    const ticketId = selectedTicket.id;
+    const unsubEvents = subscribeTicketEvents(ticketId, () => {
+      fetchTicketEvents(ticketId).then(setEvents).catch(() => {});
+    });
+    return () => {
+      unsubEvents();
+    };
   }, [selectedTicket?.id]);
 
-  const handleNavigateCrossLink = (kind) => {
-    if (kind === 'credentials') setTicketTab('credentials');
-    else if (kind === 'objectives') setTicketTab('objectives');
-    else if (kind === 'devices') setTicketTab('devices');
-    else if (kind === 'events') setTicketTab('log');
+  const handleNavigateCrossLink = (kind, id) => {
+    if (kind === 'credentials') {
+      setTicketTab('credentials');
+    } else if (kind === 'objectives' || kind === 'resources') {
+      setTicketTab('objectives');
+      if (id) {
+        const targetId = kind === 'objectives' ? `obj-card-${id}` : `res-card-${id}`;
+        setTimeout(() => {
+          document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 80);
+      }
+    } else if (kind === 'devices') {
+      setTicketTab('devices');
+    } else if (kind === 'events') {
+      setTicketTab('log');
+    }
   };
 
   const filteredTickets = tickets.filter((t) => {
@@ -1179,9 +1199,25 @@ export default function TechDashboard() {
     const status = e.target.value;
     if (!selectedTicket) return;
     try {
-      await updateTicketStatus(selectedTicket.id, status);
-      setSelectedTicket((t) => (t ? { ...t, status, raw: { ...t.raw, status } } : t));
-      setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? { ...x, status } : x)));
+      if (status === 'Needs Authorization' || status === 'Authorized') {
+        const nextIntake = {
+          ...(selectedTicket.raw?.intake || {}),
+          authorizationStatus: status === 'Needs Authorization' ? 'Pending Authorization' : 'Authorized',
+        };
+        const payload = {
+          status,
+          intake: nextIntake,
+          accepted_at: status === 'Authorized' ? (selectedTicket.raw?.accepted_at || new Date().toISOString()) : null,
+        };
+        const updated = await updateTicketInfo(selectedTicket.id, payload);
+        const mapped = mapRowToTicket(updated);
+        setSelectedTicket(mapped);
+        setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+      } else {
+        await updateTicketStatus(selectedTicket.id, status);
+        setSelectedTicket((t) => (t ? { ...t, status, raw: { ...t.raw, status } } : t));
+        setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? { ...x, status } : x)));
+      }
     } catch (err) { alert(err.message || 'Update failed'); }
   };
 
@@ -1221,7 +1257,15 @@ export default function TechDashboard() {
       const payload = { intake: nextIntake };
       if (authStatus === 'Authorized') {
         payload.accepted_at = selectedTicket.raw?.accepted_at || new Date().toISOString();
-      } else if (authStatus === 'Pending Authorization' || authStatus === 'Declined') {
+        if (['Pending', 'Needs Authorization', 'Estimated'].includes(selectedTicket.status)) {
+          payload.status = 'Authorized';
+        }
+      } else if (authStatus === 'Pending Authorization') {
+        payload.accepted_at = null;
+        if (selectedTicket.status === 'Pending' || selectedTicket.status === 'Authorized') {
+          payload.status = 'Needs Authorization';
+        }
+      } else if (authStatus === 'Declined') {
         payload.accepted_at = null;
       }
       const updated = await updateTicketInfo(selectedTicket.id, payload);
@@ -2431,6 +2475,7 @@ export default function TechDashboard() {
                         {(() => {
                           const authStatus = getAuthorizationStatus(selectedTicket);
                           const authSlug = authStatus.toLowerCase().replace(/ /g, '-');
+                          const clientAuth = getTicketClientAuthorization(selectedTicket);
                           return (
                             <div>
                               <select
@@ -2443,7 +2488,32 @@ export default function TechDashboard() {
                                   <option key={opt} value={opt}>{opt}</option>
                                 ))}
                               </select>
-                              {selectedTicket.acceptedAt && (
+                              {clientAuth ? (
+                                <div className="text-xs" style={{ marginTop: '0.35rem', color: '#6ee7b7' }}>
+                                  <div>
+                                    ✔ Digitally Signed by <strong>{clientAuth.signedBy}</strong>
+                                  </div>
+                                  <div className="text-muted" style={{ fontSize: '0.7rem' }}>
+                                    {formatAuthorizationDateTime(clientAuth.signedAt)} · {clientAuth.authorizationId}
+                                  </div>
+                                  {clientAuth.signatureType === 'drawn' && clientAuth.signatureDataUrl && (
+                                    <img
+                                      src={clientAuth.signatureDataUrl}
+                                      alt="Client digital signature"
+                                      style={{
+                                        marginTop: '0.35rem',
+                                        maxHeight: '38px',
+                                        maxWidth: '160px',
+                                        background: '#ffffff',
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        border: '1px solid rgba(148, 163, 184, 0.35)',
+                                        objectFit: 'contain',
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                              ) : selectedTicket.acceptedAt && (
                                 <div className="text-xs text-muted" style={{ marginTop: '0.25rem' }}>
                                   Authorized: {new Date(selectedTicket.acceptedAt).toLocaleDateString()}
                                 </div>
@@ -3246,6 +3316,7 @@ export default function TechDashboard() {
                     events={events}
                     clientProfile={clientProfile}
                     ticketFiles={files}
+                    ticketDevices={parseIntakeData(selectedTicket).lines}
                     onEventsChanged={() => fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {})}
                     onCredentialsSynced={handleCredentialsSyncedFromLog}
                     onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
