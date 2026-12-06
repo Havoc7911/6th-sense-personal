@@ -11,8 +11,10 @@ import {
   subscribeQuotes,
   subscribeMessages,
   subscribeTicketEvents,
+  subscribeTicketFiles,
   authorizeTicketFromPortal,
   sendSignedDocumentsEmail,
+  fetchPublicSmsInfo,
   markMagicLinkRequested,
   updateTicketInfo,
   updateQuote,
@@ -29,7 +31,9 @@ import {
   getTicketClientAuthorization,
   formatAuthorizationDateTime,
 } from '../lib/authorization';
+import { getTicketSmsConsent } from '../lib/smsUtils';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
+import SmsConsentModal from '../components/SmsConsentModal';
 import {
   extractPaymentSchedule,
   calculateInvoiceTotals,
@@ -90,6 +94,8 @@ function mapDbMessage(row) {
     text: row.text,
     time: new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     isTech: row.is_tech,
+    channel: row.channel || 'portal',
+    attachments: Array.isArray(row.attachments) ? row.attachments : [],
   };
 }
 
@@ -142,6 +148,8 @@ export default function ClientDashboard() {
     } catch { return { email: true, text: false }; }
   });
   const [notifSaved, setNotifSaved] = useState(false);
+  const [showSmsConsentModal, setShowSmsConsentModal] = useState(false);
+  const [publicSmsInfo, setPublicSmsInfo] = useState({ configured: false, publicSmsNumber: '' });
   const [chatOpen, setChatOpen] = useState(false);
   const [clientTicketTab, setClientTicketTab] = useState('overview');
   const [ticketStatusFilter, setTicketStatusFilter] = useState('ALL');
@@ -246,6 +254,10 @@ export default function ClientDashboard() {
   useEffect(() => { loadData(); }, [loadData]);
 
   useEffect(() => {
+    fetchPublicSmsInfo().then(setPublicSmsInfo).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!effectiveEmail || !isSupabaseConfigured()) return undefined;
     const unsub1 = subscribeTickets(() => loadData());
     const unsub2 = subscribeQuotes(() => loadData());
@@ -290,7 +302,12 @@ export default function ClientDashboard() {
         .then((rows) => { if (!cancelled) setTicketEvents(Array.isArray(rows) ? rows : []); })
         .catch(() => {});
     });
-    return () => { cancelled = true; unsub(); unsubEvents(); };
+    const unsubFiles = subscribeTicketFiles(selectedTicketId, () => {
+      fetchTicketFiles(selectedTicketId)
+        .then((rows) => { if (!cancelled) setTicketFiles(Array.isArray(rows) ? rows : []); })
+        .catch(() => {});
+    });
+    return () => { cancelled = true; unsub(); unsubEvents(); unsubFiles(); };
   }, [selectedTicketId]);
 
   const handleEmailGate = (e) => {
@@ -772,14 +789,34 @@ export default function ClientDashboard() {
         
         <div className="client-notifications" style={{ marginTop: 'auto', paddingTop: '2rem', fontSize: '0.85rem' }}>
           <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', color: 'var(--text-muted)' }}><Bell size={14}/> Notifications</h4>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem', cursor: 'pointer' }}>
             <input type="checkbox" checked={notifications.email} onChange={e => updateNotifications('email', e.target.checked)} style={{ accentColor: 'var(--primary)' }} />
             Email Updates
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-            <input type="checkbox" checked={notifications.text} onChange={e => updateNotifications('text', e.target.checked)} style={{ accentColor: 'var(--primary)' }} />
-            Text/SMS Updates
-          </label>
+          {(() => {
+            const activeT = tickets.find((t) => t.id === selectedTicketId) || tickets[0] || null;
+            const smsState = getTicketSmsConsent(activeT, clientProfile);
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={smsState.authorized}
+                    onChange={() => setShowSmsConsentModal(true)}
+                    style={{ accentColor: 'var(--primary)' }}
+                  />
+                  <span>Text/SMS Updates</span>
+                </label>
+                <div className="text-xs" style={{ paddingLeft: '1.35rem', color: smsState.optedOut ? '#fca5a5' : smsState.authorized ? '#6ee7b7' : 'var(--text-muted)' }}>
+                  {smsState.optedOut
+                    ? 'Opted Out (STOP)'
+                    : smsState.authorized
+                      ? `Authorized (${smsState.phoneDisplay || smsState.phoneE164})`
+                      : 'Click to authorize SMS'}
+                </div>
+              </div>
+            );
+          })()}
           {notifSaved && <p style={{ color: 'var(--primary)', fontSize: '0.75rem', marginTop: '0.5rem', fontWeight: 600 }}>✓ Preferences saved</p>}
         </div>
       </div>
@@ -1247,6 +1284,39 @@ export default function ClientDashboard() {
                       </div>
                     </div>
 
+                    {/* SMS Updates Authorization & Reply Instructions */}
+                    {(() => {
+                      const smsState = getTicketSmsConsent(ticket, clientProfile);
+                      return (
+                        <div className="p-5 glass-panel" style={{ borderRadius: '12px', border: smsState.authorized ? '1px solid rgba(52,211,153,0.3)' : '1px solid rgba(147,197,253,0.2)' }}>
+                          <div className="flex justify-between items-center flex-wrap gap-3">
+                            <div>
+                              <div className="flex items-center gap-2 font-semibold text-sm" style={{ color: smsState.optedOut ? '#fca5a5' : smsState.authorized ? '#6ee7b7' : '#f8fafc' }}>
+                                <Smartphone size={16} />
+                                {smsState.optedOut
+                                  ? 'SMS Updates Opted Out (STOP)'
+                                  : smsState.authorized
+                                    ? `SMS/MMS Updates Authorized (${smsState.phoneDisplay || smsState.phoneE164})`
+                                    : 'Get Real-Time Updates & Calendar Invites via SMS'}
+                              </div>
+                              <p className="text-xs text-muted mt-1" style={{ marginBottom: 0 }}>
+                                {smsState.authorized
+                                  ? `Need to send a photo or document for this ticket? Text it${publicSmsInfo.publicSmsNumber ? ` to ${publicSmsInfo.publicSmsNumber}` : ''} with code ${ticket.ticket_code || formatTicketId(ticket.id)} to update your ticket automatically.`
+                                  : 'Authorize SMS/MMS updates to receive progress texts, .ics meeting invites, and reply with photos or documents.'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className={`button ${smsState.authorized ? 'secondary' : 'accept-btn'} small-btn`}
+                              onClick={() => setShowSmsConsentModal(true)}
+                            >
+                              {smsState.authorized ? 'Manage SMS Settings' : 'Authorize SMS Updates'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {/* Scheduled Meetings & Consults */}
                     <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
                       <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
@@ -1340,6 +1410,32 @@ export default function ClientDashboard() {
                           <FileCheck size={20} style={{ color: 'var(--primary)' }} /> Service Log Summary
                         </h3>
                         <pre className="summary-text">{ticket.summary}</pre>
+                      </div>
+                    )}
+
+                    {/* Ticket Files & SMS Attachments */}
+                    {ticketFiles.length > 0 && (
+                      <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                        <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
+                          <Paperclip size={20} style={{ color: '#c084fc' }} /> Ticket Files &amp; Attachments ({ticketFiles.length})
+                        </h3>
+                        <div className="flex flex-wrap gap-2">
+                          {ticketFiles.map((f) => (
+                            <a
+                              key={f.id}
+                              href={f.storage_path}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="dev-badge blue"
+                              style={{ textDecoration: 'none', fontSize: '0.75rem' }}
+                            >
+                              <Paperclip size={12} /> {f.file_name}
+                              {(f.source === 'sms_inbound' || String(f.file_name || '').startsWith('sms_')) && (
+                                <span style={{ marginLeft: '0.35rem', color: '#6ee7b7', fontWeight: 700 }}>· SMS</span>
+                              )}
+                            </a>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1677,8 +1773,28 @@ export default function ClientDashboard() {
                       {messages.length === 0 && <p className="text-muted text-sm">No messages yet. Start the conversation.</p>}
                       {messages.map((msg) => (
                         <div key={msg.id} className={`message-bubble ${msg.isTech ? 'tech' : 'client'}`}>
-                          <div className="message-sender">{msg.sender} <span className="message-time">{msg.time}</span></div>
+                          <div className="message-sender">
+                            {msg.sender}
+                            {msg.channel === 'sms' && <span className="sms-chat-channel-pill">SMS</span>}
+                            <span className="message-time">{msg.time}</span>
+                          </div>
                           <div className="message-text">{msg.text}</div>
+                          {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {msg.attachments.map((att, aIdx) => (
+                                <a
+                                  key={`${att.url || att.fileName}-${aIdx}`}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="dev-badge blue"
+                                  style={{ textDecoration: 'none', fontSize: '0.7rem' }}
+                                >
+                                  <Paperclip size={11} /> {att.fileName || 'Attachment'}
+                                </a>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2002,6 +2118,17 @@ export default function ClientDashboard() {
                       <div><span className="text-muted block text-xs">Physical Address</span><strong>{profileForm.address || '—'}</strong></div>
                       <div><span className="text-muted block text-xs">SNAP / Medicaid</span><strong>{profileForm.snap_medicaid === 'yes' ? 'Yes' : profileForm.snap_medicaid === 'no' ? 'No' : 'Not Specified'}</strong></div>
                       <div><span className="text-muted block text-xs">Hardship Consideration</span><strong>{profileForm.hardship_financing ? 'Requested' : 'No'}</strong></div>
+                      <div>
+                        <span className="text-muted block text-xs">SMS / Text Updates</span>
+                        <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                          <strong style={{ color: clientProfile?.sms_authorized ? '#6ee7b7' : '#cbd5e1' }}>
+                            {clientProfile?.sms_authorized ? `Authorized (${clientProfile.sms_phone_e164 || profileForm.phone || 'Active'})` : 'Not Authorized'}
+                          </strong>
+                          <button type="button" className="slog-mini-btn" onClick={() => setShowSmsConsentModal(true)}>
+                            {clientProfile?.sms_authorized ? 'Manage' : 'Enable SMS'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                     {profileForm.hardship_financing && profileForm.hardship_details && (
                       <div className="client-hardship-box" style={{ marginTop: '0.75rem' }}>{profileForm.hardship_details}</div>
@@ -2325,9 +2452,27 @@ export default function ClientDashboard() {
               {messages.map((msg) => (
                 <div key={msg.id} className={`message-bubble ${msg.isTech ? 'tech' : 'client'}`}>
                   <div className="message-sender">
-                    {msg.sender} <span className="message-time">{msg.time}</span>
+                    {msg.sender}
+                    {msg.channel === 'sms' && <span className="sms-chat-channel-pill">SMS</span>}
+                    <span className="message-time">{msg.time}</span>
                   </div>
                   <div className="message-text">{msg.text}</div>
+                  {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {msg.attachments.map((att, aIdx) => (
+                        <a
+                          key={`${att.url || att.fileName}-${aIdx}`}
+                          href={att.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="dev-badge blue"
+                          style={{ textDecoration: 'none', fontSize: '0.7rem' }}
+                        >
+                          <Paperclip size={11} /> {att.fileName || 'Attachment'}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -2364,6 +2509,30 @@ export default function ClientDashboard() {
               }
             : null
         }
+      />
+
+      <SmsConsentModal
+        open={showSmsConsentModal}
+        mode="client-portal"
+        ticket={tickets.find((t) => t.id === selectedTicketId) || tickets[0] || null}
+        clientProfile={clientProfile}
+        initialPhone={clientProfile?.phone || tickets[0]?.phone || ''}
+        clientEmail={effectiveEmail}
+        clientName={allItems[0]?.name || 'Client'}
+        onClose={() => setShowSmsConsentModal(false)}
+        onSaved={async (res) => {
+          await loadData();
+          if (selectedTicketId) {
+            fetchTicketEvents(selectedTicketId)
+              .then((rows) => setTicketEvents(Array.isArray(rows) ? rows : []))
+              .catch(() => {});
+          }
+          setAuthSuccessNotice(
+            res?.authorized
+              ? `SMS/MMS updates authorized for ${res.phoneE164}.${publicSmsInfo.publicSmsNumber ? ` Text updates, photos, or docs anytime to ${publicSmsInfo.publicSmsNumber}.` : ''}`
+              : 'SMS/MMS updates have been turned off.'
+          );
+        }}
       />
     </div>
   );
