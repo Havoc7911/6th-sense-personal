@@ -14,6 +14,7 @@ import {
   Eye,
   Printer,
   Send,
+  Smartphone,
 } from 'lucide-react';
 import {
   calculateInvoiceTotals,
@@ -23,8 +24,10 @@ import {
 } from '../lib/invoiceSchedule';
 import { getTicketObjectives, getTicketResources } from '../lib/consultingSchema';
 import { formatJobType } from '../lib/formatJobType';
-import { generateInvoicePrint, sendSignedDocumentsEmail } from '../api/data';
+import { generateInvoicePrint, sendSignedDocumentsEmail, sendClientSmsUpdate } from '../api/data';
 import { generateConsultingActionPlanPrint } from '../lib/consultingExport';
+import { formatPhone } from '../lib/formatPhone';
+import { normalizePhoneE164, getTicketSmsConsent, SMS_CONSENT_DISCLOSURE_PORTAL } from '../lib/smsUtils';
 import './PortalComponents.css';
 
 export default function ClientAuthorizationModal({
@@ -52,9 +55,13 @@ export default function ClientAuthorizationModal({
   const isQuote = Boolean(!ticket && quote);
   const defaultName = String(target?.name || '').trim();
   const defaultEmail = String(target?.email || '').trim();
+  const defaultPhone = String(target?.phone || target?.raw?.phone || '').trim();
+  const existingSmsConsent = getTicketSmsConsent(target);
 
   const [signedBy, setSignedBy] = useState(defaultName);
   const [signerEmail, setSignerEmail] = useState(defaultEmail);
+  const [smsPhone, setSmsPhone] = useState(defaultPhone);
+  const [authorizeSms, setAuthorizeSms] = useState(Boolean(existingSmsConsent.authorized));
   const [signatureType, setSignatureType] = useState(isTechAssisted ? 'drawn' : 'typed'); // 'typed' | 'drawn'
   const [hasDrawnStroke, setHasDrawnStroke] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -69,15 +76,20 @@ export default function ClientAuthorizationModal({
   const [postEmailTo, setPostEmailTo] = useState(defaultEmail);
   const [sendingDocKind, setSendingDocKind] = useState('');
   const [postEmailStatus, setPostEmailStatus] = useState('');
+  const [sendingSmsCopy, setSendingSmsCopy] = useState(false);
 
   const canvasRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
     const initEmail = String(target?.email || '').trim();
+    const initPhone = String(target?.phone || target?.raw?.phone || '').trim();
+    const smsCur = getTicketSmsConsent(target);
     setSignedBy(String(target?.name || '').trim());
     setSignerEmail(initEmail);
     setPostEmailTo(initEmail);
+    setSmsPhone(formatPhone(initPhone) || initPhone);
+    setAuthorizeSms(Boolean(smsCur.authorized));
     setEmailSignedInvoice(Boolean(initEmail));
     setEmailSignedActionPlan(Boolean(initEmail));
     setSignatureType(isTechAssisted ? 'drawn' : 'typed');
@@ -90,6 +102,7 @@ export default function ClientAuthorizationModal({
     setCompletedResult(null);
     setSendingDocKind('');
     setPostEmailStatus('');
+    setSendingSmsCopy(false);
   }, [open, target?.id, isTechAssisted]);
 
   useEffect(() => {
@@ -216,6 +229,7 @@ export default function ClientAuthorizationModal({
     setSubmitting(true);
     try {
       const resolvedEmail = (signerEmail || defaultEmail || '').trim().toLowerCase();
+      const normalizedSmsPhone = normalizePhoneE164(smsPhone);
       const authPayload = {
         signedBy: signedBy.trim(),
         signedEmail: resolvedEmail,
@@ -228,6 +242,8 @@ export default function ClientAuthorizationModal({
         emailSignedInvoice: Boolean(emailSignedInvoice && resolvedEmail),
         emailSignedActionPlan: Boolean(emailSignedActionPlan && resolvedEmail),
         recipientEmail: resolvedEmail,
+        authorizeSms: Boolean(authorizeSms && normalizedSmsPhone),
+        smsPhone: normalizedSmsPhone || smsPhone.trim(),
         ...(isTechAssisted
           ? {
               source: 'tech-portal',
@@ -391,6 +407,46 @@ export default function ClientAuthorizationModal({
               {postEmailStatus && (
                 <div className="text-xs" style={{ color: postEmailStatus.startsWith('✔') ? '#6ee7b7' : '#fca5a5', marginTop: '0.35rem' }}>
                   {postEmailStatus}
+                </div>
+              )}
+              {isTechAssisted && getTicketSmsConsent(completedResult.ticket).authorized && (
+                <div style={{ marginTop: '0.65rem', paddingTop: '0.65rem', borderTop: '1px dashed rgba(191,219,254,0.16)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <span className="text-xs text-muted">
+                    <Smartphone size={12} style={{ verticalAlign: 'middle', marginRight: '0.3rem', color: '#6ee7b7' }} />
+                    SMS Authorized ({getTicketSmsConsent(completedResult.ticket).phoneDisplay})
+                  </span>
+                  <button
+                    type="button"
+                    className="button secondary small-btn"
+                    disabled={sendingSmsCopy}
+                    onClick={async () => {
+                      setSendingSmsCopy(true);
+                      setPostEmailStatus('');
+                      try {
+                        const signedDocs = completedResult.signedDocuments || [];
+                        const attachments = signedDocs
+                          .filter((d) => d?.url)
+                          .map((d) => ({ id: d.id, fileName: d.fileName, url: d.url }));
+                        const code = completedResult.ticket?.ticket_code || '';
+                        const res = await sendClientSmsUpdate({
+                          ticket: completedResult.ticket,
+                          toPhone: getTicketSmsConsent(completedResult.ticket).phoneE164,
+                          body: `[6th Sense${code ? ` · ${code}` : ''}] Thank you for authorizing service! Here are your signed documents:`,
+                          attachments,
+                          postToChat: true,
+                        });
+                        setPostEmailStatus(
+                          `✔ Signed document links ${res?.provider === 'logged' ? 'logged for SMS' : `sent via SMS to ${res?.to}`}.`
+                        );
+                      } catch (err) {
+                        setPostEmailStatus(`Could not send SMS: ${err?.message || 'Send failed'}`);
+                      } finally {
+                        setSendingSmsCopy(false);
+                      }
+                    }}
+                  >
+                    <Smartphone size={13} /> {sendingSmsCopy ? 'Texting...' : 'Text Signed Document Links via SMS'}
+                  </button>
                 </div>
               )}
             </div>
@@ -714,6 +770,38 @@ export default function ClientAuthorizationModal({
                 Email a signed copy of the <strong>Full Action Plan &amp; Step-by-Step Guide</strong>{signerEmail.trim() ? ` to ${signerEmail.trim()}` : ' (enter email above)'}
               </span>
             </label>
+          </div>
+
+          {/* Optional SMS/MMS Authorization */}
+          <div className="auth-consent-box" style={{ background: 'rgba(16, 185, 129, 0.06)', borderColor: 'rgba(52, 211, 153, 0.25)' }}>
+            <div className="text-xs font-bold" style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Smartphone size={13} /> Optional: SMS &amp; MMS Ticket Updates
+            </div>
+            <label className="auth-consent-row">
+              <input
+                type="checkbox"
+                checked={authorizeSms}
+                onChange={(e) => setAuthorizeSms(e.target.checked)}
+              />
+              <span>
+                Also authorize SMS/MMS updates, calendar invites (.ics), and file sharing to{' '}
+                <strong>{smsPhone || 'my mobile number'}</strong>.{' '}
+                <span className="text-muted" style={{ fontSize: '0.72rem' }}>({SMS_CONSENT_DISCLOSURE_PORTAL})</span>
+              </span>
+            </label>
+            {authorizeSms && (
+              <div className="form-group" style={{ marginBottom: 0, maxWidth: '280px' }}>
+                <label className="form-label text-xs" htmlFor="auth-sms-phone">Mobile Number for SMS</label>
+                <input
+                  id="auth-sms-phone"
+                  type="tel"
+                  className="form-input text-xs"
+                  placeholder="(724) 555-0199"
+                  value={smsPhone}
+                  onChange={(e) => setSmsPhone(formatPhone(e.target.value))}
+                />
+              </div>
+            )}
           </div>
 
           {/* Legal / Authorization Checkboxes */}
