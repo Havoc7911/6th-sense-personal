@@ -3,6 +3,7 @@ import {
   Target, Plus, Pencil, Trash2, CheckCircle, Circle, ChevronUp, ChevronDown,
   FileSpreadsheet, FileText, Download, Printer, Package, ExternalLink, Eye, EyeOff,
   User, Calendar, CornerDownRight, Bell, Sparkles, CalendarCheck, MessageSquare, Mail,
+  Paperclip, X,
 } from 'lucide-react';
 import {
   TECHNICIAN_NAME,
@@ -36,7 +37,7 @@ import {
   checkCalendarAvailability,
 } from '../lib/calendarUtils';
 import { generateStepByStepGuide } from '../lib/guideGenerator';
-import { sendAssignmentNotification, fetchAllScheduledMeetings } from '../api/data';
+import { sendAssignmentNotification, fetchAllScheduledMeetings, uploadTicketFile } from '../api/data';
 import './PortalComponents.css';
 
 function buildHierarchy(objectives = []) {
@@ -105,10 +106,13 @@ function AssigneeSelector({ value, onChange, clientName }) {
 export default function ConsultingObjectivesPanel({
   ticket,
   events = [],
+  ticketFiles = [],
   previousTickets = [],
   onSave,
   onUpdateNotificationPrefs,
   onChatMessageSent,
+  onFilesChanged = null,
+  onPreviewFile = null,
 }) {
   const objectives = useMemo(() => getTicketObjectives(ticket), [ticket]);
   const resources = useMemo(() => getTicketResources(ticket), [ticket]);
@@ -143,6 +147,7 @@ export default function ConsultingObjectivesPanel({
   const [editingResId, setEditingResId] = useState(null);
   const [resForm, setResForm] = useState(() => createResource({ assignedTo: clientName }));
   const [notifyOnResSave, setNotifyOnResSave] = useState(true);
+  const [uploadingResFile, setUploadingResFile] = useState(false);
 
   // Objective Due-Date Conflict Check state
   const [objCalCheck, setObjCalCheck] = useState(null);
@@ -442,6 +447,7 @@ export default function ConsultingObjectivesPanel({
       assignedTo: resolveAssigneeDisplay(resForm.assignedTo || clientName, clientName),
       contactOrLocation: String(resForm.contactOrLocation || '').trim(),
       notes: String(resForm.notes || '').trim(),
+      attachments: Array.isArray(resForm.attachments) ? resForm.attachments : [],
     };
     const nextResources = editingResId
       ? resources.map((r) => (r.id === editingResId ? cleaned : r))
@@ -482,6 +488,65 @@ export default function ConsultingObjectivesPanel({
     const cur = resForm.linkedObjectiveIds || [];
     const next = cur.includes(objId) ? cur.filter((x) => x !== objId) : [...cur, objId];
     setResForm({ ...resForm, linkedObjectiveIds: next });
+  };
+
+  const resAttachedFiles = Array.isArray(resForm.attachments) ? resForm.attachments : [];
+  const availableResFiles = (Array.isArray(ticketFiles) ? ticketFiles : []).filter(
+    (f) => !resAttachedFiles.some(
+      (a) =>
+        (a.id && f.id && String(a.id) === String(f.id)) ||
+        (a.url && (a.url === f.storage_path || a.url === f.url))
+    )
+  );
+
+  const handleCrossLinkResFile = (fileId) => {
+    if (!fileId) return;
+    const found = (ticketFiles || []).find((f) => String(f.id) === String(fileId));
+    if (!found) return;
+    const nextAtt = {
+      id: found.id,
+      fileName: found.file_name || found.name || 'Attachment',
+      url: found.storage_path || found.url || '',
+    };
+    setResForm((prev) => ({
+      ...prev,
+      attachments: [...(Array.isArray(prev.attachments) ? prev.attachments : []), nextAtt],
+    }));
+  };
+
+  const handleUploadResFiles = async (e) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    const targetTicketId = ticket?.id || ticket?.raw?.id;
+    if (!selectedFiles.length || !targetTicketId) return;
+    setUploadingResFile(true);
+    try {
+      const uploadedEntries = [];
+      for (const file of selectedFiles) {
+        const uploaded = await uploadTicketFile(targetTicketId, file);
+        uploadedEntries.push({
+          id: uploaded.id,
+          fileName: uploaded.file_name,
+          url: uploaded.storage_path,
+        });
+      }
+      setResForm((prev) => ({
+        ...prev,
+        attachments: [...(Array.isArray(prev.attachments) ? prev.attachments : []), ...uploadedEntries],
+      }));
+      if (onFilesChanged) await onFilesChanged();
+    } catch (err) {
+      alert(err?.message || 'Could not upload file to ticket');
+    } finally {
+      setUploadingResFile(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveResFile = (idx) => {
+    setResForm((prev) => ({
+      ...prev,
+      attachments: (Array.isArray(prev.attachments) ? prev.attachments : []).filter((_, i) => i !== idx),
+    }));
   };
 
   const toggleStepResourceLink = (resId) => {
@@ -1558,6 +1623,88 @@ export default function ConsultingObjectivesPanel({
             </div>
           )}
 
+          <div className="slog-attachments-box mt-3">
+            <label
+              className="form-label text-xs"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#38bdf8', fontWeight: 700, marginBottom: '0.45rem' }}
+            >
+              <Paperclip size={13} /> Files — Cross-link Ticket Files or Upload (Auto-added to Files Section)
+            </label>
+            <div className="slog-attachments-controls">
+              <select
+                className="form-input text-xs"
+                value=""
+                onChange={(e) => handleCrossLinkResFile(e.target.value)}
+                style={{ flex: '1 1 220px' }}
+              >
+                <option value="">
+                  {availableResFiles.length > 0
+                    ? '-- Cross-link existing ticket file --'
+                    : ticketFiles.length > 0
+                      ? 'All ticket files already linked'
+                      : 'No existing ticket files yet'}
+                </option>
+                {availableResFiles.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.file_name || f.name}
+                  </option>
+                ))}
+              </select>
+              <label
+                className="button secondary small-btn"
+                style={{
+                  cursor: uploadingResFile ? 'wait' : 'pointer',
+                  padding: '0.38rem 0.75rem',
+                  fontSize: '0.75rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                }}
+              >
+                <Paperclip size={13} />
+                {uploadingResFile ? 'Uploading...' : 'Upload & Attach File'}
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.xls,.xlsx,.csv,image/*"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleUploadResFiles}
+                  disabled={uploadingResFile}
+                />
+              </label>
+            </div>
+            {resAttachedFiles.length > 0 && (
+              <div className="slog-attachment-chips">
+                {resAttachedFiles.map((att, idx) => (
+                  <span key={`${att.id || att.fileName}-${idx}`} className="slog-attachment-chip">
+                    <Paperclip size={11} />
+                    {onPreviewFile ? (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewFile({ id: att.id, fileName: att.fileName, url: att.url })}
+                        style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', font: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                      >
+                        {att.fileName}
+                      </button>
+                    ) : att.url ? (
+                      <a href={att.url} target="_blank" rel="noreferrer">{att.fileName}</a>
+                    ) : (
+                      <span>{att.fileName}</span>
+                    )}
+                    <button
+                      type="button"
+                      className="slog-attachment-remove"
+                      onClick={() => handleRemoveResFile(idx)}
+                      title="Unlink file from this resource"
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="form-group mt-3" style={{ marginBottom: 0 }}>
             <label className="form-label text-xs">Notes / Preparation Instructions</label>
             <textarea
@@ -1580,8 +1727,8 @@ export default function ConsultingObjectivesPanel({
               <span>Notify via Ticket Chat &amp; Email</span>
             </label>
             <div className="flex gap-2">
-              <button type="submit" className="button small-btn" disabled={saving}>
-                {saving ? 'Saving...' : editingResId ? 'Update Resource' : 'Save Resource'}
+              <button type="submit" className="button small-btn" disabled={saving || uploadingResFile}>
+                {saving ? 'Saving...' : uploadingResFile ? 'Uploading file...' : editingResId ? 'Update Resource' : 'Save Resource'}
               </button>
               <button
                 type="button"
@@ -1687,6 +1834,30 @@ export default function ConsultingObjectivesPanel({
                     )}
 
                     {res.notes && <div className="res-notes">{res.notes}</div>}
+
+                    {Array.isArray(res.attachments) && res.attachments.length > 0 && (
+                      <div className="slog-attachment-chips" style={{ marginTop: '0.45rem' }}>
+                        {res.attachments.map((att, aIdx) => (
+                          <span key={`${att.id || att.fileName}-${aIdx}`} className="slog-attachment-chip">
+                            <Paperclip size={11} />
+                            {onPreviewFile ? (
+                              <button
+                                type="button"
+                                onClick={() => onPreviewFile({ id: att.id, fileName: att.fileName, url: att.url })}
+                                style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', font: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                                title={`Preview ${att.fileName}`}
+                              >
+                                {att.fileName}
+                              </button>
+                            ) : att.url ? (
+                              <a href={att.url} target="_blank" rel="noreferrer">{att.fileName}</a>
+                            ) : (
+                              <span>{att.fileName}</span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {linkedObjs.length > 0 && (
                       <div className="res-linked-objs">

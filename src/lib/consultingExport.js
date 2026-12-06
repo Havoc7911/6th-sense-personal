@@ -183,6 +183,8 @@ export function buildConsultingCsvString(ticket, rawObjectives = [], rawResource
 
   resources.forEach((res) => {
     const linkedObjCodes = getLinkedObjectiveCodesForResource(res, objById).join('; ');
+    const attNames = (res.attachments || []).map((a) => a.fileName).filter(Boolean).join('; ');
+    const notesWithFiles = [res.notes, attNames ? `Files: ${attNames}` : ''].filter(Boolean).join(' | ');
     rows.push([
       meta.ticketCode,
       meta.clientName,
@@ -202,7 +204,7 @@ export function buildConsultingCsvString(ticket, rawObjectives = [], rawResource
       linkedObjCodes,
       '',
       res.contactOrLocation,
-      res.notes,
+      notesWithFiles,
     ]);
   });
 
@@ -315,6 +317,8 @@ export function buildConsultingExcelXml(ticket, rawObjectives = [], rawResources
     buildSpreadsheetRow(resHeaders, 'Header'),
     ...resources.map((res) => {
       const linkedObjs = getLinkedObjectiveCodesForResource(res, objById).join(', ');
+      const attNames = (res.attachments || []).map((a) => a.fileName).filter(Boolean).join(', ');
+      const notesWithFiles = [res.notes, attNames ? `Files: ${attNames}` : ''].filter(Boolean).join(' | ');
       return buildSpreadsheetRow([
         res.code,
         res.name,
@@ -323,7 +327,7 @@ export function buildConsultingExcelXml(ticket, rawObjectives = [], rawResources
         linkedObjs,
         res.assignedTo,
         res.contactOrLocation,
-        res.notes,
+        notesWithFiles,
       ]);
     }),
   ].join('');
@@ -680,7 +684,8 @@ export function generateConsultingActionPlanPrint(
             ${resources
               .map((r) => {
                 const linkedCodes = getLinkedObjectiveCodesForResource(r, objById).join(', ');
-                const details = [r.contactOrLocation, r.notes].filter(Boolean).join(' — ');
+                const attNames = (r.attachments || []).map((a) => a.fileName).filter(Boolean).join(', ');
+                const details = [r.contactOrLocation, r.notes, attNames ? `Files: ${attNames}` : ''].filter(Boolean).join(' — ');
                 return `
                   <tr>
                     <td style="font-family:monospace; font-weight:700;">${escapeHtml(r.code)}</td>

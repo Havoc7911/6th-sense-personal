@@ -19,7 +19,7 @@ import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import { classifyFile, collectTicketAttachments } from '../lib/filePreviewUtils';
-import { getTicketNotificationPrefs } from '../lib/consultingSchema';
+import { getTicketNotificationPrefs, getTicketResources } from '../lib/consultingSchema';
 import {
   loadBusinessSettings,
   saveBusinessSettings,
@@ -3454,6 +3454,7 @@ export default function TechDashboard() {
                   <ConsultingObjectivesPanel
                     ticket={selectedTicket}
                     events={events}
+                    ticketFiles={files}
                     previousTickets={tickets.filter(
                       (t) =>
                         t.id !== selectedTicket.id &&
@@ -3462,6 +3463,8 @@ export default function TechDashboard() {
                     )}
                     onSave={handleSaveConsultingPlan}
                     onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
+                    onFilesChanged={() => fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {})}
+                    onPreviewFile={(fileObj) => setPreviewFile(fileObj)}
                     onChatMessageSent={(msgRow) => {
                       if (!msgRow) return;
                       const mapped = mapDbMessage(msgRow);
@@ -4081,7 +4084,9 @@ export default function TechDashboard() {
                     <div className="mt-2">
                       <p className="text-muted text-xs mb-2">Ticket Attachments (Click to Preview)</p>
                       <ul className="file-list">
-                         {files.length === 0 ? <li className="text-muted text-xs py-2">No files attached yet.</li> : files.map(f => {
+                         {files.length === 0 ? <li className="text-muted text-xs py-2">No files attached yet.</li> : (() => {
+                           const ticketResourcesList = getTicketResources(selectedTicket);
+                           return files.map(f => {
                            const fileUrl = f.storage_path || f.url;
                            const fileName = f.file_name || f.name || 'Attachment';
                            const info = classifyFile(fileName, fileUrl);
@@ -4091,6 +4096,13 @@ export default function TechDashboard() {
                              const inTrans = ev.metadata?.transcriptFile?.url && fileUrl && ev.metadata.transcriptFile.url === fileUrl;
                              return inAtts || inTrans;
                            }).length;
+                           const linkedResources = ticketResourcesList.filter((res) =>
+                             (res.attachments || []).some(
+                               (a) =>
+                                 (a.id && f.id && String(a.id) === String(f.id)) ||
+                                 (a.url && fileUrl && a.url === fileUrl)
+                             )
+                           );
                            const openPreview = () => setPreviewFile({ id: f.id, fileName, url: fileUrl });
                            return (
                              <li key={f.id} className="file-item file-item-rich">
@@ -4112,7 +4124,19 @@ export default function TechDashboard() {
                                    <span className="file-ext-badge">{info.label}</span>
                                  </span>
                                </button>
-                               <div className="flex items-center gap-1" style={{ flexShrink: 0 }}>
+                               <div className="flex items-center gap-1 flex-wrap" style={{ flexShrink: 0 }}>
+                                 {linkedResources.map((res) => (
+                                   <button
+                                     key={res.id}
+                                     type="button"
+                                     className="dev-badge blue"
+                                     style={{ cursor: 'pointer' }}
+                                     onClick={() => handleNavigateCrossLink('resources', res.id)}
+                                     title={`Linked to Required Resource ${res.code}: ${res.name}`}
+                                   >
+                                     <Link2 size={10} /> {res.code}
+                                   </button>
+                                 ))}
                                  {linkedCount > 0 && (
                                    <span className="dev-badge purple" title="Cross-linked in Service Progress Log">
                                      Log ×{linkedCount}
@@ -4132,7 +4156,8 @@ export default function TechDashboard() {
                                </div>
                              </li>
                            );
-                         })}
+                         });
+                         })()}
                       </ul>
                     </div>
                   </div>
@@ -4402,7 +4427,7 @@ export default function TechDashboard() {
       {previewFile && (
         <FilePreviewModal
           file={previewFile}
-          files={collectTicketAttachments(files, events)}
+          files={collectTicketAttachments(files, events, getTicketResources(selectedTicket))}
           onSelectFile={(f) => setPreviewFile(f)}
           onClose={() => setPreviewFile(null)}
         />

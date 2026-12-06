@@ -68,7 +68,7 @@ export function classifyFile(fileName = '', url = '') {
   };
 }
 
-export function collectTicketAttachments(ticketFiles = [], events = []) {
+export function collectTicketAttachments(ticketFiles = [], events = [], resources = []) {
   const map = new Map();
 
   const addFile = (entry) => {
@@ -95,6 +95,12 @@ export function collectTicketAttachments(ticketFiles = [], events = []) {
     }
     if (m.transcriptFile && (m.transcriptFile.url || m.transcriptFile.fileName)) {
       addFile(m.transcriptFile);
+    }
+  });
+
+  (Array.isArray(resources) ? resources : []).forEach((res) => {
+    if (Array.isArray(res?.attachments)) {
+      res.attachments.forEach((a) => addFile(a));
     }
   });
 

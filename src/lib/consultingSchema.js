@@ -216,6 +216,7 @@ export function createResource(overrides = {}, existing = []) {
     name: '',
     category: 'Document / ID',
     linkedObjectiveIds: [],
+    attachments: [],
     status: 'Needed',
     assignedTo: 'Client',
     contactOrLocation: '',
@@ -312,6 +313,15 @@ export function normalizeResources(rawList = []) {
     const code = String(raw.code || '').trim() || nextSequentialCode(normalized, 'RES');
     const category = RESOURCE_CATEGORIES.includes(raw.category) ? raw.category : 'Other';
     const status = RESOURCE_STATUSES.includes(raw.status) ? raw.status : 'Needed';
+    const attachments = Array.isArray(raw.attachments)
+      ? raw.attachments
+          .filter((a) => a && typeof a === 'object' && (a.fileName || a.file_name || a.name || a.url || a.storage_path))
+          .map((a, aIdx) => ({
+            id: a.id || `res_att_${idx}_${aIdx}`,
+            fileName: String(a.fileName || a.file_name || a.name || 'Attachment').trim(),
+            url: String(a.url || a.storage_path || '').trim(),
+          }))
+      : [];
     normalized.push({
       id: raw.id || `res_${idx + 1}`,
       code,
@@ -320,6 +330,7 @@ export function normalizeResources(rawList = []) {
       linkedObjectiveIds: Array.isArray(raw.linkedObjectiveIds)
         ? raw.linkedObjectiveIds.filter(Boolean).map(String)
         : [],
+      attachments,
       status,
       assignedTo: String(raw.assignedTo || 'Client'),
       contactOrLocation: String(raw.contactOrLocation || ''),

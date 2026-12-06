@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
@@ -1395,6 +1395,32 @@ export default function ClientDashboard() {
                                       </div>
                                     )}
                                     {r.notes && <div className="text-xs text-muted mt-1">{r.notes}</div>}
+                                    {Array.isArray(r.attachments) && r.attachments.length > 0 && (
+                                      <div className="flex flex-wrap gap-2 mt-2">
+                                        {r.attachments.map((att, aIdx) => (
+                                          att.url ? (
+                                            <a
+                                              key={`${att.id || att.fileName}-${aIdx}`}
+                                              href={att.url}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="dev-badge blue"
+                                              style={{ textDecoration: 'none', fontSize: '0.7rem' }}
+                                            >
+                                              <Paperclip size={11} /> {att.fileName}
+                                            </a>
+                                          ) : (
+                                            <span
+                                              key={`${att.id || att.fileName}-${aIdx}`}
+                                              className="dev-badge"
+                                              style={{ fontSize: '0.7rem' }}
+                                            >
+                                              <Paperclip size={11} /> {att.fileName}
+                                            </span>
+                                          )
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
