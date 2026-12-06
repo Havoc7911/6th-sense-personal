@@ -102,6 +102,15 @@ export function getTicketNotificationPrefs(ticket) {
     inTicketChat: rawPrefs.inTicketChat !== false,
     emailClientAuthorized: Boolean(rawPrefs.emailClientAuthorized),
     emailTech: rawPrefs.emailTech !== false,
+    smsClientAuthorized: Boolean(rawPrefs.smsClientAuthorized),
+    smsPhone: rawPrefs.smsPhone || '',
+    smsPhoneE164: rawPrefs.smsPhoneE164 || '',
+    smsConsentMethod: rawPrefs.smsConsentMethod || '',
+    smsConsentAt: rawPrefs.smsConsentAt || '',
+    smsConsentBy: rawPrefs.smsConsentBy || '',
+    smsOptedOut: Boolean(rawPrefs.smsOptedOut),
+    smsOptedOutAt: rawPrefs.smsOptedOutAt || '',
+    smsConsentNotes: rawPrefs.smsConsentNotes || '',
   };
 }
 

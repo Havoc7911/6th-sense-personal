@@ -503,6 +503,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientPortal', label: 'Post calendar event to Client Portal', type: 'checkbox', defaultValue: true },
+      { key: 'sendToClientSms', label: 'Send calendar invite (.ics) via SMS', type: 'checkbox', defaultValue: false },
       { key: 'notes', label: 'Discussion, Findings & Next Steps', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed goals and current setup\n  - Agreed on next steps' },
     ],
   },
@@ -618,6 +619,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientPortal', label: 'Post calendar event to Client Portal', type: 'checkbox', defaultValue: true },
+      { key: 'sendToClientSms', label: 'Send calendar invite (.ics) via SMS', type: 'checkbox', defaultValue: false },
       { key: 'notes', label: 'Meeting Notes & Decisions', type: 'textarea', spanFull: true, required: true, placeholder: '- Reviewed devices and signed intake' },
     ],
   },
@@ -892,7 +894,7 @@ export function buildReadableNote(eventType, metadata = {}) {
   } else {
     cfg.fields.forEach((f) => {
       if (f.type === 'textarea' || f.type === 'file') return;
-      if (['autoCreateCalendar', 'sendToClientEmail', 'sendToClientPortal'].includes(f.key)) return;
+      if (['autoCreateCalendar', 'sendToClientEmail', 'sendToClientPortal', 'sendToClientSms'].includes(f.key)) return;
       if (f.when && !f.when(metadata)) return;
       const val = metadata[f.key];
       if (val !== undefined && val !== null && val !== '' && val !== false) {
@@ -1256,6 +1258,9 @@ export function getMetadataChips(ev) {
     push('Agent', [m.agentType, m.agentRef].filter(Boolean).join(' • '));
     push('Other Parties', m.otherParties);
     push('Outcome', m.communicationSuccessful ? `Successful: ${m.communicationSuccessful}` : '');
+    if (m.direction) push('Direction', m.direction);
+    if (m.smsDeliveryStatus) push('SMS Status', m.smsDeliveryStatus);
+    if (m.linkedResourceCode) push('Linked Resource', m.linkedResourceCode);
   } else if (ev?.event_type === 'Advocacy') {
     if (m.formId) push('Form ID', m.formId);
     push('Auth Basis', m.authorizationBasis);
@@ -1270,7 +1275,7 @@ export function getMetadataChips(ev) {
     const cfg = getEventTypeConfig(ev?.event_type);
     cfg.fields.forEach((f) => {
       if (f.type === 'textarea' || f.type === 'file') return;
-      if (['autoCreateCalendar', 'sendToClientEmail', 'sendToClientPortal'].includes(f.key)) return;
+      if (['autoCreateCalendar', 'sendToClientEmail', 'sendToClientPortal', 'sendToClientSms'].includes(f.key)) return;
       if (f.when && !f.when(m)) return;
       if (['subject', 'topic', 'area', 'target', 'label', 'headline', 'issueResolved', 'recommendation', 'issueTitle', 'appName', 'partName', 'programOrPlan', 'authScope', 'meetingTitle'].includes(f.key)) {
         return;

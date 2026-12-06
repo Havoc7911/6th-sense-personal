@@ -68,7 +68,9 @@ create table if not exists public.messages (
   ticket_id uuid not null references public.tickets (id) on delete cascade,
   sender text not null,
   text text not null,
-  is_tech boolean not null default false
+  is_tech boolean not null default false,
+  channel text not null default 'portal',
+  attachments jsonb not null default '[]'::jsonb
 );
 
 create index if not exists tickets_email_lower_idx on public.tickets (lower(email));
@@ -160,7 +162,8 @@ create table if not exists public.ticket_files (
   created_at timestamptz not null default now(),
   ticket_id uuid not null references public.tickets (id) on delete cascade,
   file_name text not null,
-  storage_path text not null
+  storage_path text not null,
+  source text not null default 'portal'
 );
 
 create index if not exists ticket_files_ticket_id_idx on public.ticket_files (ticket_id);
@@ -212,6 +215,11 @@ create table if not exists public.client_profiles (
   child_info jsonb not null default '[]'::jsonb,
   devices jsonb not null default '[]'::jsonb,
   accounts jsonb not null default '[]'::jsonb,
+  sms_authorized boolean not null default false,
+  sms_phone_e164 text,
+  sms_consent_method text,
+  sms_consent_at timestamptz,
+  sms_opted_out_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -229,6 +237,81 @@ create policy "client_own_profile" on public.client_profiles for all
   using (lower(auth.jwt() ->> 'email') = lower(email))
   with check (lower(auth.jwt() ->> 'email') = lower(email));
 
+-- ─── Two-Way SMS & MMS Support ──────────────────────────────────────────────
+create table if not exists public.sms_consents (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  ticket_id uuid references public.tickets (id) on delete set null,
+  client_email text,
+  client_name text,
+  phone_raw text not null,
+  phone_e164 text not null,
+  status text not null check (status in ('opted_in', 'opted_out')),
+  consent_method text not null,
+  consent_disclosure text,
+  recorded_by text,
+  notes text,
+  user_agent text
+);
+
+create index if not exists sms_consents_phone_created_idx on public.sms_consents (phone_e164, created_at desc);
+create index if not exists sms_consents_ticket_created_idx on public.sms_consents (ticket_id, created_at desc);
+create index if not exists sms_consents_email_lower_idx on public.sms_consents (lower(client_email));
+alter table public.sms_consents enable row level security;
+
+drop policy if exists "admin_all_sms_consents" on public.sms_consents;
+create policy "admin_all_sms_consents" on public.sms_consents for all
+  using (auth.jwt() ->> 'email' = 'jmcc5271@gmail.com')
+  with check (auth.jwt() ->> 'email' = 'jmcc5271@gmail.com');
+
+drop policy if exists "client_view_own_sms_consents" on public.sms_consents;
+create policy "client_view_own_sms_consents" on public.sms_consents for select
+  using (lower(auth.jwt() ->> 'email') = lower(client_email));
+
+drop policy if exists "public_insert_sms_consents_intake" on public.sms_consents;
+create policy "public_insert_sms_consents_intake" on public.sms_consents for insert
+  with check (consent_method = 'intake_form');
+
+create table if not exists public.sms_messages (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  ticket_id uuid references public.tickets (id) on delete set null,
+  event_id uuid references public.ticket_events (id) on delete set null,
+  direction text not null check (direction in ('outbound', 'inbound')),
+  from_phone text not null,
+  to_phone text not null,
+  body text not null default '',
+  media_items jsonb not null default '[]'::jsonb,
+  has_ics boolean not null default false,
+  provider text not null default 'logged',
+  provider_sid text,
+  delivery_status text not null default 'queued',
+  error_message text,
+  metadata jsonb not null default '{}'::jsonb
+);
+
+create index if not exists sms_messages_ticket_created_idx on public.sms_messages (ticket_id, created_at desc);
+create index if not exists sms_messages_provider_sid_idx on public.sms_messages (provider_sid);
+create index if not exists sms_messages_from_created_idx on public.sms_messages (from_phone, created_at desc);
+create index if not exists sms_messages_to_created_idx on public.sms_messages (to_phone, created_at desc);
+alter table public.sms_messages enable row level security;
+
+drop policy if exists "admin_all_sms_messages" on public.sms_messages;
+create policy "admin_all_sms_messages" on public.sms_messages for all
+  using (auth.jwt() ->> 'email' = 'jmcc5271@gmail.com')
+  with check (auth.jwt() ->> 'email' = 'jmcc5271@gmail.com');
+
+drop policy if exists "client_view_own_sms_messages" on public.sms_messages;
+create policy "client_view_own_sms_messages" on public.sms_messages for select
+  using (
+    exists (
+      select 1 from public.tickets
+      where id = public.sms_messages.ticket_id
+      and lower(email) = lower(auth.jwt() ->> 'email')
+    )
+  );
+
 -- Realtime: broadcast inserts/updates/deletes to subscribed clients.
 alter publication supabase_realtime add table public.tickets;
 alter publication supabase_realtime add table public.messages;
@@ -243,5 +326,11 @@ begin
   exception when duplicate_object then null; end;
   begin
     alter publication supabase_realtime add table public.client_profiles;
+  exception when duplicate_object then null; end;
+  begin
+    alter publication supabase_realtime add table public.sms_messages;
+  exception when duplicate_object then null; end;
+  begin
+    alter publication supabase_realtime add table public.sms_consents;
   exception when duplicate_object then null; end;
 end $$;

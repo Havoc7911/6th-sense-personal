@@ -3,7 +3,7 @@ import {
   Clock, Calendar, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip, X,
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
   Sparkles, DollarSign, Search, Camera, Tag, RefreshCw, Smartphone, Monitor, HardDrive, FileText, MessageSquare, Cpu,
-  Download, ExternalLink, CalendarCheck, Eye, Copy, Check, Link2, Mail,
+  Download, ExternalLink, CalendarCheck, Eye, Copy, Check, Link2, Mail, Send, AlertTriangle, ShieldCheck,
 } from 'lucide-react';
 import {
   EVENT_TYPES,
@@ -45,21 +45,33 @@ import {
   buildCredentialDedupKey,
 } from '../lib/credentialSchema';
 import {
+  buildMeetingInterval,
+  buildGoogleCalendarUrl,
+  downloadMeetingIcs,
+} from '../lib/calendarUtils';
+import {
   insertTicketEvent,
   updateTicketEvent,
   deleteTicketEvent,
   uploadTicketFile,
   fetchAllScheduledMeetings,
   dispatchCalendarEventInvite,
+  sendClientSmsUpdate,
 } from '../api/data';
 import {
-  buildMeetingInterval,
-  buildGoogleCalendarUrl,
-  downloadMeetingIcs,
+  getTicketSmsConsent,
+  buildEventSmsDraft,
+  calculateSmsSegments,
+  isSensitiveEventType,
+  classifySmsAttachmentDelivery,
+} from '../lib/smsUtils';
+import {
   checkCalendarAvailability,
   loadCalendarSettings,
 } from '../lib/calendarUtils';
 import { classifyFile } from '../lib/filePreviewUtils';
+import SmsConsentModal from './SmsConsentModal';
+import SmsComposerModal from './SmsComposerModal';
 import './PortalComponents.css';
 
 function renderEventIcon(iconKey, size = 13) {
@@ -930,6 +942,107 @@ function DynamicFieldsForm({
   );
 }
 
+function SmsPreviewTray({
+  eventType,
+  meta,
+  ticket,
+  clientProfile,
+  customBody,
+  bodyDirty,
+  includeIcs,
+  onBodyChange,
+  onResetBody,
+  onIncludeIcsChange,
+  onOpenConsentModal,
+}) {
+  const consent = getTicketSmsConsent(ticket, clientProfile);
+  const autoDraft = useMemo(() => {
+    const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const code = ticket?.ticket_code || '';
+    const portalUrl = portalOrigin ? `${portalOrigin}/portal${code ? `?code=${encodeURIComponent(code)}` : ''}` : '';
+    return buildEventSmsDraft(eventType, meta, ticket, { portalUrl });
+  }, [eventType, meta, ticket]);
+
+  const effectiveBody = bodyDirty ? customBody : autoDraft;
+  const seg = calculateSmsSegments(effectiveBody);
+  const isScheduled = isScheduledEventType(eventType);
+  const isSensitive = isSensitiveEventType(eventType);
+  const attached = Array.isArray(meta?.attachments) ? meta.attachments : [];
+
+  return (
+    <div className="slog-sms-tray animate-fade-in">
+      <div className="slog-sms-tray-header">
+        <div className="text-xs font-bold" style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Smartphone size={13} /> SMS/MMS Update Preview
+          {consent.optedOut ? (
+            <span className="sms-badge-failed">Opted Out (STOP)</span>
+          ) : consent.authorized ? (
+            <span className="sms-badge-sent">To {consent.phoneDisplay || consent.phoneE164} ({consent.methodLabel})</span>
+          ) : (
+            <span className="dev-badge orange" style={{ fontSize: '0.65rem' }}>Consent Required</span>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+          {!consent.authorized && !consent.optedOut && onOpenConsentModal && (
+            <button type="button" className="slog-mini-btn" onClick={onOpenConsentModal}>
+              <ShieldCheck size={11} /> Record Verbal Consent
+            </button>
+          )}
+          {bodyDirty && (
+            <button type="button" className="slog-mini-btn" onClick={onResetBody}>
+              Reset Draft
+            </button>
+          )}
+          <span className="sms-segment-meta">
+            {seg.chars} chars · {seg.segments} {seg.encoding} seg{seg.segments === 1 ? '' : 's'}
+          </span>
+        </div>
+      </div>
+
+      {isSensitive && (
+        <div className="text-xs" style={{ color: '#fca5a5', padding: '0.35rem 0.55rem', borderRadius: '6px', background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(248,113,113,0.3)' }}>
+          <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: '0.3rem' }} />
+          Passwords, PINs, card numbers, and routing numbers are automatically excluded from SMS drafts.
+        </div>
+      )}
+
+      {!consent.authorized && !consent.optedOut && (
+        <div className="text-xs" style={{ color: '#fcd34d' }}>
+          Note: Client has not authorized SMS updates yet. Record verbal consent above before saving to dispatch SMS.
+        </div>
+      )}
+
+      <textarea
+        className="form-input text-xs"
+        rows={3}
+        value={effectiveBody}
+        onChange={(e) => onBodyChange(e.target.value)}
+        placeholder="SMS message to send when this log entry is saved..."
+      />
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', fontSize: '0.72rem', color: '#cbd5e1' }}>
+        {isScheduled && (
+          <label className="checkbox-label text-xs" style={{ gap: '0.35rem', marginBottom: 0 }}>
+            <input
+              type="checkbox"
+              checked={includeIcs}
+              onChange={(e) => onIncludeIcsChange(e.target.checked)}
+              style={{ width: '14px', height: '14px' }}
+            />
+            <span>Attach .ics calendar invite (MMS + link)</span>
+          </label>
+        )}
+        {attached.length > 0 && (
+          <span className="text-xs text-muted">
+            Attachments included:{' '}
+            {attached.map((a) => `${a.fileName} (${classifySmsAttachmentDelivery(a).mode.toUpperCase()})`).join(', ')}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ServiceLogPanel({
   ticket,
   events = [],
@@ -942,13 +1055,17 @@ export default function ServiceLogPanel({
   onPreviewFile = null,
   onNavigateCrossLink = null,
   onChatMessageSent = null,
+  onSmsConsentChanged = null,
+  onLinkFileToResource = null,
 }) {
   const [eventsOpen, setEventsOpen] = useState(true);
-  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'summary'
+  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'summary' | 'sms'
   const [filterType, setFilterType] = useState('ALL');
   const [copiedKey, setCopiedKey] = useState(null);
   const [calendarNotice, setCalendarNotice] = useState('');
   const [dispatchingEventId, setDispatchingEventId] = useState(null);
+  const [smsComposerTarget, setSmsComposerTarget] = useState(null);
+  const [showSmsConsentModal, setShowSmsConsentModal] = useState(false);
 
   // Add Composer State
   const [eventType, setEventType] = useState('Note');
@@ -956,6 +1073,10 @@ export default function ServiceLogPanel({
   const [includeInSummary, setIncludeInSummary] = useState(true);
   const [meta, setMeta] = useState(() => buildDefaultMeta('Note'));
   const [adding, setAdding] = useState(false);
+  const [sendSmsOnAdd, setSendSmsOnAdd] = useState(false);
+  const [addSmsBody, setAddSmsBody] = useState('');
+  const [addSmsBodyDirty, setAddSmsBodyDirty] = useState(false);
+  const [addSmsIncludeIcs, setAddSmsIncludeIcs] = useState(true);
 
   // Edit State
   const [editingId, setEditingId] = useState(null);
@@ -964,6 +1085,10 @@ export default function ServiceLogPanel({
   const [editIncludeInSummary, setEditIncludeInSummary] = useState(true);
   const [editMeta, setEditMeta] = useState({});
   const [updating, setUpdating] = useState(false);
+  const [sendSmsOnEdit, setSendSmsOnEdit] = useState(false);
+  const [editSmsBody, setEditSmsBody] = useState('');
+  const [editSmsBodyDirty, setEditSmsBodyDirty] = useState(false);
+  const [editSmsIncludeIcs, setEditSmsIncludeIcs] = useState(true);
 
   const knownAccounts = useMemo(
     () => collectKnownAccounts(ticket, events, clientProfile),
@@ -1101,6 +1226,67 @@ export default function ServiceLogPanel({
     }
   };
 
+  const buildScheduledIcsInfo = (type, m, evId = null) => {
+    if (!isScheduledEventType(type)) return { icsSpec: null, googleCalendarUrl: '' };
+    const resolvedDate = m.entryDate || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[0] : '');
+    const resolvedTime = m.entryTime || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[1]?.slice(0, 5) : '') || '09:00';
+    const iv = buildMeetingInterval(resolvedDate, resolvedTime, m.durationMinutes || 60);
+    if (!iv.isValid) return { icsSpec: null, googleCalendarUrl: '' };
+    const eventTitle = m.meetingTitle || m.topic || `6th Sense Personal ${type} — ${ticket?.client || ticket?.name || 'Client'}`;
+    return {
+      icsSpec: {
+        uid: evId ? `${String(type).toLowerCase()}-${evId}@6thsensepersonal` : undefined,
+        title: eventTitle,
+        start: iv.start,
+        end: iv.end,
+        location: m.location || '',
+        description: m.notes || '',
+        attendees: m.attendees || '',
+        attendeeEmail: ticket?.email || '',
+        meetingStatus: m.meetingStatus || 'Confirmed',
+      },
+      googleCalendarUrl: buildGoogleCalendarUrl({
+        title: `${eventTitle} (${m.meetingStatus || 'Confirmed'})`,
+        start: iv.start,
+        end: iv.end,
+        location: m.location || '',
+        description: m.notes || '',
+        attendees: m.attendees || '',
+      }),
+    };
+  };
+
+  const dispatchEventSmsFromComposer = async ({ type, m, evId, customBody, bodyDirty, includeIcs }) => {
+    const consent = getTicketSmsConsent(ticket, clientProfile);
+    if (!consent.authorized || consent.optedOut) {
+      return { skipped: true, reason: consent.optedOut ? 'Client opted out (STOP)' : 'Client SMS consent not authorized' };
+    }
+    const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const code = ticket?.ticket_code || '';
+    const portalUrl = portalOrigin ? `${portalOrigin}/portal${code ? `?code=${encodeURIComponent(code)}` : ''}` : '';
+    const finalBody = (bodyDirty && customBody.trim()) ? customBody.trim() : buildEventSmsDraft(type, m, ticket, { portalUrl });
+    const { icsSpec, googleCalendarUrl } = includeIcs ? buildScheduledIcsInfo(type, m, evId) : { icsSpec: null, googleCalendarUrl: '' };
+
+    const smsRes = await sendClientSmsUpdate({
+      ticket,
+      eventId: evId,
+      toPhone: consent.phoneE164,
+      body: finalBody,
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
+      icsSpec,
+      googleCalendarUrl,
+      postToChat: true,
+      updateEventMetadata: true,
+    });
+    if (smsRes?.chatMessage && onChatMessageSent) {
+      onChatMessageSent(smsRes.chatMessage);
+    }
+    if (smsRes?.icsFile && onFilesChanged) {
+      await onFilesChanged();
+    }
+    return smsRes;
+  };
+
   const handleAddEntry = async (e) => {
     e.preventDefault();
     if (!ticket?.id) return;
@@ -1118,9 +1304,10 @@ export default function ServiceLogPanel({
       return;
     }
 
+    const shouldSendSms = Boolean(sendSmsOnAdd || (isScheduledEventType(eventType) && cleanMeta.sendToClientSms));
     setAdding(true);
     try {
-      await insertTicketEvent(
+      const insertedEv = await insertTicketEvent(
         ticket.id,
         eventType,
         readableNote,
@@ -1133,12 +1320,35 @@ export default function ServiceLogPanel({
         await syncAccountToTicketAndProfile(eventType, cleanMeta);
       }
       if (isScheduledEventType(eventType)) {
-        await maybeDispatchScheduledEvent(eventType, cleanMeta);
+        await maybeDispatchScheduledEvent(eventType, { ...cleanMeta, sendToClientSms: false });
+      }
+      if (shouldSendSms && insertedEv?.id) {
+        try {
+          const smsRes = await dispatchEventSmsFromComposer({
+            type: eventType,
+            m: cleanMeta,
+            evId: insertedEv.id,
+            customBody: addSmsBody,
+            bodyDirty: addSmsBodyDirty,
+            includeIcs: isScheduledEventType(eventType) ? (addSmsIncludeIcs || Boolean(cleanMeta.sendToClientSms)) : false,
+          });
+          if (smsRes?.skipped) {
+            setCalendarNotice(`Log saved. SMS skipped: ${smsRes.reason}.`);
+          } else if (smsRes?.success) {
+            setCalendarNotice(`Log saved & SMS update ${smsRes.provider === 'logged' ? 'logged' : `sent to ${smsRes.to}`}.`);
+          }
+        } catch (smsErr) {
+          setCalendarNotice(`Log saved, but SMS dispatch failed: ${smsErr?.message || 'Unknown error'}`);
+        }
       }
 
       setMeta(buildDefaultMeta(eventType));
       setEventStatus('Successful');
       setIncludeInSummary(true);
+      setSendSmsOnAdd(false);
+      setAddSmsBody('');
+      setAddSmsBodyDirty(false);
+      setAddSmsIncludeIcs(true);
       if (onEventsChanged) await onEventsChanged();
     } catch (err) {
       alert(err.message || 'Failed to add service log entry');
@@ -1202,6 +1412,10 @@ export default function ServiceLogPanel({
         ...(existingMeta.links || {}),
       },
     });
+    setSendSmsOnEdit(false);
+    setEditSmsBody('');
+    setEditSmsBodyDirty(false);
+    setEditSmsIncludeIcs(true);
   };
 
   const handleSaveEdit = async (e, id) => {
@@ -1221,6 +1435,7 @@ export default function ServiceLogPanel({
       alert('Please enter note details.');
       return;
     }
+    const shouldSendSms = Boolean(sendSmsOnEdit || (isScheduledEventType(editType) && cleanedEditMeta.sendToClientSms));
     setUpdating(true);
     try {
       await updateTicketEvent(id, {
@@ -1235,10 +1450,30 @@ export default function ServiceLogPanel({
         await syncAccountToTicketAndProfile(editType, cleanedEditMeta);
       }
       if (isScheduledEventType(editType)) {
-        await maybeDispatchScheduledEvent(editType, cleanedEditMeta);
+        await maybeDispatchScheduledEvent(editType, { ...cleanedEditMeta, sendToClientSms: false });
+      }
+      if (shouldSendSms) {
+        try {
+          const smsRes = await dispatchEventSmsFromComposer({
+            type: editType,
+            m: cleanedEditMeta,
+            evId: id,
+            customBody: editSmsBody,
+            bodyDirty: editSmsBodyDirty,
+            includeIcs: isScheduledEventType(editType) ? (editSmsIncludeIcs || Boolean(cleanedEditMeta.sendToClientSms)) : false,
+          });
+          if (smsRes?.skipped) {
+            setCalendarNotice(`Changes saved. SMS skipped: ${smsRes.reason}.`);
+          } else if (smsRes?.success) {
+            setCalendarNotice(`Changes saved & SMS update ${smsRes.provider === 'logged' ? 'logged' : `sent to ${smsRes.to}`}.`);
+          }
+        } catch (smsErr) {
+          setCalendarNotice(`Changes saved, but SMS dispatch failed: ${smsErr?.message || 'Unknown error'}`);
+        }
       }
 
       setEditingId(null);
+      setSendSmsOnEdit(false);
       if (onEventsChanged) await onEventsChanged();
     } catch (err) {
       alert(err.message || 'Failed to update entry');
@@ -1257,8 +1492,12 @@ export default function ServiceLogPanel({
     }
   };
 
+  const isSmsRelatedEvent = (ev) =>
+    Boolean(ev?.metadata?.smsSent || ev?.metadata?.smsInbound || ev?.metadata?.contactMethod === 'SMS / Text');
+
   const filteredEvents = events.filter((ev) => {
     if (filterMode === 'summary' && !isEventIncludedInSummary(ev)) return false;
+    if (filterMode === 'sms' && !isSmsRelatedEvent(ev)) return false;
     if (filterType !== 'ALL' && ev.event_type !== filterType) return false;
     return true;
   });
@@ -1315,6 +1554,13 @@ export default function ServiceLogPanel({
                 onClick={() => setFilterMode('summary')}
               >
                 Summary Only ({events.filter(isEventIncludedInSummary).length})
+              </button>
+              <button
+                type="button"
+                className={`slog-pill-btn ${filterMode === 'sms' ? 'active' : ''}`}
+                onClick={() => setFilterMode('sms')}
+              >
+                SMS Updates ({events.filter(isSmsRelatedEvent).length})
               </button>
             </div>
             <select
@@ -1393,6 +1639,21 @@ export default function ServiceLogPanel({
                             />
                             <span>Include in Summary</span>
                           </label>
+                          <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#6ee7b7' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(sendSmsOnEdit || (isScheduledEventType(editType) && editMeta.sendToClientSms))}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setSendSmsOnEdit(checked);
+                                if (isScheduledEventType(editType)) {
+                                  setEditMeta({ ...editMeta, sendToClientSms: checked });
+                                }
+                              }}
+                              style={{ width: '15px', height: '15px' }}
+                            />
+                            <span>Send SMS Update</span>
+                          </label>
                         </div>
 
                         <DynamicFieldsForm
@@ -1411,6 +1672,28 @@ export default function ServiceLogPanel({
                           onFileUploaded={onFilesChanged}
                         />
 
+                        {(sendSmsOnEdit || (isScheduledEventType(editType) && editMeta.sendToClientSms)) && (
+                          <SmsPreviewTray
+                            eventType={editType}
+                            meta={editMeta}
+                            ticket={ticket}
+                            clientProfile={clientProfile}
+                            customBody={editSmsBody}
+                            bodyDirty={editSmsBodyDirty}
+                            includeIcs={editSmsIncludeIcs}
+                            onBodyChange={(val) => {
+                              setEditSmsBody(val);
+                              setEditSmsBodyDirty(true);
+                            }}
+                            onResetBody={() => {
+                              setEditSmsBody('');
+                              setEditSmsBodyDirty(false);
+                            }}
+                            onIncludeIcsChange={setEditSmsIncludeIcs}
+                            onOpenConsentModal={() => setShowSmsConsentModal(true)}
+                          />
+                        )}
+
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
                           <button type="submit" className="button small-btn" disabled={updating}>
                             {updating ? 'Saving...' : 'Save Changes'}
@@ -1428,7 +1711,12 @@ export default function ServiceLogPanel({
                 const chips = getMetadataChips(ev);
                 const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
                 const nonMetaKeys = Object.keys(ev.metadata || {}).filter(
-                  (k) => !['includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime', 'links'].includes(k)
+                  (k) => ![
+                    'includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime', 'links',
+                    'sendToClientSms', 'smsSent', 'smsInbound', 'smsDeliveryStatus', 'smsMessageId',
+                    'smsSid', 'smsProvider', 'smsSentAt', 'smsTo', 'smsFrom', 'smsHasIcs',
+                    'smsAttachmentCount', 'smsCustomBody', 'smsError', 'direction', 'linkedResourceCode',
+                  ].includes(k)
                 );
                 const bodyText = hasMetaNotes
                   ? ev.metadata.notes
@@ -1600,6 +1888,14 @@ export default function ServiceLogPanel({
                             >
                               <Mail size={11} /> {dispatchingEventId === ev.id ? 'Sending...' : 'Send to Email & Portal'}
                             </button>
+                            <button
+                              type="button"
+                              className="slog-mini-btn"
+                              onClick={() => setSmsComposerTarget({ event: ev, files: entryAttachments })}
+                              title="Send calendar invite (.ics) and details via SMS/MMS"
+                            >
+                              <Smartphone size={11} /> Send .ics via SMS
+                            </button>
                           </div>
                         );
                       })()}
@@ -1672,6 +1968,30 @@ export default function ServiceLogPanel({
                           {transcriptText}
                         </div>
                       )}
+
+                      {ev.metadata?.smsInbound && entryAttachments.length > 0 && onLinkFileToResource && getTicketResources(ticket).length > 0 && (
+                        <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                          <span className="text-xs text-muted">Link SMS attachment(s) to Resource:</span>
+                          <select
+                            className="form-input text-xs"
+                            style={{ width: 'auto', padding: '0.22rem 0.5rem' }}
+                            value=""
+                            onChange={async (e) => {
+                              const resId = e.target.value;
+                              if (!resId) return;
+                              await onLinkFileToResource(resId, entryAttachments);
+                              if (onEventsChanged) await onEventsChanged();
+                            }}
+                          >
+                            <option value="">-- Select Required Resource --</option>
+                            {getTicketResources(ticket).map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.code}: {r.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
 
                     {/* Right-side column: Status & Summary tags stacked ABOVE Action Buttons */}
@@ -1687,8 +2007,51 @@ export default function ServiceLogPanel({
                             📄 Summary
                           </span>
                         )}
+                        {ev.metadata?.smsInbound && (
+                          <span className="sms-badge-inbound" title={`Inbound SMS from ${ev.metadata?.smsFrom || ev.metadata?.contactTarget || ''}`}>
+                            📩 SMS Inbound
+                          </span>
+                        )}
+                        {ev.metadata?.smsSent && (() => {
+                          const ds = String(ev.metadata?.smsDeliveryStatus || 'sent').toLowerCase();
+                          const isFailed = ds === 'failed' || ds === 'undelivered';
+                          const label =
+                            ds === 'delivered'
+                              ? '📱 SMS Delivered'
+                              : ds === 'logged'
+                                ? '📱 SMS Logged'
+                                : isFailed
+                                  ? '⚠️ SMS Failed'
+                                  : '📱 SMS Sent';
+                          return (
+                            <span
+                              className={isFailed ? 'sms-badge-failed' : 'sms-badge-sent'}
+                              title={ev.metadata?.smsError || `Sent to ${ev.metadata?.smsTo || ''}`}
+                            >
+                              {label}
+                            </span>
+                          );
+                        })()}
+                        {ev.metadata?.smsHasIcs && (
+                          <span className="dev-badge purple" style={{ fontSize: '0.64rem' }}>
+                            📅 .ics SMS
+                          </span>
+                        )}
+                        {Number(ev.metadata?.smsAttachmentCount) > 0 && (
+                          <span className="dev-badge blue" style={{ fontSize: '0.64rem' }}>
+                            📎 MMS ×{ev.metadata.smsAttachmentCount}
+                          </span>
+                        )}
                       </div>
                       <div className="slog-aside-actions">
+                        <button
+                          type="button"
+                          onClick={() => setSmsComposerTarget({ event: ev, files: entryAttachments })}
+                          className="slog-icon-btn"
+                          title="Send this entry via SMS/MMS"
+                        >
+                          <Send size={13} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => startEdit(ev)}
@@ -1746,6 +2109,21 @@ export default function ServiceLogPanel({
                 />
                 <span>Include in Summary</span>
               </label>
+              <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#6ee7b7' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(sendSmsOnAdd || (isScheduledEventType(eventType) && meta.sendToClientSms))}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSendSmsOnAdd(checked);
+                    if (isScheduledEventType(eventType)) {
+                      setMeta({ ...meta, sendToClientSms: checked });
+                    }
+                  }}
+                  style={{ width: '15px', height: '15px' }}
+                />
+                <span>Send SMS Update</span>
+              </label>
             </div>
 
             <p className="text-muted text-xs" style={{ margin: '0 0 0.65rem 0' }}>
@@ -1767,6 +2145,28 @@ export default function ServiceLogPanel({
               onFileUploaded={onFilesChanged}
             />
 
+            {(sendSmsOnAdd || (isScheduledEventType(eventType) && meta.sendToClientSms)) && (
+              <SmsPreviewTray
+                eventType={eventType}
+                meta={meta}
+                ticket={ticket}
+                clientProfile={clientProfile}
+                customBody={addSmsBody}
+                bodyDirty={addSmsBodyDirty}
+                includeIcs={addSmsIncludeIcs}
+                onBodyChange={(val) => {
+                  setAddSmsBody(val);
+                  setAddSmsBodyDirty(true);
+                }}
+                onResetBody={() => {
+                  setAddSmsBody('');
+                  setAddSmsBodyDirty(false);
+                }}
+                onIncludeIcsChange={setAddSmsIncludeIcs}
+                onOpenConsentModal={() => setShowSmsConsentModal(true)}
+              />
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.85rem' }}>
               <button type="submit" className="button small-btn" disabled={adding} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                 <Plus size={14} />
@@ -1780,6 +2180,38 @@ export default function ServiceLogPanel({
           </form>
         </div>
       )}
+
+      <SmsComposerModal
+        open={Boolean(smsComposerTarget)}
+        ticket={ticket}
+        clientProfile={clientProfile}
+        initialEvent={smsComposerTarget?.event || null}
+        initialFiles={smsComposerTarget?.files || []}
+        ticketFiles={ticketFiles}
+        initialBody={smsComposerTarget?.initialBody || ''}
+        onClose={() => setSmsComposerTarget(null)}
+        onOpenConsentModal={() => setShowSmsConsentModal(true)}
+        onSent={async (res) => {
+          setCalendarNotice(
+            `SMS update ${res?.provider === 'logged' ? 'logged' : `sent to ${res?.to || 'client'}`}.`
+          );
+          if (res?.chatMessage && onChatMessageSent) onChatMessageSent(res.chatMessage);
+          if (res?.icsFile && onFilesChanged) await onFilesChanged();
+          if (onEventsChanged) await onEventsChanged();
+        }}
+      />
+
+      <SmsConsentModal
+        open={showSmsConsentModal}
+        mode="tech-verbal"
+        ticket={ticket}
+        clientProfile={clientProfile}
+        onClose={() => setShowSmsConsentModal(false)}
+        onSaved={async (res) => {
+          if (onSmsConsentChanged) await onSmsConsentChanged(res);
+          if (onEventsChanged) await onEventsChanged();
+        }}
+      />
     </div>
   );
 }

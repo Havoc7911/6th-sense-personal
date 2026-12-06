@@ -53,6 +53,13 @@ import {
   computeRetainerAmount,
   computeMilestoneBreakdown,
 } from '../lib/invoiceSchedule';
+import {
+  normalizePhoneE164,
+  SMS_CONSENT_DISCLOSURE_PORTAL,
+  SMS_CONSENT_DISCLOSURE_VERBAL,
+  buildWelcomeSmsText,
+  buildEventSmsDraft,
+} from '../lib/smsUtils';
 
 function isMissingColumnError(err, colNames = []) {
   const code = String(err?.code || '');
@@ -273,6 +280,23 @@ export async function convertQuoteToTicket(quote, ticketCode, authInput = null) 
   } catch (e) { console.error('Failed to log authorization', e); }
 
   if (isPortalSigned) {
+    if (authInput?.authorizeSms && (authInput?.smsPhone || quote.phone)) {
+      try {
+        await recordSmsConsent({
+          ticketId: ticket.id,
+          clientEmail: signedEmail || quote.email,
+          clientName: signedBy || quote.name,
+          phone: authInput.smsPhone || quote.phone,
+          authorized: true,
+          consentMethod: isTechAssisted ? 'in_person_signed' : 'client_portal',
+          recordedBy: isTechAssisted ? 'Technician' : (signedEmail || signedBy),
+          sendWelcomeSms: true,
+          isTech: isTechAssisted,
+        });
+      } catch (smsErr) {
+        console.warn('Could not record SMS consent during quote authorization:', smsErr);
+      }
+    }
     const archiveRes = await archiveAndEmailSignedAuthorizationDocs({
       ticket,
       authorization: clientAuthorization,
@@ -644,6 +668,25 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
   if (archiveRes.ticket) updatedTicket = archiveRes.ticket;
   if (archiveRes.event) createdEvent = archiveRes.event;
 
+  if (authInput?.authorizeSms && (authInput?.smsPhone || updatedTicket?.phone || currentTicket?.phone)) {
+    try {
+      const smsRes = await recordSmsConsent({
+        ticketId,
+        clientEmail: signedEmail || updatedTicket?.email || currentTicket?.email,
+        clientName: signedBy,
+        phone: authInput.smsPhone || updatedTicket?.phone || currentTicket?.phone,
+        authorized: true,
+        consentMethod: isTechAssisted ? 'in_person_signed' : 'client_portal',
+        recordedBy: isTechAssisted ? 'Technician' : (signedEmail || signedBy),
+        sendWelcomeSms: true,
+        isTech: isTechAssisted,
+      });
+      if (smsRes?.ticket) updatedTicket = smsRes.ticket;
+    } catch (smsErr) {
+      console.warn('Could not record SMS consent during authorization:', smsErr);
+    }
+  }
+
   if (!authInput?.skipTechNotify && !isTechAssisted) {
     notifyTech({
       type: 'authorization',
@@ -987,18 +1030,23 @@ export async function fetchMessages(ticketId) {
   return data || [];
 }
 
-export async function insertMessage({ ticketId, sender, text, isTech }) {
+export async function insertMessage({ ticketId, sender, text, isTech, channel = 'portal', attachments = [] }) {
   const sb = assertSupabase();
-  const { data, error } = await sb
-    .from('messages')
-    .insert({
-      ticket_id: ticketId,
-      sender,
-      text,
-      is_tech: isTech,
-    })
-    .select()
-    .single();
+  const baseRow = {
+    ticket_id: ticketId,
+    sender,
+    text,
+    is_tech: isTech,
+  };
+  const fullRow = {
+    ...baseRow,
+    channel: channel || 'portal',
+    attachments: Array.isArray(attachments) ? attachments : [],
+  };
+  let { data, error } = await sb.from('messages').insert(fullRow).select().single();
+  if (error && isMissingColumnError(error, ['channel', 'attachments'])) {
+    ({ data, error } = await sb.from('messages').insert(baseRow).select().single());
+  }
   if (error) throw error;
   if (!isTech) {
     notifyTech({
@@ -1023,12 +1071,15 @@ export async function sendAssignmentNotification({
   assigneeName = 'Jonathan McCulley',
   clientName = '',
   clientEmail = '',
+  clientPhone = '',
   clientEmailAuthorized = false,
+  clientSmsAuthorized = false,
   inTicketChat = true,
   techEmail = 'jmcc5271@gmail.com',
 }) {
   let chatMessage = null;
   let emailResult = null;
+  let smsResult = null;
 
   const typeLabel = itemType === 'resource' ? 'Required Resource' : itemType === 'step' ? 'Action Step' : 'Objective';
   const duePart = dueDate ? ` (Target Date: ${dueDate})` : '';
@@ -1073,15 +1124,36 @@ export async function sendAssignmentNotification({
     console.warn('Could not dispatch email assignment notification:', err);
   }
 
-  return { chatMessage, emailResult };
+  if (
+    (assigneeRole === 'client' || assigneeRole === 'joint') &&
+    clientSmsAuthorized &&
+    clientPhone &&
+    ticketId
+  ) {
+    try {
+      const smsBody = `[6th Sense${ticketCode ? ` · ${ticketCode}` : ''}] ${typeLabel} Assigned${itemCode ? ` (${itemCode})` : ''}: ${itemTitle}${duePart}${details ? `\n${details.slice(0, 140)}` : ''}`;
+      smsResult = await sendClientSmsUpdate({
+        ticket: { id: ticketId, ticket_code: ticketCode, phone: clientPhone, name: clientName },
+        toPhone: clientPhone,
+        body: smsBody,
+        postToChat: false,
+      });
+    } catch (smsErr) {
+      console.warn('Could not dispatch SMS assignment notification:', smsErr);
+    }
+  }
+
+  return { chatMessage, emailResult, smsResult };
 }
 
 /**
  * Automatically builds calendar artifacts (.ics + Google Calendar link) for a Meeting or Consult
- * event and dispatches notifications to the Client Portal thread and/or Client Email.
+ * event and dispatches notifications to the Client Portal thread, Client Email, and/or Client SMS.
  */
 export async function dispatchCalendarEventInvite({
   ticketId,
+  eventId = null,
+  ticket = null,
   ticketCode = '',
   eventType = 'Meeting',
   title = '',
@@ -1095,11 +1167,14 @@ export async function dispatchCalendarEventInvite({
   notes = '',
   clientName = '',
   clientEmail = '',
+  clientPhone = '',
   sendToClientEmail = true,
   sendToClientPortal = true,
+  sendToClientSms = false,
 }) {
   let chatMessage = null;
   let emailResult = null;
+  let smsResult = null;
 
   const eventTitle = title || `${eventType}${ticketCode ? ` — ${ticketCode}` : ''}`;
   const interval = entryDate
@@ -1125,8 +1200,8 @@ export async function dispatchCalendarEventInvite({
       })
     : '';
 
-  const icsContent = interval
-    ? buildIcsContent({
+  const icsSpec = interval
+    ? {
         uid: `${ticketCode || 'ticket'}-${entryDate}-${String(entryTime || '0900').replace(/[^0-9]/g, '')}@6thsensepersonal`,
         title: eventTitle,
         start: interval.start,
@@ -1136,8 +1211,10 @@ export async function dispatchCalendarEventInvite({
         attendees,
         attendeeEmail: clientEmail || '',
         meetingStatus,
-      })
-    : '';
+      }
+    : null;
+
+  const icsContent = icsSpec ? buildIcsContent(icsSpec) : '';
 
   const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const portalUrl = portalOrigin
@@ -1199,9 +1276,42 @@ export async function dispatchCalendarEventInvite({
     }
   }
 
+  if (sendToClientSms && (clientPhone || ticket?.phone) && ticketId) {
+    try {
+      const smsBody = buildEventSmsDraft(
+        eventType,
+        {
+          meetingTitle: eventTitle,
+          topic: eventTitle,
+          entryDate,
+          entryTime,
+          durationMinutes,
+          meetingStatus,
+          location,
+          notes,
+        },
+        ticket || { id: ticketId, ticket_code: ticketCode, name: clientName, phone: clientPhone }
+      );
+      smsResult = await sendClientSmsUpdate({
+        ticket: ticket || { id: ticketId, ticket_code: ticketCode, name: clientName, phone: clientPhone },
+        eventId,
+        toPhone: clientPhone || ticket?.phone || '',
+        body: smsBody,
+        icsSpec,
+        icsFilename: `${String(eventType).toLowerCase()}-${ticketCode || 'event'}.ics`,
+        googleCalendarUrl,
+        postToChat: false,
+      });
+    } catch (smsErr) {
+      console.warn('Could not send calendar invite SMS:', smsErr);
+      smsResult = { success: false, error: smsErr?.message || 'SMS error' };
+    }
+  }
+
   return {
     chatMessage,
     emailResult,
+    smsResult,
     googleCalendarUrl,
     hasIcs: Boolean(icsContent),
   };
@@ -1300,6 +1410,27 @@ export function subscribeTicketEvents(ticketId, onChange) {
         event: '*',
         schema: 'public',
         table: 'ticket_events',
+        filter: `ticket_id=eq.${ticketId}`,
+      },
+      onChange
+    )
+    .subscribe();
+  return () => {
+    sb.removeChannel(channel);
+  };
+}
+
+export function subscribeTicketFiles(ticketId, onChange) {
+  const sb = getSupabase();
+  if (!sb || !ticketId) return () => {};
+  const channel = sb
+    .channel(`public:ticket_files:${ticketId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'ticket_files',
         filter: `ticket_id=eq.${ticketId}`,
       },
       onChange
@@ -2744,5 +2875,451 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
 }
+
+// ─── Two-Way SMS & MMS Helpers ─────────────────────────────────────────────
+
+export async function getTechAccessToken() {
+  const sb = getSupabase();
+  if (!sb) return '';
+  try {
+    const { data } = await sb.auth.getSession();
+    return data?.session?.access_token || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function fetchPublicSmsInfo() {
+  try {
+    const resp = await fetch('/api/sms-consent?publicInfo=1');
+    if (!resp.ok) return { configured: false, publicSmsNumber: '', publicSmsNumberE164: '' };
+    return await resp.json();
+  } catch {
+    return { configured: false, publicSmsNumber: '', publicSmsNumberE164: '' };
+  }
+}
+
+export async function fetchSmsIntegrationHealth() {
+  const token = await getTechAccessToken();
+  const resp = await fetch('/api/sms-consent?health=1', {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const payload = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(payload?.error || `HTTP ${resp.status}`);
+  }
+  return payload.health || null;
+}
+
+export async function recordSmsConsent({
+  ticketId = null,
+  clientEmail = '',
+  clientName = '',
+  phone = '',
+  authorized = true,
+  consentMethod = 'client_portal',
+  notes = '',
+  recordedBy = '',
+  sendWelcomeSms = true,
+  isTech = false,
+} = {}) {
+  const sb = assertSupabase();
+  const phoneE164 = normalizePhoneE164(phone);
+  if (!phoneE164) {
+    throw new Error('Please enter a valid 10-digit US or international phone number.');
+  }
+
+  const cleanEmail = String(clientEmail || '').trim().toLowerCase();
+  const disclosure =
+    consentMethod === 'in_person_verbal' || consentMethod === 'in_person_signed'
+      ? SMS_CONSENT_DISCLOSURE_VERBAL
+      : SMS_CONSENT_DISCLOSURE_PORTAL;
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 140) : '';
+  const nowIso = new Date().toISOString();
+
+  let result = { ticket: null, event: null, consent: null, welcomeSmsResult: null };
+
+  if (!isTech) {
+    // Client Portal path: use SECURITY DEFINER RPC (works for both magic-link and email-gate users)
+    const { data: rpcData, error: rpcErr } = await sb.rpc('set_client_sms_consent', {
+      p_client_email: cleanEmail,
+      p_phone_raw: String(phone || phoneE164).trim(),
+      p_phone_e164: phoneE164,
+      p_ticket_id: ticketId || null,
+      p_authorized: Boolean(authorized),
+      p_consent_method: consentMethod || 'client_portal',
+      p_consent_disclosure: disclosure,
+      p_recorded_by: recordedBy || cleanEmail || clientName || 'Client',
+      p_notes: notes || null,
+      p_user_agent: userAgent,
+    });
+
+    if (rpcErr) {
+      // Fallback for un-migrated DB if RLS allows direct ticket update
+      if (ticketId && isMissingTableError(rpcErr, 'set_client_sms_consent')) {
+        const { data: curT } = await sb.from('tickets').select('*').eq('id', ticketId).maybeSingle();
+        if (curT) {
+          const nextIntake = {
+            ...(curT.intake || {}),
+            notificationPrefs: {
+              ...(curT.intake?.notificationPrefs || {}),
+              smsClientAuthorized: Boolean(authorized),
+              smsPhone: String(phone || phoneE164).trim(),
+              smsPhoneE164: phoneE164,
+              smsConsentMethod: consentMethod,
+              smsConsentAt: authorized ? nowIso : (curT.intake?.notificationPrefs?.smsConsentAt || null),
+              smsOptedOut: !authorized,
+              smsOptedOutAt: authorized ? null : nowIso,
+            },
+          };
+          const { data: updT } = await sb
+            .from('tickets')
+            .update({ intake: nextIntake })
+            .eq('id', ticketId)
+            .select()
+            .single();
+          result.ticket = updT || null;
+        }
+      } else {
+        throw rpcErr;
+      }
+    } else if (rpcData) {
+      result.ticket = rpcData.ticket || null;
+      result.event = rpcData.event || null;
+      result.consent = rpcData.consent || null;
+    }
+
+    if (authorized && sendWelcomeSms && cleanEmail) {
+      try {
+        const wResp = await fetch('/api/sms-consent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ticketId: result.ticket?.id || ticketId || null,
+            ticketCode: result.ticket?.ticket_code || '',
+            clientEmail: cleanEmail,
+            phone: phoneE164,
+          }),
+        });
+        if (wResp.ok) {
+          result.welcomeSmsResult = await wResp.json();
+        }
+      } catch (wErr) {
+        console.warn('Could not dispatch welcome confirmation SMS:', wErr);
+      }
+    }
+
+    return result;
+  }
+
+  // Tech Dashboard path: update ticket, profile, sms_consents, and log Client Authorization event
+  if (ticketId) {
+    const { data: curT, error: curErr } = await sb.from('tickets').select('*').eq('id', ticketId).maybeSingle();
+    if (curErr) throw curErr;
+    if (curT) {
+      const existingIntake = curT.intake && typeof curT.intake === 'object' ? curT.intake : {};
+      const existingPrefs = existingIntake.notificationPrefs || {};
+      const nextPrefs = {
+        ...existingPrefs,
+        smsClientAuthorized: Boolean(authorized),
+        smsPhone: String(phone || phoneE164).trim(),
+        smsPhoneE164: phoneE164,
+        smsConsentMethod: consentMethod || (authorized ? 'in_person_verbal' : 'tech_revoked'),
+        smsConsentBy: recordedBy || 'Jonathan McCulley',
+        smsConsentDisclosure: disclosure,
+        smsConsentNotes: notes || '',
+        smsOptedOut: !authorized,
+        ...(authorized ? { smsConsentAt: nowIso, smsOptedOutAt: null } : { smsOptedOutAt: nowIso }),
+      };
+      const { data: updT, error: updErr } = await sb
+        .from('tickets')
+        .update({
+          intake: {
+            ...existingIntake,
+            notificationPrefs: nextPrefs,
+          },
+        })
+        .eq('id', ticketId)
+        .select()
+        .single();
+      if (updErr) throw updErr;
+      result.ticket = updT;
+    }
+  }
+
+  if (cleanEmail) {
+    try {
+      await sb
+        .from('client_profiles')
+        .update({
+          sms_authorized: Boolean(authorized),
+          sms_phone_e164: phoneE164,
+          sms_consent_method: consentMethod,
+          ...(authorized ? { sms_consent_at: nowIso, sms_opted_out_at: null } : { sms_opted_out_at: nowIso }),
+          updated_at: nowIso,
+        })
+        .ilike('email', cleanEmail);
+    } catch {
+      // non-fatal if client_profiles row or columns don't exist yet
+    }
+  }
+
+  try {
+    const { data: cData } = await sb
+      .from('sms_consents')
+      .insert({
+        ticket_id: ticketId || null,
+        client_email: cleanEmail || null,
+        client_name: clientName || result.ticket?.name || null,
+        phone_raw: String(phone || phoneE164).trim(),
+        phone_e164: phoneE164,
+        status: authorized ? 'opted_in' : 'opted_out',
+        consent_method: consentMethod || (authorized ? 'in_person_verbal' : 'tech_revoked'),
+        consent_disclosure: disclosure,
+        recorded_by: recordedBy || 'Jonathan McCulley',
+        notes: notes || null,
+        user_agent: userAgent,
+      })
+      .select()
+      .single();
+    result.consent = cData || null;
+  } catch (cErr) {
+    if (!isMissingTableError(cErr, 'sms_consents')) {
+      console.warn('Could not insert sms_consents row:', cErr);
+    }
+  }
+
+  if (ticketId) {
+    const now = new Date();
+    const evMeta = {
+      entryDate: getCurrentLocalDate(now),
+      entryTime: getCurrentLocalTime(now),
+      authScope: authorized ? 'SMS/MMS Client Updates' : 'SMS/MMS Client Updates Revoked',
+      authMethod: consentMethod === 'in_person_verbal' ? 'Verbal / Phone' : 'Portal Approval',
+      partiesPresent: [clientName || result.ticket?.name, recordedBy || 'Jonathan McCulley'].filter(Boolean).join(', '),
+      smsConsentStatus: authorized ? 'opted_in' : 'opted_out',
+      smsConsentMethod: consentMethod,
+      smsPhoneE164: phoneE164,
+      notes: [
+        authorized
+          ? `- Client gave ${consentMethod === 'in_person_verbal' ? 'in-person verbal' : 'digital'} consent for SMS/MMS updates to ${phoneE164}`
+          : `- SMS/MMS client updates revoked for ${phoneE164}`,
+        notes ? `- Details: ${notes}` : '',
+      ].filter(Boolean).join('\n'),
+      includeInSummary: false,
+    };
+    try {
+      const evNote = buildReadableNote('Client Authorization', evMeta);
+      result.event = await insertTicketEvent(ticketId, 'Client Authorization', evNote, 'Successful', evMeta, false);
+    } catch (evErr) {
+      console.warn('Could not log SMS authorization event:', evErr);
+    }
+  }
+
+  if (authorized && sendWelcomeSms) {
+    try {
+      const welcomeBody = buildWelcomeSmsText({
+        ticketCode: result.ticket?.ticket_code || '',
+      });
+      result.welcomeSmsResult = await sendClientSmsUpdate({
+        ticket: result.ticket || { id: ticketId, phone: phoneE164 },
+        toPhone: phoneE164,
+        body: welcomeBody,
+        postToChat: false,
+      });
+    } catch (wErr) {
+      console.warn('Could not send welcome confirmation SMS:', wErr);
+    }
+  }
+
+  return result;
+}
+
+export async function sendClientSmsUpdate({
+  ticket = null,
+  eventId = null,
+  toPhone = '',
+  body = '',
+  attachments = [],
+  icsSpec = null,
+  icsFilename = '',
+  googleCalendarUrl = '',
+  postToChat = true,
+  updateEventMetadata = true,
+  testMode = false,
+} = {}) {
+  const token = await getTechAccessToken();
+  const icsContent = icsSpec ? buildIcsContent(icsSpec) : '';
+  const resolvedIcsFilename =
+    icsFilename ||
+    `${String(icsSpec?.title || 'event')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'event'}.ics`;
+
+  const resp = await fetch('/api/send-sms', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      ticketId: ticket?.id || null,
+      eventId: eventId || null,
+      toPhone: toPhone || ticket?.raw?.phone || ticket?.phone || '',
+      body,
+      attachments,
+      icsContent,
+      icsFilename: resolvedIcsFilename,
+      googleCalendarUrl,
+      postToChat,
+      updateEventMetadata,
+      testMode,
+    }),
+  });
+
+  const payload = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(payload?.error || `Failed to send SMS (HTTP ${resp.status})`);
+  }
+  return payload;
+}
+
+export async function fetchTicketSmsMessages(ticketId) {
+  if (!ticketId) return [];
+  const sb = assertSupabase();
+  const { data, error } = await sb
+    .from('sms_messages')
+    .select('*')
+    .eq('ticket_id', ticketId)
+    .order('created_at', { ascending: true });
+  if (error) {
+    if (isMissingTableError(error, 'sms_messages')) return [];
+    throw error;
+  }
+  return data || [];
+}
+
+export function subscribeSmsMessages(ticketId, onChange) {
+  const sb = getSupabase();
+  if (!sb || !ticketId) return () => {};
+  const channel = sb
+    .channel(`public:sms_messages:${ticketId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'sms_messages',
+        filter: `ticket_id=eq.${ticketId}`,
+      },
+      onChange
+    )
+    .subscribe();
+  return () => {
+    sb.removeChannel(channel);
+  };
+}
+
+export async function fetchUnmatchedSmsMessages() {
+  const sb = assertSupabase();
+  const { data, error } = await sb
+    .from('sms_messages')
+    .select('*')
+    .is('ticket_id', null)
+    .eq('direction', 'inbound')
+    .order('created_at', { ascending: false })
+    .limit(20);
+  if (error) {
+    if (isMissingTableError(error, 'sms_messages')) return [];
+    throw error;
+  }
+  return data || [];
+}
+
+export async function assignUnmatchedSmsToTicket(smsRecord, ticket) {
+  if (!smsRecord?.id || !ticket?.id) return null;
+  const sb = assertSupabase();
+  const mediaItems = Array.isArray(smsRecord.media_items) ? smsRecord.media_items : [];
+  const insertedFiles = [];
+
+  for (const m of mediaItems) {
+    if (!m?.url) continue;
+    try {
+      let fileRes = await sb
+        .from('ticket_files')
+        .insert({
+          ticket_id: ticket.id,
+          file_name: m.fileName || 'sms_attachment',
+          storage_path: m.url,
+          source: 'sms_inbound',
+        })
+        .select()
+        .single();
+      if (fileRes.error && isMissingColumnError(fileRes.error, ['source'])) {
+        fileRes = await sb
+          .from('ticket_files')
+          .insert({
+            ticket_id: ticket.id,
+            file_name: m.fileName || 'sms_attachment',
+            storage_path: m.url,
+          })
+          .select()
+          .single();
+      }
+      if (fileRes.data) insertedFiles.push(fileRes.data);
+    } catch {
+      // ignore individual file errors
+    }
+  }
+
+  const now = new Date();
+  const noteText = smsRecord.body || `Client sent ${mediaItems.length} attachment(s) via SMS/MMS.`;
+  const evMeta = {
+    entryDate: getCurrentLocalDate(now),
+    entryTime: getCurrentLocalTime(now),
+    contactMethod: 'SMS / Text',
+    contactTarget: smsRecord.from_phone,
+    agentType: 'Client / Direct',
+    communicationSuccessful: 'Yes',
+    direction: 'Inbound',
+    smsInbound: true,
+    smsMessageId: smsRecord.id,
+    smsFrom: smsRecord.from_phone,
+    smsDeliveryStatus: 'received',
+    smsAttachmentCount: mediaItems.length,
+    notes: noteText,
+    attachments: insertedFiles.map((f) => ({ id: f.id, fileName: f.file_name, url: f.storage_path })),
+    includeInSummary: false,
+  };
+  const evNote = buildReadableNote('Communication', evMeta);
+  const createdEvent = await insertTicketEvent(ticket.id, 'Communication', evNote, 'Successful', evMeta, false);
+
+  await insertMessage({
+    ticketId: ticket.id,
+    sender: `${ticket.client || ticket.name || 'Client'} (SMS)`,
+    text: noteText,
+    isTech: false,
+    channel: 'sms',
+    attachments: mediaItems,
+  });
+
+  const { data: updatedSms, error: updErr } = await sb
+    .from('sms_messages')
+    .update({
+      ticket_id: ticket.id,
+      event_id: createdEvent?.id || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', smsRecord.id)
+    .select()
+    .single();
+  if (updErr) throw updErr;
+
+  return { smsMessage: updatedSms, event: createdEvent, files: insertedFiles };
+}
+
 
 

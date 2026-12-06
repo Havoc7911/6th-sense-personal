@@ -43,6 +43,10 @@ export function resolveGeminiModel(requestedModel) {
 
 export function getIntegrationHealth() {
   const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
+  const hasTwilioAccountSid = Boolean(process.env.TWILIO_ACCOUNT_SID);
+  const hasTwilioAuthToken = Boolean(process.env.TWILIO_AUTH_TOKEN);
+  const rawFrom = String(process.env.TWILIO_FROM_NUMBER || '').trim();
+  const hasTwilioFromNumber = Boolean(rawFrom || process.env.TWILIO_MESSAGING_SERVICE_SID);
   return {
     hasGeminiKey: Boolean(getGeminiApiKey()),
     geminiModel: getDefaultGeminiModel(),
@@ -51,6 +55,11 @@ export function getIntegrationHealth() {
     hasServiceRoleKey: Boolean(serviceRoleKey),
     hasMcpApiKey: Boolean(process.env.TECH_MCP_API_KEY),
     hasResendKey: Boolean(process.env.RESEND_API_KEY),
+    hasTwilioAccountSid,
+    hasTwilioAuthToken,
+    hasTwilioFromNumber,
+    smsConfigured: Boolean(hasTwilioAccountSid && hasTwilioAuthToken && hasTwilioFromNumber),
+    smsFromNumber: rawFrom || '',
     adminEmail: getAdminTechEmail(),
   };
 }
