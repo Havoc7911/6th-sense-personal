@@ -11,6 +11,7 @@ import {
   TECHNICIAN_NAME,
 } from '../../src/lib/consultingSchema.js';
 import { buildReadableNote, getCurrentLocalDate, getCurrentLocalTime } from '../../src/lib/serviceLogSchema.js';
+import { getDefaultGeminiModel } from './supabaseAdmin.js';
 
 export const TOOL_DECLARATIONS = [
   {
@@ -1082,6 +1083,7 @@ export async function executeTechTool(name, rawArgs = {}, { supabase, geminiApiK
         ? `Focus specifically on: ${args.focus_prompt}`
         : 'Provide a concise, practical summary of key facts, action items, dates, and account/service details.';
 
+      const geminiModel = getDefaultGeminiModel();
       let summaryText = '';
       if (isTextLike(targetFile.file_name, mime)) {
         const rawText = buf.toString('utf8');
@@ -1090,7 +1092,7 @@ export async function executeTechTool(name, rawArgs = {}, { supabase, geminiApiK
           : rawText;
         if (geminiApiKey) {
           const gResp = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1118,7 +1120,7 @@ export async function executeTechTool(name, rawArgs = {}, { supabase, geminiApiK
         }
       } else if (geminiApiKey && (mime === 'application/pdf' || mime.startsWith('image/'))) {
         const gResp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

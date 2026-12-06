@@ -7,6 +7,7 @@ import {
   createServerSupabase,
   getIntegrationHealth,
   getGeminiApiKey,
+  resolveGeminiModel,
 } from './_lib/supabaseAdmin.js';
 import { TOOL_DECLARATIONS, executeTechTool } from './_lib/techTools.js';
 
@@ -82,8 +83,9 @@ export default async function handler(req, res) {
       messages = [],
       activeTicketCode = '',
       activeTicketId = '',
-      model = 'gemini-2.5-flash',
+      model: requestedModel = '',
     } = body;
+    const model = resolveGeminiModel(requestedModel);
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'Provide a non-empty messages array.' });

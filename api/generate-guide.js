@@ -9,6 +9,8 @@
  *  - Live web search (Gemini Google Search grounding or DuckDuckGo + URL fetch)
  */
 
+import { getDefaultGeminiModel } from './_lib/supabaseAdmin.js';
+
 function stripHtmlTags(html = '') {
   return String(html || '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -402,7 +404,7 @@ Context JSON:
 ${JSON.stringify(promptPayload)}`;
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getDefaultGeminiModel())}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

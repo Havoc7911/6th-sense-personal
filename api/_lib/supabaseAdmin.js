@@ -12,14 +12,40 @@ export function getSupabaseConfig() {
   return { url, anonKey, serviceRoleKey };
 }
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-2.5-flash',
+  'models/gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'models/gemini-2.0-flash',
+]);
+
 export function getGeminiApiKey() {
   return String(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
+}
+
+export function getDefaultGeminiModel() {
+  const raw = String(process.env.GEMINI_MODEL || '').trim().replace(/^models\//i, '');
+  if (!raw || DEPRECATED_GEMINI_MODELS.has(raw)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return raw;
+}
+
+export function resolveGeminiModel(requestedModel) {
+  const raw = String(requestedModel || '').trim().replace(/^models\//i, '');
+  if (!raw || DEPRECATED_GEMINI_MODELS.has(raw)) {
+    return getDefaultGeminiModel();
+  }
+  return raw;
 }
 
 export function getIntegrationHealth() {
   const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
   return {
     hasGeminiKey: Boolean(getGeminiApiKey()),
+    geminiModel: getDefaultGeminiModel(),
     hasSupabaseUrl: Boolean(url),
     hasSupabaseAnonKey: Boolean(anonKey),
     hasServiceRoleKey: Boolean(serviceRoleKey),
