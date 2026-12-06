@@ -21,6 +21,11 @@ import {
   renderAuthorizationBannerHtml,
 } from '../lib/authorization';
 import {
+  renderBusinessRepSignatureHtml,
+  buildPublicBusinessRepSnapshot,
+  resolveRepresentativeTitle,
+} from '../lib/businessSettings';
+import {
   isFinancialCredential,
   getFinancialDisplayTitle,
   pickFinancialFields,
@@ -166,11 +171,16 @@ export async function convertQuoteToTicket(quote, ticketCode, authInput = null) 
     authInput?.authorizedAmount ||
     (quote.estimate_amount ? `$${Number(quote.estimate_amount).toFixed(2)}` : 'Per Estimate / Scope');
 
+  const isTechAssisted = authInput?.source === 'tech-portal';
+  const authMethodLabel = authInput?.method || (isTechAssisted ? 'In-Person Digital Signature (Tech Portal)' : 'Client Portal Digital Signature');
+  const eventAuthMethod = authInput?.authMethod || (isTechAssisted ? 'In-Person Digital Signature' : 'Portal Approval');
+
   const clientAuthorization = isPortalSigned
     ? {
         authorizationId,
         status: 'Authorized',
-        method: 'Client Portal Digital Signature',
+        method: authMethodLabel,
+        source: isTechAssisted ? 'tech-portal' : 'client-portal',
         signedBy,
         signedEmail,
         signatureType: authInput.signatureType === 'drawn' ? 'drawn' : 'typed',
@@ -222,6 +232,7 @@ export async function convertQuoteToTicket(quote, ticketCode, authInput = null) 
       childInfo,
       authorizationStatus: isAuthorized ? 'Authorized' : 'Pending Authorization',
       ...(clientAuthorization ? { clientAuthorization } : {}),
+      ...(isTechAssisted ? { businessRepSnapshot: buildPublicBusinessRepSnapshot() } : {}),
     },
   };
   
@@ -233,7 +244,7 @@ export async function convertQuoteToTicket(quote, ticketCode, authInput = null) 
     entryDate: getCurrentLocalDate(now),
     entryTime: getCurrentLocalTime(now),
     authScope: authInput?.authScope || 'Converted from Information Request · Invoice / Estimate & Action Plan',
-    authMethod: 'Portal Approval',
+    authMethod: eventAuthMethod,
     authorizedAmount: amountDisplay,
     partiesPresent: signedBy,
     digitalSignatureId: isPortalSigned ? authorizationId : '',
@@ -243,7 +254,9 @@ export async function convertQuoteToTicket(quote, ticketCode, authInput = null) 
     documentsSigned: ['Invoice / Estimate', 'Action Plan & Step-by-Step Guide'],
     notes: [
       isPortalSigned
-        ? `- Digitally authorized & signed via Client Portal by ${signedBy} (${authorizationId})`
+        ? isTechAssisted
+          ? `- Digitally authorized & signed in person via Tech Portal by ${signedBy} (${authorizationId})`
+          : `- Digitally authorized & signed via Client Portal by ${signedBy} (${authorizationId})`
         : '- Quote/estimate accepted and converted to service ticket',
       '- Digitally signed documents: Invoice / Estimate, Action Plan & Step-by-Step Guide',
       `- Ticket status set to ${isAuthorized ? 'Authorized' : 'Pending'}`,
@@ -474,10 +487,15 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
     : (currentTicket.estimate_amount ? `$${Number(currentTicket.estimate_amount).toFixed(2)}` : 'Per Estimate / Scope');
   const authorizedAmountDisplay = String(authInput.authorizedAmount || computedAmount).trim();
 
+  const isTechAssisted = authInput?.source === 'tech-portal';
+  const authMethodLabel = authInput?.method || (isTechAssisted ? 'In-Person Digital Signature (Tech Portal)' : 'Client Portal Digital Signature');
+  const eventAuthMethod = authInput?.authMethod || (isTechAssisted ? 'In-Person Digital Signature' : 'Portal Approval');
+
   const clientAuthorization = {
     authorizationId,
     status: 'Authorized',
-    method: 'Client Portal Digital Signature',
+    method: authMethodLabel,
+    source: isTechAssisted ? 'tech-portal' : 'client-portal',
     signedBy,
     signedEmail,
     signatureType,
@@ -500,13 +518,14 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
     ...existingIntake,
     authorizationStatus: 'Authorized',
     clientAuthorization,
+    ...(isTechAssisted ? { businessRepSnapshot: buildPublicBusinessRepSnapshot() } : {}),
   };
 
   const eventMeta = {
     entryDate: getCurrentLocalDate(now),
     entryTime: getCurrentLocalTime(now),
     authScope: authInput.authScope || 'Service Scope, Invoice / Estimate, Action Plan & Step-by-Step Guide',
-    authMethod: 'Portal Approval',
+    authMethod: eventAuthMethod,
     authorizedAmount: authorizedAmountDisplay,
     partiesPresent: signedBy,
     digitalSignatureId: authorizationId,
@@ -515,7 +534,9 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
     signedAt: nowIso,
     documentsSigned: ['Invoice / Estimate', 'Action Plan & Step-by-Step Guide'],
     notes: [
-      `- Digitally authorized & signed via Client Portal by ${signedBy} (${authorizationId})`,
+      isTechAssisted
+        ? `- Digitally authorized & signed in person via Tech Portal by ${signedBy} (${authorizationId})`
+        : `- Digitally authorized & signed via Client Portal by ${signedBy} (${authorizationId})`,
       '- Digitally signed documents: Invoice / Estimate, Action Plan & Step-by-Step Guide',
       `- Ticket status updated from ${previousStatus} to Authorized`,
       authInput.clientNotes ? `- Client note: ${String(authInput.clientNotes).trim()}` : '',
@@ -587,15 +608,17 @@ export async function authorizeTicketFromPortal(ticketOrId, authInput = {}) {
     throw ticketErr;
   }
 
-  notifyTech({
-    type: 'authorization',
-    title: 'Client Authorization Signed',
-    message: `${signedBy} digitally authorized and signed (${authorizationId}) for ${authorizedAmountDisplay}.`,
-    ticketCode,
-    clientName: signedBy,
-    clientEmail: signedEmail,
-    clientPhone: currentTicket.phone || '',
-  });
+  if (!authInput?.skipTechNotify && !isTechAssisted) {
+    notifyTech({
+      type: 'authorization',
+      title: 'Client Authorization Signed',
+      message: `${signedBy} digitally authorized and signed (${authorizationId}) for ${authorizedAmountDisplay}.`,
+      ticketCode,
+      clientName: signedBy,
+      clientEmail: signedEmail,
+      clientPhone: currentTicket.phone || '',
+    });
+  }
 
   return {
     ticket: updatedTicket,
@@ -1275,7 +1298,6 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
   const invoiceNumber = `INV-${ticket.displayId || ticket.id?.slice(0, 8).toUpperCase()}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const deviceInfo = [ticket.intake?.brand, ticket.intake?.deviceType].filter(Boolean).join(' - ');
-  const techSignatureImg = signatureOverride || (typeof window !== 'undefined' ? localStorage.getItem('tech_signature_img') : null);
 
   // Extract all payment details if recorded
   const rawItems = ticket.invoiceItems || [];
@@ -1561,17 +1583,15 @@ export function generateInvoicePrint(ticket, runtimeEstimate, signatureOverride 
 
   <!-- Business Representative & Client Signatures -->
   <div class="signoff-section" style="margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px;">
-    <div>
-      <div class="section-title">Authorized Business Representative</div>
-      <div style="font-size: 15px; font-weight: 700; color: #1e293b;">Jonathan McCulley</div>
-      <div style="font-size: 12px; color: #64748b;">Lead Technician, 6th Sense Personal</div>
-      <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        ${techSignatureImg ? `<img src="${techSignatureImg}" alt="Jonathan McCulley Signature" style="max-height: 50px; max-width: 220px; display: block; object-fit: contain;" />` : ''}
-        <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: ${techSignatureImg ? '4px' : '36px'};">
-          Jonathan McCulley • Date: ${today}
-        </div>
-      </div>
-    </div>
+    ${renderBusinessRepSignatureHtml({
+      formType: 'invoice',
+      ticket,
+      signatureOverride,
+      sectionLabel: 'Authorized Business Representative',
+      documentRef: invoiceNumber,
+      documentTitle: 'Invoice',
+      dateDisplay: today,
+    })}
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Acceptance / Authorization',
       emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
@@ -1641,7 +1661,6 @@ export function buildServiceSummaryPrintHtml(
   const deviceModel = primaryLine.model || ticket.intake?.rawIntake?.model || '';
   const deviceInfo = [deviceBrand, deviceModel, deviceType].filter(Boolean).join(' - ') || 'Device Service';
   const isComputer = isComputerDeviceType(deviceType);
-  const techSignatureImg = signatureOverride || (typeof window !== 'undefined' ? localStorage.getItem('tech_signature_img') : null);
 
   // Section parsing from summaryText
   const cleanSummary = String(summaryText || '').trim();
@@ -1967,17 +1986,18 @@ export function buildServiceSummaryPrintHtml(
   </div>
 
   <div class="signoff-section">
-    <div>
-      <div class="section-title">Serviced By (Business Representative)</div>
-      <div style="font-size: 15px; font-weight: 700; color: #1e293b;">Jonathan McCulley</div>
-      <div style="font-size: 12px; color: #64748b;">Lead Technician, 6th Sense Personal</div>
-      <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        ${techSignatureImg ? `<img src="${escapeHtmlPrint(techSignatureImg)}" alt="Jonathan McCulley Signature" style="max-height: 50px; max-width: 220px; display: block; object-fit: contain;" />` : ''}
-        <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: ${techSignatureImg ? '4px' : '36px'};">
-          Jonathan McCulley • Date: ${escapeHtmlPrint(today)}
-        </div>
-      </div>
-    </div>
+    ${renderBusinessRepSignatureHtml({
+      formType: 'service-summary',
+      ticket,
+      signatureOverride,
+      sectionLabel:
+        resolveRepresentativeTitle('service-summary', ticket) === 'Technician'
+          ? 'Serviced By (Business Representative)'
+          : 'Prepared By (Business Representative)',
+      documentRef: summaryRef,
+      documentTitle: 'Service Summary',
+      dateDisplay: today,
+    })}
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Confirmation',
       emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
@@ -2284,12 +2304,14 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
 
   <!-- Signoff Section -->
   <div class="signoff-section">
-    <div>
-      <div class="section-title">Audited &amp; Certified By</div>
-      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">6th Sense Personal Technical Advisory</div>
-      <div class="field-label">Confluence, PA</div>
-      <div class="signature-line">Lead Consultant Signature / Date</div>
-    </div>
+    ${renderBusinessRepSignatureHtml({
+      formType: 'cost-saving-audit',
+      ticket,
+      sectionLabel: 'Audited & Certified By',
+      documentRef: auditRef,
+      documentTitle: 'Cost-Saving Audit Report',
+      dateDisplay: today,
+    })}
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Acknowledgement',
       emptyLineLabel: 'Client Signature / Implementation Acceptance',

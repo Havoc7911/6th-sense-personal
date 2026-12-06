@@ -19,22 +19,37 @@ import {
 } from '../lib/invoiceSchedule';
 import { getTicketObjectives, getTicketResources } from '../lib/consultingSchema';
 import { formatJobType } from '../lib/formatJobType';
+import './PortalComponents.css';
 
 export default function ClientAuthorizationModal({
   open,
   ticket = null,
   quote = null,
+  mode = 'client-portal', // 'client-portal' | 'tech-assisted'
   onClose,
   onAuthorized,
   onRequestChanges = null,
 }) {
-  const target = ticket || quote;
+  const isTechAssisted = mode === 'tech-assisted';
+  const rawTarget = ticket || quote;
+  const target = rawTarget
+    ? {
+        ...rawTarget,
+        name: rawTarget.name || rawTarget.client || rawTarget.raw?.name || '',
+        email: rawTarget.email || rawTarget.raw?.email || '',
+        job_type: rawTarget.job_type || rawTarget.rawService || rawTarget.service || rawTarget.raw?.job_type || rawTarget.raw?.service || '',
+        invoice_items: rawTarget.invoice_items || rawTarget.invoiceItems || rawTarget.raw?.invoice_items || [],
+        estimate_amount: rawTarget.estimate_amount ?? rawTarget.raw?.estimate_amount ?? null,
+        intake: rawTarget.intake?.rawIntake || rawTarget.raw?.intake || rawTarget.intake || {},
+      }
+    : null;
   const isQuote = Boolean(!ticket && quote);
-  const defaultName = String(target?.name || target?.client || '').trim();
+  const defaultName = String(target?.name || '').trim();
   const defaultEmail = String(target?.email || '').trim();
 
   const [signedBy, setSignedBy] = useState(defaultName);
-  const [signatureType, setSignatureType] = useState('typed'); // 'typed' | 'drawn'
+  const [signerEmail, setSignerEmail] = useState(defaultEmail);
+  const [signatureType, setSignatureType] = useState(isTechAssisted ? 'drawn' : 'typed'); // 'typed' | 'drawn'
   const [hasDrawnStroke, setHasDrawnStroke] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
   const [agreeScope, setAgreeScope] = useState(false);
@@ -47,15 +62,16 @@ export default function ClientAuthorizationModal({
 
   useEffect(() => {
     if (!open) return;
-    setSignedBy(String(target?.name || target?.client || '').trim());
-    setSignatureType('typed');
+    setSignedBy(String(target?.name || '').trim());
+    setSignerEmail(String(target?.email || '').trim());
+    setSignatureType(isTechAssisted ? 'drawn' : 'typed');
     setHasDrawnStroke(false);
     setIsDrawing(false);
     setAgreeScope(false);
     setAgreeElectronicSig(false);
     setClientNotes('');
     setErrorMsg('');
-  }, [open, target?.id]);
+  }, [open, target?.id, isTechAssisted]);
 
   useEffect(() => {
     if (!open || signatureType !== 'drawn') return;
@@ -75,7 +91,7 @@ export default function ClientAuthorizationModal({
   if (!open || !target) return null;
 
   const totals = ticket
-    ? calculateInvoiceTotals(ticket.invoice_items || [])
+    ? calculateInvoiceTotals(target.invoice_items || [])
     : {
         billableItems: quote?.estimate_amount
           ? [{ description: formatJobType(quote.service) || 'Quoted Service', qty: 1, price: `$${quote.estimate_amount}` }]
@@ -84,7 +100,7 @@ export default function ClientAuthorizationModal({
         hasHourly: false,
       };
 
-  const paymentSchedule = ticket ? extractPaymentSchedule(ticket) : { retainer: { enabled: false }, milestones: [], paymentPlan: { enabled: false, schedule: [] } };
+  const paymentSchedule = ticket ? extractPaymentSchedule(target) : { retainer: { enabled: false }, milestones: [], paymentPlan: { enabled: false, schedule: [] } };
   const retainerAmount = ticket ? computeRetainerAmount(paymentSchedule, totals.subtotal) : 0;
   const milestoneBreakdown = ticket ? computeMilestoneBreakdown(paymentSchedule, totals.subtotal) : { rows: [] };
   const visibleObjectives = getTicketObjectives(target).filter((o) => o.clientVisible !== false);
@@ -180,15 +196,23 @@ export default function ClientAuthorizationModal({
 
     setSubmitting(true);
     try {
+      const resolvedEmail = (isTechAssisted ? signerEmail : defaultEmail).trim().toLowerCase();
       await onAuthorized({
         signedBy: signedBy.trim(),
-        signedEmail: defaultEmail,
+        signedEmail: resolvedEmail,
         signatureType,
         typedSignature: signatureType === 'typed' ? signedBy.trim() : '',
         signatureDataUrl,
         authorizedAmount: amountDisplay,
         agreedTerms: true,
         clientNotes: clientNotes.trim(),
+        ...(isTechAssisted
+          ? {
+              source: 'tech-portal',
+              method: 'In-Person Digital Signature (Tech Portal)',
+              authMethod: 'In-Person Digital Signature',
+            }
+          : {}),
       });
     } catch (err) {
       setErrorMsg(err?.message || 'Could not complete authorization. Please try again.');
@@ -206,7 +230,9 @@ export default function ClientAuthorizationModal({
               <span className="dev-badge orange" style={{ fontFamily: 'var(--font-mono)' }}>
                 {target.ticket_code || (isQuote ? 'INFO REQUEST' : 'SERVICE TICKET')}
               </span>
-              <span className="dev-badge blue">Digital Authorization</span>
+              <span className="dev-badge blue">
+                {isTechAssisted ? 'In-Person Client Authorization' : 'Digital Authorization'}
+              </span>
             </div>
             <h3 id="auth-modal-title" style={{ margin: 0, fontSize: '1.25rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <ShieldCheck size={20} style={{ color: '#34d399' }} />
@@ -229,6 +255,16 @@ export default function ClientAuthorizationModal({
         </div>
 
         <form onSubmit={handleSubmit} className="auth-modal-body">
+          {isTechAssisted && (
+            <div className="auth-assisted-banner">
+              <PenTool size={16} style={{ color: '#60a5fa', flexShrink: 0, marginTop: '2px' }} />
+              <div>
+                <strong>In-Person / Direct Screen Signing Mode:</strong> The client can review the scope and sign
+                directly on this screen without creating or logging into a Client Portal account.
+              </div>
+            </div>
+          )}
+
           {/* Scope & Estimate Summary */}
           <div className="auth-summary-grid">
             <div className="auth-summary-panel">
@@ -312,19 +348,36 @@ export default function ClientAuthorizationModal({
 
           {/* Digital Signature Capture */}
           <div className="auth-sig-section">
-            <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-              <label className="form-label text-xs" htmlFor="auth-signer-name">
-                Full Legal Name (Signer) *
-              </label>
-              <input
-                id="auth-signer-name"
-                type="text"
-                className="form-input text-sm"
-                placeholder="Enter your full name"
-                value={signedBy}
-                onChange={(e) => setSignedBy(e.target.value)}
-                required
-              />
+            <div className={isTechAssisted ? 'auth-summary-grid' : ''} style={{ marginBottom: '0.75rem' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label text-xs" htmlFor="auth-signer-name">
+                  Full Legal Name (Signer) *
+                </label>
+                <input
+                  id="auth-signer-name"
+                  type="text"
+                  className="form-input text-sm"
+                  placeholder="Enter your full name"
+                  value={signedBy}
+                  onChange={(e) => setSignedBy(e.target.value)}
+                  required
+                />
+              </div>
+              {isTechAssisted && (
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label text-xs" htmlFor="auth-signer-email">
+                    Client Email (optional — no portal account needed)
+                  </label>
+                  <input
+                    id="auth-signer-email"
+                    type="email"
+                    className="form-input text-sm"
+                    placeholder="client@example.com (optional)"
+                    value={signerEmail}
+                    onChange={(e) => setSignerEmail(e.target.value)}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="auth-sig-tabs">
@@ -350,7 +403,10 @@ export default function ClientAuthorizationModal({
                   {signedBy.trim() || 'Your Signature Preview'}
                 </div>
                 <div className="auth-sig-caption">
-                  Electronic Signature · {new Date().toLocaleDateString()} {defaultEmail ? `· ${defaultEmail}` : ''}
+                  Electronic Signature · {new Date().toLocaleDateString()}{' '}
+                  {(isTechAssisted ? signerEmail : defaultEmail)
+                    ? `· ${isTechAssisted ? signerEmail : defaultEmail}`
+                    : ''}
                 </div>
               </div>
             ) : (
@@ -378,7 +434,7 @@ export default function ClientAuthorizationModal({
 
             <div className="form-group" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
               <label className="form-label text-xs" htmlFor="auth-client-notes">
-                Optional Notes for Technician
+                {isTechAssisted ? 'Optional Client Notes' : 'Optional Notes for Technician'}
               </label>
               <textarea
                 id="auth-client-notes"

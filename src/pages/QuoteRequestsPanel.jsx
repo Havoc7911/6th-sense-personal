@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone, Pencil } from 'lucide-react';
+import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, ShieldCheck, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone, Pencil, CheckCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   fetchAllQuotes,
@@ -17,6 +17,7 @@ import { formatPhone } from '../lib/formatPhone';
 import { serviceCategories } from '../lib/services';
 import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import DeviceLineEditor from '../components/DeviceLineEditor';
+import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import {
   normalizeDeviceLine,
   extractChildList,
@@ -189,6 +190,8 @@ export default function QuoteRequestsPanel() {
   const [deviceLinesForm, setDeviceLinesForm] = useState([]);
   const [editingContact, setEditingContact] = useState(false);
   const [contactForm, setContactForm] = useState({});
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) {
@@ -360,6 +363,27 @@ export default function QuoteRequestsPanel() {
     }
   };
 
+  const handleTechAuthorizeQuote = async (authInput) => {
+    if (!selectedQuote) return;
+    setUpdating(true);
+    try {
+      const ticketCode = generateTicketCode();
+      await convertQuoteToTicket(selectedQuote, ticketCode, {
+        ...authInput,
+        source: 'tech-portal',
+        method: 'In-Person Digital Signature (Tech Portal)',
+        authMethod: 'In-Person Digital Signature',
+      });
+      setShowAuthModal(false);
+      setAuthNotice(
+        `Client signed in person! Request converted into Authorized ticket ${ticketCode}.`
+      );
+      await load();
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const generateIntakeForm = () => {
     if (!selectedQuote) return;
     const params = new URLSearchParams({
@@ -498,6 +522,28 @@ export default function QuoteRequestsPanel() {
           </div>
 
           <div className="ticket-detail-grid mt-6">
+            {authNotice && (
+              <div
+                style={{
+                  gridColumn: '1 / -1',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '10px',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(52, 211, 153, 0.4)',
+                  color: '#6ee7b7',
+                  fontSize: '0.85rem',
+                }}
+              >
+                <span className="flex items-center gap-2"><CheckCircle size={16} /> {authNotice}</span>
+                <button type="button" className="slog-icon-btn" onClick={() => setAuthNotice('')} title="Dismiss">
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             {/* Left Column */}
             <div className="flex flex-col gap-6">
               <div className="detail-panel glass-panel">
@@ -778,6 +824,15 @@ export default function QuoteRequestsPanel() {
                   <h4><Shield size={16} /> Management</h4>
                   <div className="flex flex-col gap-2 mt-3">
                     <button
+                      type="button"
+                      onClick={() => setShowAuthModal(true)}
+                      className="button accept-btn small-btn flex items-center justify-center gap-2"
+                      disabled={updating || selectedQuote.status === 'Converted' || selectedQuote.status === 'Cancelled'}
+                      title="Have client sign authorization on screen (no Client Portal account required)"
+                    >
+                      <ShieldCheck size={16} /> Client Sign &amp; Authorize
+                    </button>
+                    <button
                       onClick={generateTicketAction}
                       className="button primary small-btn flex items-center justify-center gap-2"
                       disabled={updating || selectedQuote.status === 'Converted'}
@@ -811,6 +866,16 @@ export default function QuoteRequestsPanel() {
             </div>
           </div>
         </div>
+      )}
+
+      {showAuthModal && selectedQuote && (
+        <ClientAuthorizationModal
+          open={showAuthModal}
+          mode="tech-assisted"
+          quote={selectedQuote}
+          onClose={() => setShowAuthModal(false)}
+          onAuthorized={handleTechAuthorizeQuote}
+        />
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import {
   renderClientDigitalSignatureHtml,
   renderAuthorizationBannerHtml,
 } from './authorization.js';
+import { renderBusinessRepSignatureHtml } from './businessSettings.js';
 
 function getTicketMeta(ticket = {}) {
   const raw = ticket.raw || ticket;
@@ -469,9 +470,6 @@ export function generateConsultingActionPlanPrint(
     month: 'long',
     day: 'numeric',
   });
-  const techSignatureImg =
-    signatureOverride ||
-    (typeof window !== 'undefined' ? localStorage.getItem('tech_signature_img') : null);
 
   const renderObjectiveCard = (obj, depth = 0) => {
     const tierLabel = clientOnly ? CLIENT_TIER_DISPLAY[obj.tier] || obj.tier : obj.tier;
@@ -702,15 +700,15 @@ export function generateConsultingActionPlanPrint(
   }
 
   <div class="signoff">
-    <div>
-      <div class="section-label">Prepared By</div>
-      <div style="font-size:14px; font-weight:700;">Jonathan McCulley</div>
-      <div style="font-size:12px; color:#64748b;">Lead Consultant, 6th Sense Personal</div>
-      ${techSignatureImg ? `<img src="${escapeHtml(techSignatureImg)}" alt="Signature" style="max-height:46px; margin-top:8px; display:block;" />` : ''}
-      <div style="border-top:1px solid #94a3b8; width:85%; margin-top:${techSignatureImg ? '4px' : '32px'}; padding-top:4px; font-size:11px; color:#64748b;">
-        Date: ${escapeHtml(today)}
-      </div>
-    </div>
+    ${renderBusinessRepSignatureHtml({
+      formType: 'action-plan',
+      ticket,
+      signatureOverride,
+      sectionLabel: 'Prepared By',
+      documentRef: meta.ticketCode,
+      documentTitle: 'Action Plan & Step-by-Step Guide',
+      dateDisplay: today,
+    })}
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Authorization & Digital Signature',
       emptyLineLabel: 'Reviewed / Date: ________',

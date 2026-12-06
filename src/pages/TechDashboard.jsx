@@ -5,7 +5,8 @@ import {
   ReceiptText, FileCheck, ChevronDown, ChevronRight, X, Tag, Megaphone,
   Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, CreditCard,
   BadgePercent, TrendingUp, Settings, MapPin, Laptop, Monitor, Tablet, Cpu,
-  Eye, EyeOff, Copy, Check, Key, Calendar, Layers, Link2
+  Eye, EyeOff, Copy, Check, Key, Calendar, Layers, Link2,
+  ShieldCheck, PenTool, RotateCcw, Upload, Award, FileKey, CheckCircle
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
@@ -16,8 +17,22 @@ import FinancialCredentialFields from '../components/FinancialCredentialFields';
 import ConsultingObjectivesPanel from '../components/ConsultingObjectivesPanel';
 import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
+import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import { classifyFile, collectTicketAttachments } from '../lib/filePreviewUtils';
 import { getTicketNotificationPrefs } from '../lib/consultingSchema';
+import {
+  loadBusinessSettings,
+  saveBusinessSettings,
+  buildPublicBusinessRepSnapshot,
+  normalizeSignatureImageFile,
+  parseCertificateFile,
+  generateLocalSigningCertificate,
+  formatFingerprint,
+  isCertificateConfigured,
+  getCertificateStatus,
+  renderBusinessRepSignatureHtml,
+} from '../lib/businessSettings';
+import { generateConsultingActionPlanPrint } from '../lib/consultingExport';
 import {
   loadCalendarSettings,
   saveCalendarSettings,
@@ -57,6 +72,7 @@ import {
   updatePromotion,
   deletePromotion,
   deleteTicket,
+  authorizeTicketFromPortal,
 } from '../api/data';
 import {
   getTicketAuthorizationStatus,
@@ -676,12 +692,265 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
 
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 function SettingsPanel() {
-  const [sigPreview, setSigPreview] = useState(localStorage.getItem('tech_signature_img') || null);
-  const [saved, setSaved] = useState(false);
+  const [bizSettings, setBizSettings] = useState(() => loadBusinessSettings());
+  const [sigMode, setSigMode] = useState('upload'); // 'upload' | 'draw'
+  const [sigStatusMsg, setSigStatusMsg] = useState('');
+  const [sigErrorMsg, setSigErrorMsg] = useState('');
+  const [hasDrawnStroke, setHasDrawnStroke] = useState(false);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const sigCanvasRef = useRef(null);
+
+  const [repSaved, setRepSaved] = useState(false);
+  const [certSaved, setCertSaved] = useState(false);
+  const [certBusy, setCertBusy] = useState(false);
+  const [certError, setCertError] = useState('');
+  const [previewFormKey, setPreviewFormKey] = useState('consulting-invoice');
+
   const [calConfig, setCalConfig] = useState(() => loadCalendarSettings());
   const [calSaved, setCalSaved] = useState(false);
   const [testingCal, setTestingCal] = useState(false);
   const [calTestResult, setCalTestResult] = useState(null);
+
+  useEffect(() => {
+    if (sigMode !== 'draw') return;
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    setHasDrawnStroke(false);
+  }, [sigMode]);
+
+  const getSigPointerPos = (e) => {
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const handleSigPointerDown = (e) => {
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const pos = getSigPointerPos(e);
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    setIsDrawing(true);
+  };
+
+  const handleSigPointerMove = (e) => {
+    if (!isDrawing) return;
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const pos = getSigPointerPos(e);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+    if (!hasDrawnStroke) setHasDrawnStroke(true);
+  };
+
+  const handleSigPointerUp = () => {
+    setIsDrawing(false);
+  };
+
+  const clearSigCanvas = () => {
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    setHasDrawnStroke(false);
+  };
+
+  const handleSigUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSigErrorMsg('');
+    setSigStatusMsg('');
+    try {
+      const normalizedUrl = await normalizeSignatureImageFile(file);
+      const updated = saveBusinessSettings({
+        ...bizSettings,
+        signatureDataUrl: normalizedUrl,
+        signatureMethod: 'uploaded',
+        signatureUpdatedAt: new Date().toISOString(),
+      });
+      setBizSettings(updated);
+      setSigStatusMsg('Signature image uploaded & saved!');
+      setTimeout(() => setSigStatusMsg(''), 3000);
+    } catch (err) {
+      setSigErrorMsg(err?.message || 'Could not process signature image.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveDrawnSig = () => {
+    setSigErrorMsg('');
+    setSigStatusMsg('');
+    if (!hasDrawnStroke || !sigCanvasRef.current) {
+      setSigErrorMsg('Please draw your signature inside the box before saving.');
+      return;
+    }
+    const dataUrl = sigCanvasRef.current.toDataURL('image/png');
+    const updated = saveBusinessSettings({
+      ...bizSettings,
+      signatureDataUrl: dataUrl,
+      signatureMethod: 'drawn',
+      signatureUpdatedAt: new Date().toISOString(),
+    });
+    setBizSettings(updated);
+    setSigStatusMsg('Drawn signature saved!');
+    setTimeout(() => setSigStatusMsg(''), 3000);
+  };
+
+  const clearSavedSig = () => {
+    const updated = saveBusinessSettings({
+      ...bizSettings,
+      signatureDataUrl: '',
+      signatureMethod: 'none',
+      signatureUpdatedAt: '',
+    });
+    setBizSettings(updated);
+    setSigStatusMsg('Signature removed.');
+    setTimeout(() => setSigStatusMsg(''), 2500);
+  };
+
+  const handleSaveRepInfo = (e) => {
+    e.preventDefault();
+    const updated = saveBusinessSettings({
+      ...bizSettings,
+      representativeName: bizSettings.representativeName.trim() || 'Jonathan McAuley',
+      businessName: bizSettings.businessName.trim() || '6th Sense Personal',
+    });
+    setBizSettings(updated);
+    setRepSaved(true);
+    setTimeout(() => setRepSaved(false), 2500);
+  };
+
+  const handleCertUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCertBusy(true);
+    setCertError('');
+    setCertSaved(false);
+    try {
+      const parsedCert = await parseCertificateFile(file);
+      const updated = saveBusinessSettings({
+        ...bizSettings,
+        certificate: {
+          ...parsedCert,
+          subject: parsedCert.subject || bizSettings.representativeName || 'Jonathan McAuley',
+          issuer: parsedCert.issuer || parsedCert.algorithm || 'Uploaded Certificate Authority',
+        },
+      });
+      setBizSettings(updated);
+      setCertSaved(true);
+      setTimeout(() => setCertSaved(false), 2500);
+    } catch (err) {
+      setCertError(err?.message || 'Could not parse certificate file.');
+    } finally {
+      setCertBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleGenerateLocalCert = async () => {
+    setCertBusy(true);
+    setCertError('');
+    setCertSaved(false);
+    try {
+      const generated = await generateLocalSigningCertificate({
+        representativeName: bizSettings.representativeName,
+        businessName: bizSettings.businessName,
+      });
+      const updated = saveBusinessSettings({
+        ...bizSettings,
+        certificate: generated,
+      });
+      setBizSettings(updated);
+      setCertSaved(true);
+      setTimeout(() => setCertSaved(false), 2500);
+    } catch (err) {
+      setCertError(err?.message || 'Could not generate local signing certificate.');
+    } finally {
+      setCertBusy(false);
+    }
+  };
+
+  const handleSaveCertMetadata = (e) => {
+    e.preventDefault();
+    const updated = saveBusinessSettings(bizSettings);
+    setBizSettings(updated);
+    setCertSaved(true);
+    setTimeout(() => setCertSaved(false), 2500);
+  };
+
+  const handleExportPublicCert = () => {
+    const cert = bizSettings.certificate;
+    if (!isCertificateConfigured(cert)) return;
+    const publicPayload = {
+      type: cert.type || 'public-cert',
+      label: cert.label,
+      subject: cert.subject,
+      issuer: cert.issuer,
+      serialNumber: cert.serialNumber,
+      validFrom: cert.validFrom,
+      validTo: cert.validTo,
+      algorithm: cert.algorithm,
+      fingerprintSha256: cert.fingerprintSha256,
+      publicKeyJwk: cert.publicKeyJwk || null,
+      exportedAt: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(publicPayload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(bizSettings.representativeName || 'representative').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-public-cert.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleRemoveCert = () => {
+    const updated = saveBusinessSettings({
+      ...bizSettings,
+      certificate: {
+        enabled: false,
+        type: '',
+        fileName: '',
+        label: '',
+        subject: '',
+        issuer: '',
+        serialNumber: '',
+        validFrom: '',
+        validTo: '',
+        fingerprintSha256: '',
+        algorithm: '',
+        uploadedAt: '',
+        publicKeyJwk: null,
+        privateKeyJwk: null,
+        rawPem: '',
+      },
+    });
+    setBizSettings(updated);
+    setCertError('');
+  };
 
   const handleSaveCalendarSettings = (e) => {
     e.preventDefault();
@@ -708,81 +977,418 @@ function SettingsPanel() {
     }
   };
 
-  const handleSigUpload = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      localStorage.setItem('tech_signature_img', ev.target.result);
-      setSigPreview(ev.target.result);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
-    };
-    reader.readAsDataURL(file);
-  };
+  const cert = bizSettings.certificate || {};
+  const certStatus = getCertificateStatus(cert);
+  const certConfigured = isCertificateConfigured(cert);
 
-  const clearSig = () => {
-    localStorage.removeItem('tech_signature_img');
-    setSigPreview(null);
+  const previewScenarios = {
+    'consulting-invoice': {
+      label: 'Consulting Invoice',
+      formType: 'invoice',
+      ticket: { rawService: 'consulting', ticket_code: '6SP-SAMPLE' },
+      sectionLabel: 'Authorized Business Representative',
+      docRef: 'INV-6SP-SAMPLE',
+    },
+    'repair-invoice': {
+      label: 'Tech Support / Repair Job Invoice',
+      formType: 'invoice',
+      ticket: { rawService: 'initial-device-setup', ticket_code: '6SP-SAMPLE' },
+      sectionLabel: 'Authorized Business Representative',
+      docRef: 'INV-6SP-SAMPLE',
+    },
+    'cost-saving-audit': {
+      label: 'Cost-Saving Audit Report',
+      formType: 'cost-saving-audit',
+      ticket: { rawService: 'cost-saving-audit', ticket_code: '6SP-SAMPLE' },
+      sectionLabel: 'Audited & Certified By',
+      docRef: 'AUD-6SP-SAMPLE',
+    },
+    'action-plan': {
+      label: 'Action Plan & Step-by-Step Guide',
+      formType: 'action-plan',
+      ticket: { rawService: 'consulting', ticket_code: '6SP-SAMPLE' },
+      sectionLabel: 'Prepared By',
+      docRef: '6SP-SAMPLE',
+    },
+    'summary-tech': {
+      label: 'Service Summary (Tech Support)',
+      formType: 'service-summary',
+      ticket: { rawService: 'backup-restore', ticket_code: '6SP-SAMPLE' },
+      sectionLabel: 'Serviced By (Business Representative)',
+      docRef: 'SUM-6SP-SAMPLE',
+    },
+    'summary-consulting': {
+      label: 'Service Summary (Consulting)',
+      formType: 'service-summary',
+      ticket: { rawService: 'consulting', ticket_code: '6SP-SAMPLE' },
+      sectionLabel: 'Prepared By (Business Representative)',
+      docRef: 'SUM-6SP-SAMPLE',
+    },
   };
+  const activeScenario = previewScenarios[previewFormKey] || previewScenarios['consulting-invoice'];
+  const livePreviewHtml = renderBusinessRepSignatureHtml({
+    formType: activeScenario.formType,
+    ticket: activeScenario.ticket,
+    settings: bizSettings,
+    sectionLabel: activeScenario.sectionLabel,
+    documentRef: activeScenario.docRef,
+    documentTitle: activeScenario.label,
+  });
 
   return (
     <div className="promotions-view animate-fade-in">
       <div className="tech-header mb-4">
         <div>
           <h2 className="flex items-center gap-2"><Settings size={24} /> Settings &amp; Preferences</h2>
-          <p className="text-muted text-sm">Manage technician profile and app-level settings.</p>
+          <p className="text-muted text-sm">Manage business representative profile, signature, digital certificate, and calendar sync.</p>
         </div>
       </div>
 
-      {/* Signature Section */}
-      <div className="glass-panel p-6" style={{ maxWidth: '600px', marginBottom: '1.5rem' }}>
-        <h3 className="text-emerald-400 mb-1" style={{ fontSize: '1rem' }}>Signature Image</h3>
+      {/* 1. Business Representative Section (Editable, 2 lines, Dynamic Form Title, No Location) */}
+      <form onSubmit={handleSaveRepInfo} className="glass-panel p-6" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
+        <h3 className="text-emerald-400 mb-1" style={{ fontSize: '1rem' }}>Business Representative</h3>
         <p className="text-muted text-sm mb-4">
-          Upload your signature image to appear on printed invoices and service summary reports.
-          Stored locally in this browser only.
+          Printed invoices, summaries, action plans, and audits display two lines below your signature: your name, and a dynamic role title automatically populated from the form/service type alongside your business name (e.g., <em>Consultant, 6th Sense Personal</em> or <em>Technician, 6th Sense Personal</em>). Location is omitted.
         </p>
 
-        {sigPreview ? (
+        <div className="settings-cert-grid mb-4">
+          <div className="form-group mb-0">
+            <label className="form-label text-xs" htmlFor="rep-name-input">Representative Name</label>
+            <input
+              id="rep-name-input"
+              type="text"
+              className="form-input text-sm"
+              value={bizSettings.representativeName}
+              onChange={(e) => setBizSettings({ ...bizSettings, representativeName: e.target.value })}
+              placeholder="Jonathan McAuley"
+              required
+            />
+          </div>
+          <div className="form-group mb-0">
+            <label className="form-label text-xs" htmlFor="rep-biz-input">Business Name</label>
+            <input
+              id="rep-biz-input"
+              type="text"
+              className="form-input text-sm"
+              value={bizSettings.businessName}
+              onChange={(e) => setBizSettings({ ...bizSettings, businessName: e.target.value })}
+              placeholder="6th Sense Personal"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="flex gap-3 items-center flex-wrap">
+          <button type="submit" className="button small-btn">Save Business Info</button>
+          {repSaved && <span className="text-emerald-400 text-sm">✓ Business representative info saved!</span>}
+        </div>
+      </form>
+
+      {/* 2. Signature Section (Upload Image OR Draw On-Screen) */}
+      <div className="glass-panel p-6" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
+        <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
+          <h3 className="text-emerald-400 m-0" style={{ fontSize: '1rem' }}>Representative Signature</h3>
+          {bizSettings.signatureDataUrl && (
+            <span className="dev-badge emerald" style={{ fontSize: '0.7rem' }}>
+              {bizSettings.signatureMethod === 'drawn' ? 'Drawn On-Screen' : 'Uploaded File'}
+            </span>
+          )}
+        </div>
+        <p className="text-muted text-sm mb-4">
+          Upload a signature image file or draw your signature directly on screen. Appears automatically on all generated forms and printouts.
+        </p>
+
+        {bizSettings.signatureDataUrl ? (
           <div className="mb-4">
-            <p className="text-xs text-muted mb-2">Current signature:</p>
-            <div style={{ background: '#fff', padding: '0.75rem', borderRadius: '6px', display: 'inline-block', maxWidth: '100%' }}>
-              <img src={sigPreview} alt="Signature preview" style={{ maxWidth: '300px', maxHeight: '100px', objectFit: 'contain' }} />
+            <p className="text-xs text-muted mb-2">Current saved signature:</p>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="settings-sig-preview-box">
+                <img
+                  src={bizSettings.signatureDataUrl}
+                  alt="Saved representative signature"
+                  style={{ maxWidth: '300px', maxHeight: '96px', objectFit: 'contain' }}
+                />
+              </div>
+              <button type="button" className="button secondary small-btn text-error" onClick={clearSavedSig}>
+                <Trash2 size={14} /> Remove Signature
+              </button>
             </div>
           </div>
         ) : (
-          <p className="text-muted text-xs italic mb-4">No signature uploaded yet.</p>
+          <p className="text-muted text-xs italic mb-4">No signature saved yet.</p>
         )}
 
-        <div className="flex gap-3 items-center flex-wrap">
-          <label className="button secondary small-btn" style={{ cursor: 'pointer' }}>
-            {sigPreview ? '🔄 Replace Signature' : '📤 Upload Signature'}
-            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleSigUpload} />
-          </label>
-          {sigPreview && (
-            <button type="button" className="button secondary small-btn text-error" onClick={clearSig}>
-              <Trash2 size={14} /> Remove
-            </button>
-          )}
-          {saved && <span className="text-emerald-400 text-sm">✓ Saved!</span>}
+        <div className="auth-sig-tabs">
+          <button
+            type="button"
+            className={`auth-sig-tab ${sigMode === 'upload' ? 'active' : ''}`}
+            onClick={() => { setSigMode('upload'); setSigErrorMsg(''); }}
+          >
+            <Upload size={14} /> Upload Signature File
+          </button>
+          <button
+            type="button"
+            className={`auth-sig-tab ${sigMode === 'draw' ? 'active' : ''}`}
+            onClick={() => { setSigMode('draw'); setSigErrorMsg(''); }}
+          >
+            <PenTool size={14} /> Draw Signature
+          </button>
         </div>
+
+        {sigMode === 'upload' ? (
+          <div className="flex gap-3 items-center flex-wrap">
+            <label className="button secondary small-btn" style={{ cursor: 'pointer' }}>
+              <Upload size={14} /> {bizSettings.signatureDataUrl ? 'Replace Signature File' : 'Upload Signature File'}
+              <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleSigUpload} />
+            </label>
+            <span className="text-xs text-muted">PNG, JPG, SVG, or WebP (automatically scaled for crisp printing).</span>
+          </div>
+        ) : (
+          <div className="auth-sig-canvas-wrap">
+            <canvas
+              ref={sigCanvasRef}
+              width={560}
+              height={150}
+              className="auth-sig-canvas"
+              onPointerDown={handleSigPointerDown}
+              onPointerMove={handleSigPointerMove}
+              onPointerUp={handleSigPointerUp}
+              onPointerCancel={handleSigPointerUp}
+            />
+            <div className="auth-sig-canvas-bar">
+              <span className="text-xs text-muted">
+                {hasDrawnStroke ? 'Signature stroke captured — click Save Drawn Signature.' : 'Sign inside the white box using mouse, trackpad, stylus, or finger.'}
+              </span>
+              <div className="flex gap-2">
+                <button type="button" className="slog-mini-btn" onClick={clearSigCanvas}>
+                  <RotateCcw size={11} /> Clear
+                </button>
+                <button
+                  type="button"
+                  className="button small-btn"
+                  disabled={!hasDrawnStroke}
+                  onClick={handleSaveDrawnSig}
+                >
+                  <CheckCircle size={14} /> Save Drawn Signature
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {sigStatusMsg && <div className="text-emerald-400 text-sm mt-3">✓ {sigStatusMsg}</div>}
+        {sigErrorMsg && <div className="text-xs mt-3" style={{ color: '#fca5a5' }}>{sigErrorMsg}</div>}
       </div>
 
-      {/* Business Info Section */}
-      <div className="glass-panel p-6" style={{ maxWidth: '600px', marginBottom: '1.5rem' }}>
-        <h3 className="text-emerald-400 mb-1" style={{ fontSize: '1rem' }}>Business Representative</h3>
-        <p className="text-muted text-sm mb-2">
-          The following information appears on all printed reports and invoices:
+      {/* 3. Digital Signing Certificate Section */}
+      <div className="glass-panel p-6" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
+        <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
+          <h3 className="text-emerald-400 m-0 flex items-center gap-2" style={{ fontSize: '1rem' }}>
+            <Award size={17} /> Digital Signing Certificate
+          </h3>
+          <span
+            className={`dev-badge ${
+              certStatus === 'active' ? 'emerald' : certStatus === 'expired' ? 'amber' : ''
+            }`}
+            style={{ fontSize: '0.7rem' }}
+          >
+            {certStatus === 'active'
+              ? 'Active Certificate'
+              : certStatus === 'expired'
+                ? 'Expired Certificate'
+                : 'Not Configured'}
+          </span>
+        </div>
+        <p className="text-muted text-sm mb-4">
+          Attach an X.509 certificate (<code>.pem</code>, <code>.crt</code>, <code>.cer</code>, <code>.der</code>, <code>.p12</code>, <code>.pfx</code>, <code>.json</code>) or generate a local ECDSA P-256 signing certificate to embed cryptographic verification metadata and form-specific SHA-256 digests on printed documents. Stored locally in this browser only — private keys are never transmitted.
         </p>
-        <div className="text-sm" style={{ lineHeight: '1.8' }}>
-          <div><span className="text-muted">Name:</span> <strong>Jonathan McCulley</strong></div>
-          <div><span className="text-muted">Title:</span> Lead Technician</div>
-          <div><span className="text-muted">Business:</span> 6th Sense Tech</div>
-          <div><span className="text-muted">Location:</span> Confluence, PA</div>
+
+        <div className="flex gap-2 items-center flex-wrap mb-4">
+          <label className="button secondary small-btn" style={{ cursor: 'pointer' }}>
+            <FileKey size={14} /> {certConfigured ? 'Replace Certificate File' : 'Upload Certificate File'}
+            <input
+              type="file"
+              accept=".pem,.crt,.cer,.p12,.pfx,.der,.json"
+              style={{ display: 'none' }}
+              onChange={handleCertUpload}
+              disabled={certBusy}
+            />
+          </label>
+          <button
+            type="button"
+            className="button secondary small-btn"
+            onClick={handleGenerateLocalCert}
+            disabled={certBusy}
+          >
+            <ShieldCheck size={14} /> {certBusy ? 'Generating…' : 'Generate Local Signing Key (ECDSA P-256)'}
+          </button>
+          {certConfigured && (
+            <>
+              <button type="button" className="button secondary small-btn" onClick={handleExportPublicCert}>
+                <Download size={14} /> Export Public Cert
+              </button>
+              <button type="button" className="button secondary small-btn text-error" onClick={handleRemoveCert}>
+                <Trash2 size={14} /> Remove
+              </button>
+            </>
+          )}
         </div>
+
+        {certError && (
+          <div className="text-xs mb-3" style={{ color: '#fca5a5' }}>{certError}</div>
+        )}
+
+        {certConfigured && (
+          <form onSubmit={handleSaveCertMetadata} className="flex flex-col gap-3">
+            <label className="checkbox-label text-sm" style={{ marginBottom: 0 }}>
+              <input
+                type="checkbox"
+                checked={cert.enabled !== false}
+                onChange={(e) =>
+                  setBizSettings({
+                    ...bizSettings,
+                    certificate: { ...cert, enabled: e.target.checked },
+                  })
+                }
+              />
+              <span>Apply digital signing certificate verification block to printed forms</span>
+            </label>
+
+            <div className="settings-cert-grid">
+              <div className="form-group mb-0">
+                <label className="form-label text-xs">Certificate Label</label>
+                <input
+                  type="text"
+                  className="form-input text-xs"
+                  value={cert.label || ''}
+                  onChange={(e) =>
+                    setBizSettings({
+                      ...bizSettings,
+                      certificate: { ...cert, label: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div className="form-group mb-0">
+                <label className="form-label text-xs">Subject / Holder</label>
+                <input
+                  type="text"
+                  className="form-input text-xs"
+                  value={cert.subject || ''}
+                  onChange={(e) =>
+                    setBizSettings({
+                      ...bizSettings,
+                      certificate: { ...cert, subject: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div className="form-group mb-0">
+                <label className="form-label text-xs">Issuer / Authority</label>
+                <input
+                  type="text"
+                  className="form-input text-xs"
+                  value={cert.issuer || ''}
+                  onChange={(e) =>
+                    setBizSettings({
+                      ...bizSettings,
+                      certificate: { ...cert, issuer: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div className="form-group mb-0">
+                <label className="form-label text-xs">Serial Number</label>
+                <input
+                  type="text"
+                  className="form-input text-xs"
+                  style={{ fontFamily: 'monospace' }}
+                  value={cert.serialNumber || ''}
+                  onChange={(e) =>
+                    setBizSettings({
+                      ...bizSettings,
+                      certificate: { ...cert, serialNumber: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div className="form-group mb-0">
+                <label className="form-label text-xs">Valid From</label>
+                <input
+                  type="text"
+                  className="form-input text-xs"
+                  placeholder="YYYY-MM-DD"
+                  value={cert.validFrom || ''}
+                  onChange={(e) =>
+                    setBizSettings({
+                      ...bizSettings,
+                      certificate: { ...cert, validFrom: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div className="form-group mb-0">
+                <label className="form-label text-xs">Valid Until</label>
+                <input
+                  type="text"
+                  className="form-input text-xs"
+                  placeholder="YYYY-MM-DD"
+                  value={cert.validTo || ''}
+                  onChange={(e) =>
+                    setBizSettings({
+                      ...bizSettings,
+                      certificate: { ...cert, validTo: e.target.value },
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="settings-cert-fingerprint">
+              <div><strong>Algorithm:</strong> {cert.algorithm || 'Digital Certificate'} · <strong>Source:</strong> {cert.fileName || 'Local Key'}</div>
+              {cert.fingerprintSha256 && (
+                <div style={{ marginTop: '0.25rem' }}>
+                  <strong>SHA-256 Fingerprint:</strong> {formatFingerprint(cert.fingerprintSha256)}
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 items-center flex-wrap">
+              <button type="submit" className="button small-btn">Save Certificate Settings</button>
+              {certSaved && <span className="text-emerald-400 text-sm">✓ Certificate settings saved!</span>}
+            </div>
+          </form>
+        )}
       </div>
 
-      {/* Multi-Calendar Sync & Conflict Checking */}
+      {/* 4. Live Form Sign-Off Preview */}
+      <div className="glass-panel p-6" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
+        <div className="flex justify-between items-center flex-wrap gap-3 mb-3">
+          <div>
+            <h3 className="text-emerald-400 m-0" style={{ fontSize: '1rem' }}>Live Print Sign-Off Preview</h3>
+            <p className="text-muted text-xs m-0 mt-1">
+              Preview how your 2-line representative block, signature, and digital certificate appear per form type.
+            </p>
+          </div>
+          <select
+            className="form-input text-xs"
+            style={{ width: 'auto', minWidth: '220px' }}
+            value={previewFormKey}
+            onChange={(e) => setPreviewFormKey(e.target.value)}
+          >
+            {Object.entries(previewScenarios).map(([k, sc]) => (
+              <option key={k} value={k}>{sc.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div
+          className="settings-print-preview-card"
+          dangerouslySetInnerHTML={{ __html: livePreviewHtml }}
+        />
+      </div>
+
+      {/* 5. Multi-Calendar Sync & Conflict Checking */}
       <form onSubmit={handleSaveCalendarSettings} className="glass-panel p-6" style={{ maxWidth: '720px' }}>
         <h3 className="text-emerald-400 mb-1" style={{ fontSize: '1rem' }}>Calendar Sync &amp; Conflict Checking</h3>
         <p className="text-muted text-sm mb-4">
@@ -1031,8 +1637,10 @@ export default function TechDashboard() {
     setTimeout(() => setCopiedFieldId(null), 2000);
   };
 
-  // Summary modal
+  // Summary modal & Tech-Assisted Client Authorization modal
   const [showSummary, setShowSummary] = useState(false);
+  const [showClientAuthModal, setShowClientAuthModal] = useState(false);
+  const [techAuthNotice, setTechAuthNotice] = useState('');
 
   const loadTickets = useCallback(async () => {
     if (!isSupabaseConfigured()) { setLoading(false); return; }
@@ -1110,6 +1718,7 @@ export default function TechDashboard() {
     // Sync Invoice & Payment Schedule Editor State
     setTicketTab('overview');
     setInvoiceSavedNotice('');
+    setTechAuthNotice('');
     setInvoiceStatus(selectedTicket.invoiceStatus || 'Estimate. Not final.');
     setPaymentSchedule(extractPaymentSchedule(selectedTicket));
     const allItems = selectedTicket.invoiceItems && selectedTicket.invoiceItems.length > 0
@@ -1681,6 +2290,7 @@ export default function TechDashboard() {
       const nextIntake = {
         ...currentIntakeObj,
         paymentSchedule,
+        businessRepSnapshot: buildPublicBusinessRepSnapshot(),
       };
 
       const updated = await updateTicketInfo(selectedTicket.id, {
@@ -1697,6 +2307,48 @@ export default function TechDashboard() {
     } finally {
       setSavingInvoice(false);
     }
+  };
+
+  const handleTechCollectClientAuth = async (authInput) => {
+    if (!selectedTicket) return;
+    const rawIntakeObj =
+      (selectedTicket.raw?.intake && typeof selectedTicket.raw.intake === 'object' ? selectedTicket.raw.intake : null) ||
+      (selectedTicket.intake?.rawIntake && typeof selectedTicket.intake.rawIntake === 'object' ? selectedTicket.intake.rawIntake : {});
+    const ticketPayload = {
+      ...(selectedTicket.raw || {}),
+      id: selectedTicket.id,
+      name: selectedTicket.client,
+      email: selectedTicket.email,
+      phone: selectedTicket.raw?.phone || selectedTicket.phone,
+      job_type: selectedTicket.rawService || selectedTicket.raw?.job_type,
+      service: selectedTicket.rawService || selectedTicket.service,
+      ticket_code: selectedTicket.ticket_code,
+      invoice_items: selectedTicket.invoiceItems || selectedTicket.raw?.invoice_items || [],
+      estimate_amount: selectedTicket.raw?.estimate_amount ?? null,
+      intake: rawIntakeObj,
+    };
+
+    const res = await authorizeTicketFromPortal(ticketPayload, {
+      ...authInput,
+      source: 'tech-portal',
+      method: 'In-Person Digital Signature (Tech Portal)',
+      authMethod: 'In-Person Digital Signature',
+      skipTechNotify: true,
+    });
+
+    const updatedTicket = res?.ticket || ticketPayload;
+    const mapped = mapRowToTicket(updatedTicket);
+    setSelectedTicket(mapped);
+    setTickets((list) => list.map((x) => (x.id === selectedTicket.id ? mapped : x)));
+    if (res?.event) {
+      setEvents((prev) => (prev.some((ev) => ev.id === res.event.id) ? prev : [...prev, res.event]));
+    } else {
+      fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {});
+    }
+    setShowClientAuthModal(false);
+    setTechAuthNotice(
+      `Client authorization signed in person by ${res?.authorization?.signedBy || selectedTicket.client} (${res?.authorization?.authorizationId || 'Confirmed'}).`
+    );
   };
 
   const addInvoiceItem = () => {
@@ -1992,7 +2644,16 @@ export default function TechDashboard() {
                     </div>
                   </div>
                   <div className="flex gap-2 flex-wrap items-center">
-                    {/* Invoice + Summary buttons */}
+                    {/* Client Sign Auth + Invoice + Summary buttons */}
+                    <button
+                      type="button"
+                      className={`button ${getTicketClientAuthorization(selectedTicket) ? 'secondary' : 'accept-btn'} small-btn flex items-center gap-2`}
+                      onClick={() => setShowClientAuthModal(true)}
+                      title="Collect client signature on screen (no Client Portal account required)"
+                    >
+                      <ShieldCheck size={16} />
+                      {getTicketClientAuthorization(selectedTicket) ? 'Re-Sign Auth' : 'Client Sign Auth'}
+                    </button>
                     <button
                       type="button"
                       className="button secondary small-btn flex items-center gap-2"
@@ -2035,6 +2696,56 @@ export default function TechDashboard() {
                     </button>
                   </div>
                 </div>
+
+                {techAuthNotice && (
+                  <div
+                    className="flex justify-between items-center flex-wrap gap-3 mb-4"
+                    style={{
+                      padding: '0.75rem 1rem',
+                      borderRadius: '10px',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px solid rgba(52, 211, 153, 0.4)',
+                      color: '#6ee7b7',
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <CheckCircle size={16} /> {techAuthNotice}
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        onClick={() => generateInvoicePrint(selectedTicket, selectedTicket.raw?.estimate_amount)}
+                      >
+                        <Printer size={14} /> Print Signed Invoice
+                      </button>
+                      {(selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || []).length > 0 && (
+                        <button
+                          type="button"
+                          className="button secondary small-btn"
+                          onClick={() =>
+                            generateConsultingActionPlanPrint(
+                              selectedTicket,
+                              selectedTicket.intake?.rawIntake?.objectives || selectedTicket.raw?.intake?.objectives || [],
+                              selectedTicket.intake?.rawIntake?.resources || selectedTicket.raw?.intake?.resources || []
+                            )
+                          }
+                        >
+                          <Printer size={14} /> Print Signed Action Plan
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="slog-icon-btn"
+                        onClick={() => setTechAuthNotice('')}
+                        title="Dismiss"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* ── Dedicated Full-Page 8-Tab Navigation Strip ── */}
                 {(() => {
@@ -2518,6 +3229,17 @@ export default function TechDashboard() {
                                   Authorized: {new Date(selectedTicket.acceptedAt).toLocaleDateString()}
                                 </div>
                               )}
+                              <button
+                                type="button"
+                                className={`button ${clientAuth ? 'secondary' : 'accept-btn'} small-btn mt-2`}
+                                style={{ width: '100%', justifyContent: 'center', fontSize: '0.73rem' }}
+                                onClick={() => setShowClientAuthModal(true)}
+                              >
+                                <PenTool size={12} />{' '}
+                                {clientAuth
+                                  ? 'Collect New Client Signature'
+                                  : 'Collect Client Signature (No Portal Account)'}
+                              </button>
                             </div>
                           );
                         })()}
@@ -3414,11 +4136,21 @@ export default function TechDashboard() {
                   {/* Tab 7: Invoice, Retainer, Milestones & Payment Plan */}
                   {ticketTab === 'invoice' && (
                   <div className="detail-panel glass-panel span-3">
-                    <div className="flex justify-between items-center mb-4">
+                    <div className="flex justify-between items-center mb-4 flex-wrap gap-2">
                       <h3 className="text-emerald-400"><ReceiptText size={18} className="panel-icon" /> Financial / Invoice Configuration</h3>
-                      <button onClick={handleSaveInvoice} disabled={savingInvoice} className="button small-btn">
-                        {savingInvoice ? 'Saving...' : 'Save Configuration'}
-                      </button>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          className="button secondary small-btn"
+                          onClick={() => setShowClientAuthModal(true)}
+                          title="Have client sign invoice & scope authorization on screen"
+                        >
+                          <ShieldCheck size={14} /> Client Sign Auth
+                        </button>
+                        <button onClick={handleSaveInvoice} disabled={savingInvoice} className="button small-btn">
+                          {savingInvoice ? 'Saving...' : 'Save Configuration'}
+                        </button>
+                      </div>
                     </div>
                     {invoiceSavedNotice && (
                       <div className="text-xs mb-4" style={{ padding: '0.55rem 0.85rem', borderRadius: '8px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', color: '#6EE7B7' }}>
@@ -3668,6 +4400,29 @@ export default function TechDashboard() {
           files={collectTicketAttachments(files, events)}
           onSelectFile={(f) => setPreviewFile(f)}
           onClose={() => setPreviewFile(null)}
+        />
+      )}
+
+      {/* Tech-Assisted / In-Person Client Authorization Modal */}
+      {showClientAuthModal && selectedTicket && (
+        <ClientAuthorizationModal
+          open={showClientAuthModal}
+          mode="tech-assisted"
+          ticket={{
+            ...(selectedTicket.raw || {}),
+            id: selectedTicket.id,
+            name: selectedTicket.client,
+            email: selectedTicket.email,
+            phone: selectedTicket.raw?.phone || selectedTicket.phone,
+            job_type: selectedTicket.rawService || selectedTicket.raw?.job_type,
+            service: selectedTicket.rawService || selectedTicket.service,
+            ticket_code: selectedTicket.ticket_code,
+            invoice_items: selectedTicket.invoiceItems || selectedTicket.raw?.invoice_items || [],
+            estimate_amount: selectedTicket.raw?.estimate_amount ?? null,
+            intake: selectedTicket.intake?.rawIntake || selectedTicket.raw?.intake || {},
+          }}
+          onClose={() => setShowClientAuthModal(false)}
+          onAuthorized={handleTechCollectClientAuth}
         />
       )}
     </div>

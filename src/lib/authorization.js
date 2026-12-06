@@ -128,6 +128,8 @@ export function renderClientDigitalSignatureHtml(ticket, options = {}) {
 
     const signedWhen = formatAuthorizationDateTime(auth.signedAt);
     const emailMeta = auth.signedEmail ? ` · ${escapeHtmlAuth(auth.signedEmail)}` : '';
+    const isInPerson = String(auth.method || '').toLowerCase().includes('in-person') || auth.source === 'tech-portal';
+    const badgeTag = isInPerson ? 'DIGITALLY SIGNED (IN-PERSON)' : 'DIGITALLY SIGNED';
 
     return `
       <div>
@@ -140,7 +142,7 @@ export function renderClientDigitalSignatureHtml(ticket, options = {}) {
             Digitally Signed by ${escapeHtmlAuth(auth.signedBy || clientName)}${signedWhen ? ` • ${escapeHtmlAuth(signedWhen)}` : ''}
           </div>
           <div style="display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 4px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-family: monospace; font-size: 10px; font-weight: 700;">
-            DIGITALLY SIGNED · ${escapeHtmlAuth(auth.authorizationId)}${emailMeta}
+            ${badgeTag} · ${escapeHtmlAuth(auth.authorizationId)}${emailMeta}
           </div>
         </div>
       </div>
