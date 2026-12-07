@@ -1,3 +1,5 @@
+import { sha256Hex } from './businessSettings.js';
+
 export function escapeHtmlAuth(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -114,6 +116,8 @@ export function renderClientDigitalSignatureHtml(ticket, options = {}) {
   const {
     sectionLabel = 'Client Acceptance / Authorization',
     emptyLineLabel = 'Client Signature / Acknowledgement • Date: ________',
+    documentRef = '',
+    documentTitle = '',
   } = options || {};
 
   const clientName = ticket?.client || ticket?.name || ticket?.raw?.name || 'Client';
@@ -123,26 +127,52 @@ export function renderClientDigitalSignatureHtml(ticket, options = {}) {
   if (auth) {
     const sigGraphic =
       auth.signatureType === 'drawn' && auth.signatureDataUrl
-        ? `<img src="${escapeHtmlAuth(auth.signatureDataUrl)}" alt="Client Digital Signature" style="max-height: 52px; max-width: 240px; display: block; object-fit: contain;" />`
-        : `<div style="font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 28px; color: #0f172a; line-height: 1.15; padding: 2px 0;">${escapeHtmlAuth(auth.typedSignature || auth.signedBy || clientName)}</div>`;
+        ? `<div style="min-height: 76px; display: flex; align-items: flex-end;"><img src="${escapeHtmlAuth(auth.signatureDataUrl)}" alt="Client Digital Signature" style="max-height: 82px; min-height: 54px; max-width: 100%; display: block; object-fit: contain;" /></div>`
+        : `<div style="min-height: 76px; display: flex; align-items: flex-end; font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 34px; color: #0f172a; line-height: 1.1; padding: 2px 0;">${escapeHtmlAuth(auth.typedSignature || auth.signedBy || clientName)}</div>`;
 
     const signedWhen = formatAuthorizationDateTime(auth.signedAt);
-    const emailMeta = auth.signedEmail ? ` · ${escapeHtmlAuth(auth.signedEmail)}` : '';
     const isInPerson = String(auth.method || '').toLowerCase().includes('in-person') || auth.source === 'tech-portal';
     const badgeTag = isInPerson ? 'DIGITALLY SIGNED (IN-PERSON)' : 'DIGITALLY SIGNED';
+    const ticketCode =
+      ticket?.ticket_code || ticket?.raw?.ticket_code || ticket?.displayId || ticket?.id || '';
+    const clientDigest = sha256Hex(
+      [
+        documentRef,
+        documentTitle,
+        ticketCode,
+        auth.authorizationId,
+        auth.signedBy || clientName,
+        auth.signedEmail || clientEmail,
+        auth.signedAt || '',
+      ].join('|')
+    );
+    const docDigestShort = `${clientDigest.slice(0, 12).toUpperCase()}…${clientDigest.slice(-8).toUpperCase()}`;
 
     return `
       <div>
         <div class="section-title" style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; margin-bottom: 6px; font-weight: 700;">${escapeHtmlAuth(sectionLabel)}</div>
-        <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${escapeHtmlAuth(clientName)}</div>
+        <div style="font-size: 15px; font-weight: 700; color: #1e293b;">${escapeHtmlAuth(clientName)}</div>
         ${clientEmail ? `<div style="font-size: 12px; color: #64748b;">${escapeHtmlAuth(clientEmail)}</div>` : ''}
-        <div class="signature-box" style="margin-top: 8px; min-height: 52px;">
-          ${sigGraphic}
-          <div style="border-top: 1px solid #94a3b8; width: 90%; padding-top: 4px; font-size: 11px; color: #334155; margin-top: 4px;">
-            Digitally Signed by ${escapeHtmlAuth(auth.signedBy || clientName)}${signedWhen ? ` • ${escapeHtmlAuth(signedWhen)}` : ''}
+        <div class="signature-box" style="margin-top: 10px; display: flex; align-items: stretch; gap: 12px; flex-wrap: nowrap;">
+          <div style="flex: 0 0 47%; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end;">
+            ${sigGraphic}
+            <div style="border-top: 1px solid #94a3b8; width: 100%; padding-top: 4px; font-size: 10.5px; color: #475569; margin-top: 4px;">
+              Digitally Signed by ${escapeHtmlAuth(auth.signedBy || clientName)}${signedWhen ? ` • ${escapeHtmlAuth(signedWhen)}` : ''}
+            </div>
           </div>
-          <div style="display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 4px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-family: monospace; font-size: 10px; font-weight: 700;">
-            ${badgeTag} · ${escapeHtmlAuth(auth.authorizationId)}${emailMeta}
+          <div style="flex: 1 1 53%; min-width: 0;">
+            <div style="padding: 8px 10px; border-radius: 6px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-size: 9.5px; line-height: 1.45; height: 100%; display: flex; flex-direction: column; justify-content: center;">
+              <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 3px;">
+                ✔ ${escapeHtmlAuth(badgeTag)}
+              </div>
+              <div style="color: #1e293b;"><strong>Auth ID:</strong> <span style="font-family: monospace;">${escapeHtmlAuth(auth.authorizationId)}</span></div>
+              <div style="color: #334155;"><strong>Signer:</strong> ${escapeHtmlAuth(auth.signedBy || clientName)}</div>
+              ${(auth.signedEmail || clientEmail) ? `<div style="color: #334155; word-break: break-all;"><strong>Email:</strong> ${escapeHtmlAuth(auth.signedEmail || clientEmail)}</div>` : ''}
+              <div style="color: #475569;"><strong>Method:</strong> ${escapeHtmlAuth(auth.method || 'Digital Signature')}</div>
+              <div style="color: #475569; font-family: monospace; font-size: 9px; margin-top: 2px; word-break: break-all;">
+                Doc SHA-256: ${escapeHtmlAuth(docDigestShort)}${signedWhen ? `<br/>Signed: ${escapeHtmlAuth(signedWhen)}` : ''}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -152,10 +182,10 @@ export function renderClientDigitalSignatureHtml(ticket, options = {}) {
   return `
     <div>
       <div class="section-title" style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; margin-bottom: 6px; font-weight: 700;">${escapeHtmlAuth(sectionLabel)}</div>
-      <div style="font-size: 14px; font-weight: 600; color: #1e293b;">${escapeHtmlAuth(clientName)}</div>
+      <div style="font-size: 15px; font-weight: 700; color: #1e293b;">${escapeHtmlAuth(clientName)}</div>
       ${clientEmail ? `<div style="font-size: 12px; color: #64748b;">${escapeHtmlAuth(clientEmail)}</div>` : ''}
-      <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        <div style="border-top: 1px solid #94a3b8; width: 85%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: 36px;">
+      <div class="signature-box" style="margin-top: 10px; min-height: 82px; display: flex; flex-direction: column; justify-content: flex-end;">
+        <div style="border-top: 1px solid #94a3b8; width: 92%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: 62px;">
           ${escapeHtmlAuth(emptyLineLabel)}
         </div>
       </div>

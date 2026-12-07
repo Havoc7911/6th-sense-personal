@@ -49,6 +49,7 @@ import {
   getFinancialDetailLines,
   hasFinancialContent,
   pickFinancialFields,
+  exportCredentialsPasswordManagerCsv,
 } from '../lib/credentialSchema';
 import {
   fetchAllTickets,
@@ -646,6 +647,13 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
   const defaultText = hasExistingSummary ? ticket.raw.summary : generated;
   const [text, setText] = useState(defaultText);
   const [saving, setSaving] = useState(false);
+  const [includePortalAccess, setIncludePortalAccess] = useState(() =>
+    Boolean(
+      ticket?.intake?.portalAccess?.includeOnReports ||
+        ticket?.intake?.rawIntake?.portalAccess?.includeOnReports ||
+        ticket?.magicLinkRequested
+    )
+  );
 
   const regenerate = () => setText(buildSummaryFromEvents(ticket, events));
 
@@ -683,6 +691,15 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
           onChange={e => setText(e.target.value)}
           style={{ fontFamily: 'monospace', fontSize: '0.875rem' }}
         />
+        <label className="checkbox-label text-xs mt-3" style={{ gap: '0.45rem' }}>
+          <input
+            type="checkbox"
+            checked={includePortalAccess}
+            onChange={(e) => setIncludePortalAccess(e.target.checked)}
+            style={{ width: '15px', height: '15px' }}
+          />
+          <span>Include Client Portal Access (Magic Link / Email &amp; Password) in Client Information</span>
+        </label>
         <div className="flex gap-3 mt-4">
           <button className="button w-full" onClick={handleSave} disabled={saving}>
             {saving ? 'Saving…' : 'Save Summary'}
@@ -690,7 +707,7 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
           <button
             type="button"
             className="button secondary w-full flex items-center justify-center gap-2"
-            onClick={() => generateServiceSummaryPrint(ticket, text, events, null, files)}
+            onClick={() => generateServiceSummaryPrint(ticket, text, events, null, files, { includePortalAccess })}
             title="Generate Branded Document for Print or PDF Save"
           >
             <Printer size={16} /> Print / Save PDF
@@ -1725,6 +1742,10 @@ export default function TechDashboard() {
   });
   const [savingCreds, setSavingCreds] = useState(false);
   const [showCredSecrets, setShowCredSecrets] = useState(true);
+  const [editingSingleCredIdx, setEditingSingleCredIdx] = useState(null);
+  const [singleCredDraft, setSingleCredDraft] = useState(null);
+  const [savingSingleCred, setSavingSingleCred] = useState(false);
+  const [showPortalPassword, setShowPortalPassword] = useState(false);
 
   // Files
   const [files, setFiles] = useState([]);
@@ -2038,6 +2059,11 @@ export default function TechDashboard() {
     if (!selectedTicket) return;
     const parsed = parseIntakeData(selectedTicket);
     const notifPrefs = getTicketNotificationPrefs(selectedTicket);
+    const portalAccess =
+      selectedTicket.intake?.portalAccess ||
+      selectedTicket.intake?.rawIntake?.portalAccess ||
+      selectedTicket.raw?.intake?.portalAccess ||
+      {};
     setClientForm({
       name: selectedTicket.client || '',
       phone: selectedTicket.raw?.phone || selectedTicket.phone || '',
@@ -2048,6 +2074,13 @@ export default function TechDashboard() {
       hardshipDetails: selectedTicket.raw?.hardship_details || '',
       emailClientAuthorized: Boolean(notifPrefs.emailClientAuthorized),
       childInfo: parsed.childInfo.length > 0 ? JSON.parse(JSON.stringify(parsed.childInfo)) : [],
+      portalAccess: {
+        includeOnReports: Boolean(portalAccess.includeOnReports || selectedTicket.magicLinkRequested),
+        authMethod: portalAccess.authMethod === 'email_password' ? 'email_password' : 'magic_link',
+        magicLinkUrl: portalAccess.magicLinkUrl || '',
+        portalEmail: portalAccess.portalEmail || selectedTicket.email || '',
+        portalPassword: portalAccess.portalPassword || '',
+      },
     });
     setEditingClient(true);
   };
@@ -2061,9 +2094,18 @@ export default function TechDashboard() {
         (c) => (c.name || '').trim() || (c.dob || '').trim() || (c.email || '').trim()
       );
       const existingPrefs = getTicketNotificationPrefs(selectedTicket);
+      const portalForm = clientForm.portalAccess || {};
+      const nextPortalAccess = {
+        includeOnReports: Boolean(portalForm.includeOnReports),
+        authMethod: portalForm.authMethod === 'email_password' ? 'email_password' : 'magic_link',
+        magicLinkUrl: String(portalForm.magicLinkUrl || '').trim(),
+        portalEmail: String(portalForm.portalEmail || clientForm.email || '').trim().toLowerCase(),
+        portalPassword: String(portalForm.portalPassword || ''),
+      };
       const nextIntake = {
         ...(selectedTicket.raw?.intake || {}),
         childInfo: cleanedChildren,
+        portalAccess: nextPortalAccess,
         notificationPrefs: {
           ...existingPrefs,
           emailClientAuthorized: Boolean(clientForm.emailClientAuthorized),
@@ -2077,6 +2119,9 @@ export default function TechDashboard() {
         snap_medicaid: clientForm.snapMedicaid || null,
         hardship_financing: Boolean(clientForm.hardshipFinancing),
         hardship_details: clientForm.hardshipDetails ? clientForm.hardshipDetails.trim() : null,
+        ...(nextPortalAccess.includeOnReports && nextPortalAccess.authMethod === 'magic_link'
+          ? { magic_link_requested: true }
+          : {}),
         intake: nextIntake,
       };
       const updated = await updateTicketInfo(selectedTicket.id, payload);
@@ -2221,6 +2266,84 @@ export default function TechDashboard() {
       alert(err.message || 'Failed to save credentials');
     } finally {
       setSavingCreds(false);
+    }
+  };
+
+  const openSingleCredEditor = (idx, credObj) => {
+    setEditingSingleCredIdx(idx);
+    setSingleCredDraft(JSON.parse(JSON.stringify(credObj || {})));
+  };
+
+  const handleSaveSingleCred = async (e) => {
+    e.preventDefault();
+    if (!selectedTicket || editingSingleCredIdx === null || !singleCredDraft) return;
+    setSavingSingleCred(true);
+    try {
+      const existingList = Array.isArray(selectedTicket.intake?.credentials)
+        ? [...selectedTicket.intake.credentials]
+        : [];
+      let item = { ...singleCredDraft };
+      if (isFinancialCredential(item)) {
+        const title = getFinancialDisplayTitle(item);
+        item = {
+          ...item,
+          ...pickFinancialFields(item),
+          category: 'Financial',
+          type: title,
+          accountName: title,
+          accountStatus: item.accountStatus || item.status || 'New',
+        };
+      }
+      existingList[editingSingleCredIdx] = item;
+      await updateTicketInfo(selectedTicket.id, { credentials: existingList });
+      setSelectedTicket((t) =>
+        t ? { ...t, intake: { ...t.intake, credentials: existingList } } : t
+      );
+      setTickets((list) =>
+        list.map((t) =>
+          t.id === selectedTicket.id
+            ? { ...t, intake: { ...t.intake, credentials: existingList } }
+            : t
+        )
+      );
+      if (clientProfile) {
+        const synced = await syncAccountsToClientProfile(selectedTicket.email, existingList);
+        if (synced) setClientProfile(synced);
+      }
+      setEditingSingleCredIdx(null);
+      setSingleCredDraft(null);
+    } catch (err) {
+      alert(err.message || 'Failed to save credential');
+    } finally {
+      setSavingSingleCred(false);
+    }
+  };
+
+  const handleDeleteSingleCred = async () => {
+    if (!selectedTicket || editingSingleCredIdx === null) return;
+    if (!window.confirm('Remove this credential from the ticket?')) return;
+    setSavingSingleCred(true);
+    try {
+      const existingList = Array.isArray(selectedTicket.intake?.credentials)
+        ? selectedTicket.intake.credentials.filter((_, idx) => idx !== editingSingleCredIdx)
+        : [];
+      await updateTicketInfo(selectedTicket.id, { credentials: existingList });
+      setSelectedTicket((t) =>
+        t ? { ...t, intake: { ...t.intake, credentials: existingList } } : t
+      );
+      setTickets((list) =>
+        list.map((t) =>
+          t.id === selectedTicket.id
+            ? { ...t, intake: { ...t.intake, credentials: existingList } }
+            : t
+        )
+      );
+      setEditingSingleCredIdx(null);
+      setSingleCredDraft(null);
+    } catch (err) {
+      alert(err.message || 'Failed to delete credential');
+    } finally {
+      setSavingSingleCred(false);
     }
   };
 
@@ -3115,7 +3238,15 @@ export default function TechDashboard() {
                         const addressVal = selectedTicket.address || selectedTicket.raw?.address;
 
                         return (
-                          <div className="info-list">
+                          <div
+                            className="info-list"
+                            style={{ cursor: 'pointer' }}
+                            title="Click to edit client contact & portal login info"
+                            onClick={(e) => {
+                              if (e.target.closest('button, a, input, select')) return;
+                              startEditClient();
+                            }}
+                          >
                             <div className="info-item">
                               <label>Name</label>
                               <p className="text-lg">{selectedTicket.client}</p>
@@ -3177,6 +3308,74 @@ export default function TechDashboard() {
                                 );
                               })()}
                             </div>
+
+                            {(() => {
+                              const portalAccess =
+                                selectedTicket.intake?.portalAccess ||
+                                selectedTicket.intake?.rawIntake?.portalAccess ||
+                                selectedTicket.raw?.intake?.portalAccess ||
+                                {};
+                              const showPortalBox = Boolean(
+                                portalAccess.includeOnReports ||
+                                  selectedTicket.magicLinkRequested ||
+                                  portalAccess.portalPassword
+                              );
+                              if (!showPortalBox) return null;
+
+                              const origin =
+                                typeof window !== 'undefined' && window.location?.origin
+                                  ? window.location.origin
+                                  : 'https://6th-sense-personal.vercel.app';
+                              const tCode = selectedTicket.ticket_code || selectedTicket.displayId || '';
+                              const cEmail = portalAccess.portalEmail || selectedTicket.email || '';
+                              const defaultMagic = `${origin}/portal?${[
+                                tCode ? `code=${encodeURIComponent(tCode)}` : '',
+                                cEmail ? `email=${encodeURIComponent(cEmail)}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join('&')}`;
+                              const magicUrl = portalAccess.magicLinkUrl || defaultMagic;
+
+                              return (
+                                <div className="client-child-card" style={{ borderColor: 'rgba(255,107,0,0.35)', background: 'rgba(255,107,0,0.06)' }}>
+                                  <div className="flex justify-between items-center mb-1">
+                                    <span className="client-child-card-title" style={{ color: 'var(--primary)' }}>
+                                      Client Portal Access {portalAccess.includeOnReports ? '(Included on Reports)' : ''}
+                                    </span>
+                                  </div>
+                                  {portalAccess.authMethod === 'email_password' ? (
+                                    <div className="text-xs flex flex-col gap-1">
+                                      <div>Email: <strong className="monospace">{cEmail || '—'}</strong></div>
+                                      <div className="flex items-center gap-2">
+                                        <span>Password: <strong className="monospace">{portalAccess.portalPassword ? (showPortalPassword ? portalAccess.portalPassword : '••••••••') : 'Registered (not stored)'}</strong></span>
+                                        {portalAccess.portalPassword && (
+                                          <button
+                                            type="button"
+                                            className="slog-mini-btn"
+                                            onClick={() => setShowPortalPassword((v) => !v)}
+                                          >
+                                            {showPortalPassword ? <EyeOff size={10} /> : <Eye size={10} />}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="text-xs flex items-center justify-between gap-2 flex-wrap">
+                                      <a href={magicUrl} target="_blank" rel="noreferrer" className="text-primary underline truncate" style={{ maxWidth: '240px' }} title={magicUrl}>
+                                        {magicUrl}
+                                      </a>
+                                      <button
+                                        type="button"
+                                        className="slog-mini-btn"
+                                        onClick={() => handleCopyText(magicUrl, 'portal-magic-link')}
+                                      >
+                                        {copiedFieldId === 'portal-magic-link' ? <Check size={10} /> : <Copy size={10} />} Copy Link
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {hardshipReq && hardshipDetails && (
                               <div className="client-hardship-box">
@@ -3286,6 +3485,97 @@ export default function TechDashboard() {
                             />
                             <span>Client Email Notifications Authorized</span>
                           </label>
+
+                          {/* Client Portal Access / Magic Link vs Email & Password for Reports */}
+                          <div style={{ borderTop: '1px dashed rgba(255,255,255,0.1)', paddingTop: '0.6rem' }}>
+                            <label className="checkbox-label text-xs" style={{ gap: '0.45rem', marginBottom: '0.45rem' }}>
+                              <input
+                                type="checkbox"
+                                checked={!!clientForm.portalAccess?.includeOnReports}
+                                onChange={(e) =>
+                                  setClientForm({
+                                    ...clientForm,
+                                    portalAccess: {
+                                      ...(clientForm.portalAccess || {}),
+                                      includeOnReports: e.target.checked,
+                                    },
+                                  })
+                                }
+                                style={{ width: '15px', height: '15px' }}
+                              />
+                              <span>Include Client Portal Access on Client Info &amp; Printed Reports</span>
+                            </label>
+                            {clientForm.portalAccess?.includeOnReports && (
+                              <div className="flex flex-col gap-2 mt-1">
+                                <select
+                                  className="form-input text-xs"
+                                  value={clientForm.portalAccess?.authMethod || 'magic_link'}
+                                  onChange={(e) =>
+                                    setClientForm({
+                                      ...clientForm,
+                                      portalAccess: {
+                                        ...(clientForm.portalAccess || {}),
+                                        authMethod: e.target.value,
+                                      },
+                                    })
+                                  }
+                                >
+                                  <option value="magic_link">Magic Link (Direct Ticket Link)</option>
+                                  <option value="email_password">Email &amp; Password Registration</option>
+                                </select>
+                                {clientForm.portalAccess?.authMethod === 'email_password' ? (
+                                  <>
+                                    <input
+                                      type="email"
+                                      className="form-input text-xs"
+                                      placeholder="Portal Login Email"
+                                      value={clientForm.portalAccess?.portalEmail || ''}
+                                      onChange={(e) =>
+                                        setClientForm({
+                                          ...clientForm,
+                                          portalAccess: {
+                                            ...(clientForm.portalAccess || {}),
+                                            portalEmail: e.target.value,
+                                          },
+                                        })
+                                      }
+                                    />
+                                    <input
+                                      type="text"
+                                      className="form-input text-xs monospace"
+                                      placeholder="Client Password (optional for report)"
+                                      value={clientForm.portalAccess?.portalPassword || ''}
+                                      onChange={(e) =>
+                                        setClientForm({
+                                          ...clientForm,
+                                          portalAccess: {
+                                            ...(clientForm.portalAccess || {}),
+                                            portalPassword: e.target.value,
+                                          },
+                                        })
+                                      }
+                                    />
+                                  </>
+                                ) : (
+                                  <input
+                                    type="url"
+                                    className="form-input text-xs"
+                                    placeholder="Custom Magic Link URL (leave blank for automatic ticket link)"
+                                    value={clientForm.portalAccess?.magicLinkUrl || ''}
+                                    onChange={(e) =>
+                                      setClientForm({
+                                        ...clientForm,
+                                        portalAccess: {
+                                          ...(clientForm.portalAccess || {}),
+                                          magicLinkUrl: e.target.value,
+                                        },
+                                      })
+                                    }
+                                  />
+                                )}
+                              </div>
+                            )}
+                          </div>
                           {clientForm.hardshipFinancing && (
                             <div className="form-group" style={{ marginBottom: 0 }}>
                               <label className="form-label text-xs">Hardship Details</label>
@@ -3420,7 +3710,15 @@ export default function TechDashboard() {
                         const primary = parsed.lines[0] || {};
                         const isComp = isComputerDeviceType(primary.type);
                         return (
-                          <div className="info-list">
+                          <div
+                            className="info-list"
+                            style={{ cursor: 'pointer' }}
+                            title="Click to edit devices & intake inventory"
+                            onClick={() => {
+                              startEditIntake();
+                              setTicketTab('devices');
+                            }}
+                          >
                             <div className="info-item">
                               <label>Type / Brand / Model</label>
                               <p>
@@ -3743,12 +4041,21 @@ export default function TechDashboard() {
                             </button>
                           </div>
 
-                          <DeviceLineDisplay
-                            lines={parsed.lines}
-                            copiedFieldId={copiedFieldId}
-                            onCopy={handleCopyText}
-                            emptyText="No devices attached to this consulting/custom ticket."
-                          />
+                          <div
+                            style={{ cursor: 'pointer' }}
+                            title="Click to edit devices"
+                            onClick={(e) => {
+                              if (e.target.closest('button, a, input, select')) return;
+                              startEditIntake();
+                            }}
+                          >
+                            <DeviceLineDisplay
+                              lines={parsed.lines}
+                              copiedFieldId={copiedFieldId}
+                              onCopy={handleCopyText}
+                              emptyText="No devices attached to this consulting/custom ticket."
+                            />
+                          </div>
 
                           {/* Porting Details Card if present */}
                           {parsed.portingDetails && (
@@ -3832,6 +4139,21 @@ export default function TechDashboard() {
                               {showCredSecrets ? <EyeOff size={12} /> : <Eye size={12} />}
                               {showCredSecrets ? 'Hide Secrets' : 'Show Secrets'}
                             </button>
+                            {(selectedTicket.intake?.credentials?.length || 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  exportCredentialsPasswordManagerCsv(
+                                    selectedTicket.intake.credentials,
+                                    `${selectedTicket.ticket_code || selectedTicket.displayId || 'Ticket'}_Credentials.csv`
+                                  )
+                                }
+                                className="button secondary small-btn"
+                                title="Download CSV for importing into Chrome, Bitwarden, 1Password, or Apple Passwords"
+                              >
+                                <Download size={12} /> Download CSV
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setShowAddCredModal(v => !v)}
@@ -4073,7 +4395,16 @@ export default function TechDashboard() {
                                 : (cred.accountName || cred.type || 'Credential');
                               const maskValue = (val) => (showCredSecrets ? val : '••••••••');
                               return (
-                                <div key={idx} className={`cred-card ${isFin ? 'financial' : ''}`}>
+                                <div
+                                  key={idx}
+                                  className={`cred-card ${isFin ? 'financial' : ''}`}
+                                  style={{ cursor: 'pointer' }}
+                                  title="Click anywhere on this credential card to edit it immediately"
+                                  onClick={(e) => {
+                                    if (e.target.closest('button, a, input, select')) return;
+                                    openSingleCredEditor(idx, cred);
+                                  }}
+                                >
                                   <div className="cred-card-header">
                                     <div className="cred-card-title-wrap">
                                       <span className={`cred-type-icon ${isFin ? 'financial' : ''}`}>
@@ -4375,6 +4706,167 @@ export default function TechDashboard() {
                         </div>
                       )}
                     </div>
+
+                    {/* Zero-Scroll Single Credential Editor Modal */}
+                    {editingSingleCredIdx !== null && singleCredDraft && (
+                      <div
+                        className="modal-overlay"
+                        style={{ zIndex: 1100 }}
+                        onClick={() => { setEditingSingleCredIdx(null); setSingleCredDraft(null); }}
+                      >
+                        <div
+                          className="modal-panel glass-panel animate-fade-in"
+                          style={{ maxWidth: '640px', width: '94vw', maxHeight: '90vh', overflowY: 'auto' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <form onSubmit={handleSaveSingleCred}>
+                            <div className="flex justify-between items-center mb-3">
+                              <h4 style={{ margin: 0, color: 'var(--primary)', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <Key size={16} /> Edit Credential #{editingSingleCredIdx + 1}
+                              </h4>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                onClick={() => { setEditingSingleCredIdx(null); setSingleCredDraft(null); }}
+                                title="Close"
+                              >
+                                <X size={18} />
+                              </button>
+                            </div>
+
+                            {isFinancialCredential(singleCredDraft) ? (
+                              <FinancialCredentialFields
+                                value={singleCredDraft}
+                                onChange={setSingleCredDraft}
+                                compact
+                                showStatusField
+                              />
+                            ) : (
+                              <div className="obj-form-grid">
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Account / App Name</label>
+                                  <input
+                                    type="text"
+                                    className="form-input text-xs"
+                                    value={singleCredDraft.accountName || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, accountName: e.target.value })}
+                                    placeholder="e.g., Google, Bank of America"
+                                  />
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Type</label>
+                                  <input
+                                    type="text"
+                                    className="form-input text-xs"
+                                    value={singleCredDraft.type || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, type: e.target.value })}
+                                  />
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Account Status</label>
+                                  <select
+                                    className="form-input text-xs"
+                                    value={singleCredDraft.accountStatus || singleCredDraft.status || 'New'}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, accountStatus: e.target.value })}
+                                  >
+                                    <option value="New">New</option>
+                                    <option value="Updated">Updated</option>
+                                    <option value="Recovered">Recovered</option>
+                                    <option value="Verified">Verified</option>
+                                    <option value="Closed">Closed</option>
+                                  </select>
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Username / Login ID</label>
+                                  <input
+                                    type="text"
+                                    className="form-input text-xs"
+                                    value={singleCredDraft.username || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, username: e.target.value })}
+                                  />
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Password / PIN</label>
+                                  <input
+                                    type="text"
+                                    className="form-input text-xs monospace"
+                                    value={singleCredDraft.password || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, password: e.target.value })}
+                                  />
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Site / Login URL</label>
+                                  <input
+                                    type="text"
+                                    className="form-input text-xs"
+                                    value={singleCredDraft.serviceUrl || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, serviceUrl: e.target.value })}
+                                    placeholder="https://..."
+                                  />
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">Security PIN</label>
+                                  <input
+                                    type="text"
+                                    className="form-input text-xs monospace"
+                                    value={singleCredDraft.securityPin || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, securityPin: e.target.value })}
+                                  />
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                  <label className="form-label text-xs">2FA Method</label>
+                                  <select
+                                    className="form-input text-xs"
+                                    value={singleCredDraft.twoFaMethod || 'None / Off'}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, twoFaMethod: e.target.value })}
+                                  >
+                                    <option value="None / Off">None / Off</option>
+                                    <option value="SMS Text">SMS Text</option>
+                                    <option value="Authenticator App">Authenticator App</option>
+                                    <option value="Email">Email</option>
+                                    <option value="Security Key">Security Key</option>
+                                    <option value="Backup Codes">Backup Codes</option>
+                                  </select>
+                                </div>
+                                <div className="form-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
+                                  <label className="form-label text-xs">Notes / Recovery Info</label>
+                                  <textarea
+                                    className="form-input text-xs"
+                                    rows={2}
+                                    value={singleCredDraft.notes || ''}
+                                    onChange={(e) => setSingleCredDraft({ ...singleCredDraft, notes: e.target.value })}
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex justify-between items-center flex-wrap gap-2 mt-4">
+                              <button
+                                type="button"
+                                className="button secondary small-btn"
+                                style={{ color: '#f87171', borderColor: 'rgba(248,113,113,0.4)' }}
+                                onClick={handleDeleteSingleCred}
+                                disabled={savingSingleCred}
+                              >
+                                <Trash2 size={13} /> Delete
+                              </button>
+                              <div className="flex gap-2">
+                                <button type="submit" className="button small-btn" disabled={savingSingleCred}>
+                                  {savingSingleCred ? 'Saving...' : 'Save Credential'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button secondary small-btn"
+                                  onClick={() => { setEditingSingleCredIdx(null); setSingleCredDraft(null); }}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          </form>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   )}
 

@@ -255,3 +255,84 @@ export function buildCredentialDedupKey(entry = {}) {
   const userId = String(entry.userId || entry.username || '').trim().toLowerCase();
   return `${appSite}|${userId}`;
 }
+
+function escapeCsvField(val) {
+  const str = String(val ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Exports standard & financial credentials as a Chrome / Bitwarden / 1Password / Apple Passwords
+ * compatible UTF-8 CSV (`name,url,username,password,note`).
+ */
+export function buildPasswordManagerCsvString(accounts = []) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  const rows = [['name', 'url', 'username', 'password', 'note']];
+
+  list.forEach((acc) => {
+    if (!acc || typeof acc !== 'object') return;
+    const isFin = isFinancialCredential(acc);
+    const name = isFin
+      ? getFinancialDisplayTitle(acc)
+      : String(acc.appSite || acc.accountName || acc.type || 'Account').trim();
+    const rawSite = String(
+      acc.serviceUrl || acc.url || acc.appSite || acc.accountName || acc.institution || ''
+    ).trim();
+    const url = /^https?:\/\//i.test(rawSite)
+      ? rawSite
+      : /^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(rawSite)
+        ? `https://${rawSite}`
+        : '';
+    const username = String(
+      acc.userId || acc.username || acc.accountNumber || acc.cardNumber || ''
+    ).trim();
+    const password = String(acc.password || acc.cardPin || acc.cvv || '').trim();
+
+    const noteParts = [];
+    if (isFin) {
+      getFinancialDetailLines(acc).forEach((line) => {
+        noteParts.push(`${line.label}: ${line.value}`);
+      });
+    } else if (acc.type && acc.type !== name) {
+      noteParts.push(`Type: ${acc.type}`);
+    }
+    const status = String(acc.accountStatus || acc.status || '').trim();
+    if (status) noteParts.push(`Status: ${status}`);
+    if (acc.twoFaMethod && acc.twoFaMethod !== 'None / Off') {
+      noteParts.push(`2FA: ${acc.twoFaMethod}`);
+    } else if (acc.requires2FA) {
+      noteParts.push('2FA Enabled: Yes');
+    }
+    if (acc.targetDevice && acc.targetDevice !== 'all') {
+      noteParts.push(`Device: ${acc.targetDevice}`);
+    }
+    if (acc.notes) {
+      noteParts.push(`Notes: ${String(acc.notes).trim()}`);
+    }
+
+    rows.push([name, url, username, password, noteParts.join(' | ')]);
+  });
+
+  const body = rows.map((r) => r.map(escapeCsvField).join(',')).join('\r\n');
+  return `\uFEFF${body}`;
+}
+
+export function exportCredentialsPasswordManagerCsv(
+  accounts = [],
+  filename = '6th_Sense_Credentials.csv'
+) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const csv = buildPasswordManagerCsvString(accounts);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

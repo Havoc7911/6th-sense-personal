@@ -22,6 +22,7 @@ import {
 } from '../lib/authorization';
 import {
   renderBusinessRepSignatureHtml,
+  renderClientPortalAccessPrintHtml,
   buildPublicBusinessRepSnapshot,
   resolveRepresentativeTitle,
 } from '../lib/businessSettings';
@@ -41,6 +42,7 @@ import {
 import {
   collectTicketAttachments,
   fetchDocumentAppendixContent,
+  formatDocumentTitle,
 } from '../lib/filePreviewUtils';
 import {
   buildMeetingInterval,
@@ -1827,7 +1829,7 @@ export function buildInvoicePrintHtml(
   signatureOverride = null,
   options = {}
 ) {
-  const { autoPrint = true } = options || {};
+  const { autoPrint = true, includePortalAccess = false } = options || {};
   const raw = ticket.raw || ticket;
   const invoiceNumber = `INV-${ticket.displayId || ticket.ticket_code || raw.ticket_code || ticket.id?.slice(0, 8).toUpperCase() || 'DRAFT'}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -2037,6 +2039,7 @@ export function buildInvoicePrintHtml(
       ${ticket.address ? `<div class="field-label" style="margin-top:4px; font-size: 13px; color: #334155; font-weight: 500;">${ticket.address}</div>` : ''}
       <div class="field-label" style="margin-top:4px;">${ticket.email || '-'}</div>
       <div class="field-label">${ticket.phone || '-'}</div>
+      ${renderClientPortalAccessPrintHtml(ticket, { includePortalAccess })}
     </div>
     <div>
       <p class="section-title">Device & Service</p>
@@ -2135,6 +2138,8 @@ export function buildInvoicePrintHtml(
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Acceptance / Authorization',
       emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
+      documentRef: invoiceNumber,
+      documentTitle: 'Invoice',
     })}
   </div>
 
@@ -2194,8 +2199,10 @@ export function buildServiceSummaryPrintHtml(
   summaryText,
   events = [],
   signatureOverride = null,
-  appendixDocs = []
+  appendixDocs = [],
+  options = {}
 ) {
+  const { includePortalAccess = false } = options || {};
   const summaryRef = `SUM-${ticket.ticket_code || ticket.displayId || ticket.id?.slice(0, 8).toUpperCase()}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const rawLines = ticket.intake?.rawIntake?.lines || ticket.raw?.intake?.lines || [];
@@ -2332,35 +2339,67 @@ export function buildServiceSummaryPrintHtml(
     `;
   };
 
+  const baseOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://6th-sense-personal.vercel.app';
+  const ticketRefParam = ticket.ticket_code || ticket.displayId || (ticket.id ? String(ticket.id).slice(0, 8) : '');
+  const zipDownloadUrl = ticket.id
+    ? `${baseOrigin}/api/ticket-files-zip?ticketId=${encodeURIComponent(ticket.id)}&code=${encodeURIComponent(ticketRefParam)}`
+    : '';
+
   const renderAppendixDocCard = (doc, idx) => {
     const content = doc.content || {};
+    const docTitle = content.title || doc.title || formatDocumentTitle(doc.fileName);
     let bodyHtml = '';
     if (content.error) {
       bodyHtml = `<div class="appendix-doc-note">${escapeHtmlPrint(content.error)}</div>`;
+    } else if (content.kind === 'html') {
+      const hasProse = Boolean(content.readableText && content.readableText.trim());
+      bodyHtml = `
+        ${content.sanitizedHtml ? `
+          <div class="appendix-embed-wrap screen-only">
+            <iframe sandbox="" srcdoc="${escapeHtmlPrint(content.sanitizedHtml)}" class="appendix-html-frame" title="${escapeHtmlPrint(docTitle)}"></iframe>
+          </div>
+        ` : ''}
+        <div class="${content.sanitizedHtml ? 'print-only-note' : ''}">
+          ${hasProse
+            ? `<div class="appendix-doc-prose">${escapeHtmlPrint(content.readableText)}</div>`
+            : `<div class="appendix-doc-note">Formatted HTML document attached — use the links above to view or download the full interactive document.</div>`}
+        </div>
+      `;
+    } else if (content.kind === 'image') {
+      bodyHtml = doc.url
+        ? `<div style="text-align:center; padding:8px; background:#fff; border:1px solid #e2e8f0; border-radius:6px;"><img src="${escapeHtmlPrint(doc.url)}" alt="${escapeHtmlPrint(docTitle)}" style="max-width:100%; max-height:440px; object-fit:contain;" /></div>`
+        : `<div class="appendix-doc-note">Image attached — open or download using the link above.</div>`;
     } else if (content.kind === 'text') {
-      bodyHtml = `<pre class="appendix-doc-text">${escapeHtmlPrint(content.text || '(Empty text file)')}</pre>`;
+      bodyHtml = content.text
+        ? `<div class="appendix-doc-prose">${escapeHtmlPrint(content.text)}</div>`
+        : `<div class="appendix-doc-note">Text file attached — open or download using the link above to view its formatted contents.</div>`;
     } else if (content.kind === 'pdf') {
       const hasText = Boolean(content.extractedText && content.extractedText.trim());
       bodyHtml = `
-        ${hasText ? `<pre class="appendix-doc-text">${escapeHtmlPrint(content.extractedText)}</pre>` : ''}
-        <div class="appendix-embed-wrap ${hasText ? 'screen-only' : ''}">
+        ${hasText ? `<div class="appendix-doc-prose print-only-note">${escapeHtmlPrint(content.extractedText)}</div>` : ''}
+        <div class="appendix-embed-wrap screen-only">
           <object data="${escapeHtmlPrint(doc.url)}" type="application/pdf" class="appendix-pdf-frame">
-            <p class="appendix-doc-note">PDF preview unavailable inline. <a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer">Open PDF</a></p>
+            <p class="appendix-doc-note">PDF preview unavailable inline. <a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer">View ${escapeHtmlPrint(docTitle)}</a></p>
           </object>
         </div>
-        ${!hasText ? `<div class="appendix-doc-note print-only-note">PDF attachment included via link above (no extractable embedded text layer detected).</div>` : ''}
+        ${!hasText ? `<div class="appendix-doc-note print-only-note">PDF document attached — use the clickable document link or Download All (.zip) link above to view or print the original PDF.</div>` : ''}
       `;
     } else if (content.kind === 'office') {
       bodyHtml = `
         <div class="appendix-doc-note">
-          Office document attached — open or download using the link above for full formatting.
+          Office document attached — click the document title or Download link above for full formatting.
         </div>
         ${content.viewerUrl ? `
           <div class="appendix-embed-wrap screen-only">
-            <iframe src="${escapeHtmlPrint(content.viewerUrl)}" class="appendix-pdf-frame" title="${escapeHtmlPrint(doc.fileName)}"></iframe>
+            <iframe src="${escapeHtmlPrint(content.viewerUrl)}" class="appendix-pdf-frame" title="${escapeHtmlPrint(docTitle)}"></iframe>
           </div>
         ` : ''}
       `;
+    } else {
+      bodyHtml = `<div class="appendix-doc-note">File attached — click the document title or Download link above to open or save.</div>`;
     }
 
     return `
@@ -2368,9 +2407,18 @@ export function buildServiceSummaryPrintHtml(
         <div class="appendix-doc-header">
           <div class="appendix-doc-title-row">
             <span class="appendix-doc-badge">${escapeHtmlPrint(doc.label || 'DOC')}</span>
-            <strong>Document ${idx + 1}: ${escapeHtmlPrint(doc.fileName)}</strong>
+            <strong>${idx + 1}. ${
+              doc.url
+                ? `<a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer" class="appendix-doc-title-link">${escapeHtmlPrint(docTitle)}</a>`
+                : escapeHtmlPrint(docTitle)
+            }</strong>
           </div>
-          ${doc.url ? `<a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer" class="appendix-doc-link">Open Original File ↗</a>` : ''}
+          ${doc.url ? `
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer" class="appendix-doc-link">View ↗</a>
+              <a href="${escapeHtmlPrint(doc.url)}" download="${escapeHtmlPrint(doc.fileName || docTitle)}" target="_blank" rel="noreferrer" class="appendix-doc-link">Download ↓</a>
+            </div>
+          ` : ''}
         </div>
         ${bodyHtml}
       </div>
@@ -2438,14 +2486,21 @@ export function buildServiceSummaryPrintHtml(
     .summary-transcript-box { margin-top: 6px; padding: 7px 9px; background: rgba(255,255,255,0.8); border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 11.5px; color: #475569; white-space: pre-wrap; }
     /* Appended Attached Documents Appendix */
     .appendix-section { margin-top: 36px; page-break-before: always; break-before: page; }
-    .appendix-heading { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #0f172a; border-bottom: 2px solid #ff6b00; padding-bottom: 8px; margin-bottom: 16px; }
+    .appendix-heading-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 2px solid #ff6b00; padding-bottom: 8px; margin-bottom: 14px; }
+    .appendix-heading { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #0f172a; }
+    .appendix-zip-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; background: #ff6b00; color: #ffffff; font-size: 12px; font-weight: 700; text-decoration: none; }
+    .appendix-index-box { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+    .appendix-index-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .appendix-index-item { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; padding: 5px 8px; background: #ffffff; border: 1px solid #fde68a; border-radius: 6px; }
     .appendix-doc-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; background: #f8fafc; break-inside: avoid; }
     .appendix-doc-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
     .appendix-doc-title-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #0f172a; }
     .appendix-doc-badge { font-family: monospace; font-size: 10.5px; font-weight: 700; background: #0f172a; color: #fff; padding: 2px 7px; border-radius: 4px; }
+    .appendix-doc-title-link { color: #0f172a; text-decoration: underline; }
     .appendix-doc-link { font-size: 12px; color: #ea580c; text-decoration: none; font-weight: 600; }
-    .appendix-doc-text { background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-family: Consolas, monospace; font-size: 11.5px; color: #1e293b; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+    .appendix-doc-prose { background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px; font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1e293b; white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
     .appendix-doc-note { font-size: 12px; color: #475569; padding: 6px 0; }
+    .appendix-html-frame { width: 100%; height: 540px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; margin-top: 6px; }
     .appendix-pdf-frame { width: 100%; height: 520px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; margin-top: 8px; }
     .print-only-note { display: none; }
     .signoff-section { margin-top: 32px; padding-top: 20px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; page-break-inside: avoid; }
@@ -2482,6 +2537,7 @@ export function buildServiceSummaryPrintHtml(
       ${(ticket.address || ticket.raw?.address) ? `<div class="field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${escapeHtmlPrint(ticket.address || ticket.raw?.address)}</div>` : ''}
       <div class="field-label" style="margin-top:4px;">${escapeHtmlPrint(ticket.email || '-')}</div>
       <div class="field-label">${escapeHtmlPrint(ticket.phone || '-')}</div>
+      ${renderClientPortalAccessPrintHtml(ticket, { includePortalAccess })}
     </div>
     <div>
       <p class="section-title">Device &amp; Service</p>
@@ -2545,6 +2601,8 @@ export function buildServiceSummaryPrintHtml(
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Confirmation',
       emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
+      documentRef: summaryRef,
+      documentTitle: 'Service Summary',
     })}
   </div>
 
@@ -2555,7 +2613,38 @@ export function buildServiceSummaryPrintHtml(
 
   ${appendixDocs.length > 0 ? `
   <div class="appendix-section">
-    <div class="appendix-heading">📎 Appendix: Attached Documents (${appendixDocs.length})</div>
+    <div class="appendix-heading-row">
+      <div class="appendix-heading">📎 Appendices: Attached Documents &amp; Files (${appendixDocs.length})</div>
+      ${zipDownloadUrl ? `<a href="${escapeHtmlPrint(zipDownloadUrl)}" download target="_blank" rel="noreferrer" class="appendix-zip-btn">📦 Download All Files (.zip)</a>` : ''}
+    </div>
+    <div class="appendix-index-box">
+      <div style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#c2410c;">Document Directory</div>
+      <ul class="appendix-index-list">
+        ${appendixDocs
+          .map((doc, idx) => {
+            const docTitle = doc.content?.title || doc.title || formatDocumentTitle(doc.fileName);
+            return `
+              <li class="appendix-index-item">
+                <span>
+                  <span class="appendix-doc-badge" style="margin-right:6px;">${escapeHtmlPrint(doc.label || 'DOC')}</span>
+                  <strong>${idx + 1}.</strong> ${
+                    doc.url
+                      ? `<a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer" class="appendix-doc-title-link">${escapeHtmlPrint(docTitle)}</a>`
+                      : escapeHtmlPrint(docTitle)
+                  }
+                </span>
+                ${doc.url ? `
+                  <span style="display:flex; gap:10px;">
+                    <a href="${escapeHtmlPrint(doc.url)}" target="_blank" rel="noreferrer" class="appendix-doc-link">View ↗</a>
+                    <a href="${escapeHtmlPrint(doc.url)}" download="${escapeHtmlPrint(doc.fileName || docTitle)}" target="_blank" rel="noreferrer" class="appendix-doc-link">Download ↓</a>
+                  </span>
+                ` : ''}
+              </li>
+            `;
+          })
+          .join('')}
+      </ul>
+    </div>
     ${appendixDocs.map((doc, idx) => renderAppendixDocCard(doc, idx)).join('')}
   </div>
   ` : ''}
@@ -2570,7 +2659,8 @@ export async function generateServiceSummaryPrint(
   summaryText,
   events = [],
   signatureOverride = null,
-  ticketFiles = []
+  ticketFiles = [],
+  options = {}
 ) {
   // Open synchronously before awaiting document fetches so popup blockers don't block it
   const printWin = typeof window !== 'undefined' ? window.open('', '_blank') : null;
@@ -2582,7 +2672,8 @@ export async function generateServiceSummaryPrint(
     printWin.document.close();
   }
 
-  const docFiles = collectTicketAttachments(ticketFiles, events).filter((f) => f.isDocument);
+  const resourcesList = ticket?.intake?.rawIntake?.resources || ticket?.raw?.intake?.resources || [];
+  const docFiles = collectTicketAttachments(ticketFiles, events, resourcesList);
   const appendixDocs = await Promise.all(
     docFiles.map(async (f) => ({
       ...f,
@@ -2590,7 +2681,7 @@ export async function generateServiceSummaryPrint(
     }))
   );
 
-  const html = buildServiceSummaryPrintHtml(ticket, summaryText, events, signatureOverride, appendixDocs);
+  const html = buildServiceSummaryPrintHtml(ticket, summaryText, events, signatureOverride, appendixDocs, options);
 
   if (printWin && !printWin.closed) {
     printWin.document.open();
@@ -2756,6 +2847,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
       <div class="field-label" style="margin-top:4px;">${clientEmail}</div>
       <div class="field-label">${clientPhone}</div>
       ${ticket.address ? `<div class="field-label" style="margin-top:2px;">${ticket.address}</div>` : ''}
+      ${renderClientPortalAccessPrintHtml(ticket)}
     </div>
     <div>
       <div class="section-title">Audit Scope &amp; Profile</div>
@@ -2859,6 +2951,8 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Acknowledgement',
       emptyLineLabel: 'Client Signature / Implementation Acceptance',
+      documentRef: auditRef,
+      documentTitle: 'Cost-Saving Audit Report',
     })}
   </div>
 

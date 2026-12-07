@@ -8,7 +8,11 @@ import {
   renderClientDigitalSignatureHtml,
   renderAuthorizationBannerHtml,
 } from './authorization.js';
-import { renderBusinessRepSignatureHtml } from './businessSettings.js';
+import {
+  renderBusinessRepSignatureHtml,
+  renderClientPortalAccessPrintHtml,
+} from './businessSettings.js';
+import { formatDocumentTitle } from './filePreviewUtils.js';
 
 function getTicketMeta(ticket = {}) {
   const raw = ticket.raw || ticket;
@@ -459,7 +463,12 @@ export function buildConsultingActionPlanHtml(
   rawResources = [],
   options = {}
 ) {
-  const { clientOnly = false, signatureOverride = null, autoPrint = true } = options || {};
+  const {
+    clientOnly = false,
+    signatureOverride = null,
+    autoPrint = true,
+    includePortalAccess = false,
+  } = options || {};
   const meta = getTicketMeta(ticket);
   const allObjectives = normalizeObjectives(rawObjectives);
   const objectives = clientOnly
@@ -618,9 +627,17 @@ export function buildConsultingActionPlanHtml(
     .no-steps { font-size: 12px; color: #94a3b8; font-style: italic; margin-top: 6px; }
     .children-wrap { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cbd5e1; }
     .children-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #1d4ed8; margin-bottom: 6px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
-    thead th { background: #f1f5f9; padding: 10px 12px; text-align: left; font-size: 11px; text-transform: uppercase; color: #475569; border-bottom: 2px solid #cbd5e1; }
-    tbody td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .res-checklist-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+    .res-checklist-card { border: 1px solid #cbd5e1; border-left-width: 4px; border-radius: 8px; padding: 11px 13px; background: #f8fafc; page-break-inside: avoid; break-inside: avoid; }
+    .res-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .res-card-title { font-size: 13.5px; font-weight: 700; color: #0f172a; }
+    .res-tag-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+    .res-tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid transparent; }
+    .res-card-detail { font-size: 12px; color: #334155; margin-top: 3px; word-break: break-word; }
+    .res-card-link { color: #ea580c; font-weight: 600; text-decoration: underline; word-break: break-all; }
+    .res-att-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .res-att-pill { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #e0f2fe; border: 1px solid #bae6fd; color: #0369a1; text-decoration: none; }
+    @media screen and (max-width: 640px) { .res-checklist-grid { grid-template-columns: 1fr; } }
     .signoff { margin-top: 32px; padding-top: 20px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; page-break-inside: avoid; }
     .footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8; text-align: center; }
     @media print { body { padding: 20px; } }
@@ -646,6 +663,7 @@ export function buildConsultingActionPlanHtml(
       <div style="font-size:15px; font-weight:700;">${escapeHtml(meta.clientName)}</div>
       ${meta.address ? `<div style="font-size:12px; color:#475569;">${escapeHtml(meta.address)}</div>` : ''}
       <div style="font-size:12px; color:#64748b;">${escapeHtml(meta.email)}${meta.phone ? ` • ${escapeHtml(meta.phone)}` : ''}</div>
+      ${renderClientPortalAccessPrintHtml(ticket, { includePortalAccess })}
     </div>
     <div>
       <div class="section-label">Consulting Scope</div>
@@ -668,39 +686,92 @@ export function buildConsultingActionPlanHtml(
   <div class="section-heading">Required Resources &amp; Preparation Checklist</div>
   ${
     resources.length > 0
-      ? `<table>
-          <thead>
-            <tr>
-              <th style="width:70px;">Code</th>
-              <th style="width:180px;">Resource</th>
-              <th style="width:130px;">Category</th>
-              <th style="width:90px;">Status</th>
-              <th style="width:100px;">Needed For</th>
-              <th style="width:110px;">Responsible</th>
-              <th>Location / Link / Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${resources
-              .map((r) => {
-                const linkedCodes = getLinkedObjectiveCodesForResource(r, objById).join(', ');
-                const attNames = (r.attachments || []).map((a) => a.fileName).filter(Boolean).join(', ');
-                const details = [r.contactOrLocation, r.notes, attNames ? `Files: ${attNames}` : ''].filter(Boolean).join(' — ');
-                return `
-                  <tr>
-                    <td style="font-family:monospace; font-weight:700;">${escapeHtml(r.code)}</td>
-                    <td><strong>${escapeHtml(r.name)}</strong></td>
-                    <td>${escapeHtml(r.category)}</td>
-                    <td>${escapeHtml(r.status)}</td>
-                    <td style="font-family:monospace;">${escapeHtml(linkedCodes || 'General')}</td>
-                    <td>${escapeHtml(resolveAssigneeDisplay(r.assignedTo, meta.clientName))}</td>
-                    <td>${escapeHtml(details || '—')}</td>
-                  </tr>
-                `;
-              })
-              .join('')}
-          </tbody>
-        </table>`
+      ? `<div class="res-checklist-grid">
+          ${resources
+            .map((r) => {
+              const linkedCodes = getLinkedObjectiveCodesForResource(r, objById);
+              const ownerLabel = resolveAssigneeDisplay(r.assignedTo, meta.clientName);
+              const isUrl = /^https?:\/\//i.test(String(r.contactOrLocation || '').trim());
+              const catPalette = (() => {
+                const c = String(r.category || '').toLowerCase();
+                if (c.includes('document')) return { bg: '#eff6ff', border: '#93c5fd', accent: '#2563eb', text: '#1d4ed8' };
+                if (c.includes('account') || c.includes('card')) return { bg: '#faf5ff', border: '#d8b4fe', accent: '#7e22ce', text: '#6b21a8' };
+                if (c.includes('transport')) return { bg: '#ecfdf5', border: '#6ee7b7', accent: '#059669', text: '#047857' };
+                if (c.includes('program') || c.includes('agency')) return { bg: '#fff7ed', border: '#fdba74', accent: '#ea580c', text: '#c2410c' };
+                if (c.includes('website') || c.includes('link')) return { bg: '#f0f9ff', border: '#7dd3fc', accent: '#0284c7', text: '#0369a1' };
+                return { bg: '#f8fafc', border: '#cbd5e1', accent: '#475569', text: '#334155' };
+              })();
+              const statusColors = (() => {
+                const s = String(r.status || '').toLowerCase();
+                if (/ready|acquired|verified|completed|on file/.test(s)) return { bg: '#dcfce7', border: '#86efac', text: '#15803d' };
+                if (/progress|ordered|scheduled/.test(s)) return { bg: '#dbeafe', border: '#93c5fd', text: '#1d4ed8' };
+                if (/blocked|missing|unavailable/.test(s)) return { bg: '#fee2e2', border: '#fca5a5', text: '#b91c1c' };
+                return { bg: '#fef3c7', border: '#fcd34d', text: '#92400e' };
+              })();
+              const isTechOwner = String(r.assignedTo || '').toLowerCase() === 'technician' || ownerLabel.toLowerCase().includes('jonathan');
+              const ownerColors = isTechOwner
+                ? { bg: '#ffedd5', border: '#fdba74', text: '#9a3412' }
+                : { bg: '#d1fae5', border: '#6ee7b7', text: '#065f46' };
+              const atts = Array.isArray(r.attachments) ? r.attachments : [];
+
+              return `
+                <div class="res-checklist-card" style="background:${catPalette.bg}; border-color:${catPalette.border}; border-left-color:${catPalette.accent};">
+                  <div class="res-card-head">
+                    <span class="obj-code" style="background:${catPalette.accent};">${escapeHtml(r.code)}</span>
+                    <span class="res-card-title">${escapeHtml(r.name)}</span>
+                  </div>
+                  <div class="res-tag-strip">
+                    <span class="res-tag" style="background:#ffffff; border-color:${catPalette.border}; color:${catPalette.text};">
+                      Category: ${escapeHtml(r.category || 'Other')}
+                    </span>
+                    <span class="res-tag" style="background:${statusColors.bg}; border-color:${statusColors.border}; color:${statusColors.text};">
+                      Status: ${escapeHtml(r.status || 'Needed')}
+                    </span>
+                    <span class="res-tag" style="background:${ownerColors.bg}; border-color:${ownerColors.border}; color:${ownerColors.text};">
+                      Responsible: ${escapeHtml(ownerLabel)}
+                    </span>
+                    ${
+                      linkedCodes.length > 0
+                        ? linkedCodes
+                            .map(
+                              (code) =>
+                                `<span class="res-tag" style="background:#e0e7ff; border-color:#a5b4fc; color:#3730a3; font-family:monospace;">For: ${escapeHtml(code)}</span>`
+                            )
+                            .join('')
+                        : `<span class="res-tag" style="background:#f1f5f9; border-color:#cbd5e1; color:#475569;">Scope: General</span>`
+                    }
+                  </div>
+                  ${
+                    r.contactOrLocation
+                      ? `<div class="res-card-detail">
+                          <strong>Where / Contact:</strong> ${
+                            isUrl
+                              ? `<a href="${escapeHtml(r.contactOrLocation)}" target="_blank" rel="noreferrer" class="res-card-link">${escapeHtml(r.contactOrLocation)} ↗</a>`
+                              : escapeHtml(r.contactOrLocation)
+                          }
+                        </div>`
+                      : ''
+                  }
+                  ${r.notes ? `<div class="res-card-detail">${escapeHtml(r.notes)}</div>` : ''}
+                  ${
+                    atts.length > 0
+                      ? `<div class="res-att-row">
+                          ${atts
+                            .map((att) => {
+                              const docTitle = formatDocumentTitle(att.fileName || att.name || 'File');
+                              return att.url
+                                ? `<a href="${escapeHtml(att.url)}" target="_blank" rel="noreferrer" class="res-att-pill" title="${escapeHtml(att.fileName || docTitle)}">📎 ${escapeHtml(docTitle)} ↗</a>`
+                                : `<span class="res-att-pill">📎 ${escapeHtml(docTitle)}</span>`;
+                            })
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('')}
+        </div>`
       : '<p style="font-size:13px; color:#64748b;">No required resources listed.</p>'
   }
 
@@ -717,6 +788,8 @@ export function buildConsultingActionPlanHtml(
     ${renderClientDigitalSignatureHtml(ticket, {
       sectionLabel: 'Client Authorization & Digital Signature',
       emptyLineLabel: 'Reviewed / Date: ________',
+      documentRef: meta.ticketCode,
+      documentTitle: 'Action Plan & Step-by-Step Guide',
     })}
   </div>
 

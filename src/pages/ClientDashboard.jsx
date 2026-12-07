@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip, Mail } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip, Mail, Key, Eye, EyeOff, Archive } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
@@ -67,7 +67,10 @@ import {
   getFinancialDetailLines,
   hasFinancialContent,
   pickFinancialFields,
+  exportCredentialsPasswordManagerCsv,
 } from '../lib/credentialSchema';
+import { formatDocumentTitle } from '../lib/filePreviewUtils';
+import { buildZipBlob } from '../lib/zipBuilder';
 import {
   normalizeDeviceLine,
   isMobileDeviceType,
@@ -100,7 +103,7 @@ function mapDbMessage(row) {
 }
 
 export default function ClientDashboard() {
-  const { user, loading: authLoading, signInWithOtp, signOut: authSignOut } = useAuth();
+  const { user, loading: authLoading, signInWithOtp, signInWithPassword, signUpWithPassword, signOut: authSignOut } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [newMessage, setNewMessage] = useState('');
   const [emailInput, setEmailInput] = useState('');
@@ -109,6 +112,15 @@ export default function ClientDashboard() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpError, setOtpError] = useState('');
+  const [loginMethod, setLoginMethod] = useState('magic'); // 'magic' | 'password'
+  const [pwdMode, setPwdMode] = useState('signin'); // 'signin' | 'signup'
+  const [pwdEmail, setPwdEmail] = useState('');
+  const [pwdValue, setPwdValue] = useState('');
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState('');
+  const [pwdError, setPwdError] = useState('');
+  const [downloadingAllZip, setDownloadingAllZip] = useState(false);
+  const [showTicketCredSecrets, setShowTicketCredSecrets] = useState(false);
   const [tickets, setTickets] = useState([]);
   const [quotes, setQuotes] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -258,6 +270,36 @@ export default function ClientDashboard() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paramCode = String(params.get('code') || '').trim().toUpperCase();
+    const paramEmail = String(params.get('email') || '').trim().toLowerCase();
+    if (paramEmail && !portalEmail && !user?.email) {
+      sessionStorage.setItem(PORTAL_EMAIL_KEY, paramEmail);
+      setPortalEmail(paramEmail);
+      setOtpEmail(paramEmail);
+      setPwdEmail(paramEmail);
+      setEmailInput(paramEmail);
+    }
+    if (paramCode) {
+      setLookupCode(paramCode);
+    }
+  }, [portalEmail, user?.email]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !tickets.length) return;
+    const paramCode = String(new URLSearchParams(window.location.search).get('code') || '').trim().toUpperCase();
+    if (!paramCode) return;
+    const match = tickets.find(
+      (t) => String(t.ticket_code || '').toUpperCase() === paramCode || formatTicketId(t.id) === paramCode
+    );
+    if (match && selectedTicketId !== match.id) {
+      setSelectedTicketId(match.id);
+      setActiveTab('ticketDetail');
+    }
+  }, [tickets, selectedTicketId]);
+
+  useEffect(() => {
     if (!effectiveEmail || !isSupabaseConfigured()) return undefined;
     const unsub1 = subscribeTickets(() => loadData());
     const unsub2 = subscribeQuotes(() => loadData());
@@ -331,6 +373,88 @@ export default function ClientDashboard() {
       setOtpError(err.message || 'Could not send sign-in email');
     } finally {
       setOtpSending(false);
+    }
+  };
+
+  const handlePasswordAuth = async (e) => {
+    e.preventDefault();
+    setPwdError('');
+    setPwdMsg('');
+    if (!isSupabaseConfigured()) { setPwdError('Supabase is not configured.'); return; }
+    const cleanEmail = pwdEmail.trim().toLowerCase();
+    if (!cleanEmail || !pwdValue) return;
+    setPwdBusy(true);
+    try {
+      if (pwdMode === 'signup') {
+        const res = await signUpWithPassword(cleanEmail, pwdValue);
+        await upsertClientProfile({
+          email: cleanEmail,
+          ...(res?.user?.id ? { user_id: res.user.id } : {}),
+        }).catch(() => null);
+        if (!res?.session) {
+          setPwdMsg('Account created! Check your email to confirm your address, or sign in once confirmed.');
+        }
+      } else {
+        await signInWithPassword(cleanEmail, pwdValue);
+      }
+    } catch (err) {
+      setPwdError(err.message || 'Authentication failed');
+    } finally {
+      setPwdBusy(false);
+    }
+  };
+
+  const handleDownloadAllTicketFilesZip = async (ticketObj, fileList = []) => {
+    if (!ticketObj || !Array.isArray(fileList) || fileList.length === 0) return;
+    setDownloadingAllZip(true);
+    const codeTag = ticketObj.ticket_code || formatTicketId(ticketObj.id) || 'Ticket';
+    const zipFilename = `${codeTag}_Documents.zip`;
+
+    try {
+      const apiUrl = `/api/ticket-files-zip?ticketId=${encodeURIComponent(ticketObj.id)}&code=${encodeURIComponent(codeTag)}`;
+      const resp = await fetch(apiUrl);
+      if (resp.ok && (resp.headers.get('content-type') || '').includes('zip')) {
+        const blob = await resp.blob();
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = zipFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+        return;
+      }
+
+      // Client-side ZIP assembly fallback
+      const entries = [];
+      for (const f of fileList) {
+        if (!f?.storage_path) continue;
+        try {
+          const r = await fetch(f.storage_path);
+          if (!r.ok) continue;
+          const buf = await r.arrayBuffer();
+          entries.push({ name: f.file_name || 'Attachment', data: new Uint8Array(buf) });
+        } catch {
+          // ignore individual fetch issue
+        }
+      }
+      if (entries.length === 0) {
+        throw new Error('Could not download ticket attachments.');
+      }
+      const zipBlob = buildZipBlob(entries);
+      const dlUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download = zipFilename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+    } catch (err) {
+      alert(err?.message || 'Could not download ZIP archive.');
+    } finally {
+      setDownloadingAllZip(false);
     }
   };
 
@@ -726,18 +850,63 @@ export default function ClientDashboard() {
             {lookupResult && <LookupResultCard lookupResult={lookupResult} />}
           </div>
 
-          {/* ── Create Account (magic link) ── */}
-          <p className="text-muted" style={{ marginBottom: '0.75rem', fontSize: '0.9rem' }}>
-            <strong>Create an account</strong> to view all your requests, get messages, and track status.
-          </p>
-          <form onSubmit={handleMagicLink} className="form-grid" style={{ marginBottom: '1.5rem' }}>
-            <input type="email" className="form-input" required value={otpEmail} onChange={(ev) => setOtpEmail(ev.target.value)} placeholder="you@example.com" />
-            <button type="submit" className="button submit-button w-full" disabled={otpSending}>
-              {otpSending ? 'Sending…' : 'Email me a sign-in link'}
+          {/* ── Sign In / Create Account (Magic Link OR Email & Password) ── */}
+          <div style={{ display: 'flex', gap: '0.45rem', marginBottom: '0.85rem' }}>
+            <button
+              type="button"
+              className={`button small-btn ${loginMethod === 'magic' ? '' : 'secondary'}`}
+              style={{ flex: 1 }}
+              onClick={() => setLoginMethod('magic')}
+            >
+              Magic Link
             </button>
-          </form>
-          {otpSent && <p style={{ color: 'var(--primary)', marginBottom: '1rem', fontSize: '0.95rem' }}>Check your inbox for the login link. After you open it, return here to see your tickets.</p>}
-          {otpError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{otpError}</p>}
+            <button
+              type="button"
+              className={`button small-btn ${loginMethod === 'password' ? '' : 'secondary'}`}
+              style={{ flex: 1 }}
+              onClick={() => setLoginMethod('password')}
+            >
+              Email &amp; Password
+            </button>
+          </div>
+
+          {loginMethod === 'magic' ? (
+            <>
+              <p className="text-muted" style={{ marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+                <strong>Sign in or create an account</strong> with a one-click email link to view all your requests, messages, and files.
+              </p>
+              <form onSubmit={handleMagicLink} className="form-grid" style={{ marginBottom: '1.5rem' }}>
+                <input type="email" className="form-input" required value={otpEmail} onChange={(ev) => setOtpEmail(ev.target.value)} placeholder="you@example.com" />
+                <button type="submit" className="button submit-button w-full" disabled={otpSending}>
+                  {otpSending ? 'Sending…' : 'Email me a sign-in link'}
+                </button>
+              </form>
+              {otpSent && <p style={{ color: 'var(--primary)', marginBottom: '1rem', fontSize: '0.95rem' }}>Check your inbox for the login link. After you open it, return here to see your tickets.</p>}
+              {otpError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{otpError}</p>}
+            </>
+          ) : (
+            <form onSubmit={handlePasswordAuth} className="form-grid" style={{ marginBottom: '1.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.2rem' }}>
+                <span className="text-sm font-semibold">
+                  {pwdMode === 'signin' ? 'Sign In with Password' : 'Create Portal Account'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setPwdMode((m) => (m === 'signin' ? 'signup' : 'signin')); setPwdError(''); setPwdMsg(''); }}
+                  style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                >
+                  {pwdMode === 'signin' ? 'Need an account? Sign up' : 'Already registered? Sign in'}
+                </button>
+              </div>
+              <input type="email" className="form-input" required value={pwdEmail} onChange={(ev) => setPwdEmail(ev.target.value)} placeholder="you@example.com" />
+              <input type="password" className="form-input" required minLength={6} value={pwdValue} onChange={(ev) => setPwdValue(ev.target.value)} placeholder="Password (6+ characters)" />
+              <button type="submit" className="button submit-button w-full" disabled={pwdBusy}>
+                {pwdBusy ? 'Please wait…' : pwdMode === 'signin' ? 'Sign In' : 'Create Account'}
+              </button>
+              {pwdMsg && <p style={{ color: '#6ee7b7', fontSize: '0.85rem', margin: 0 }}>{pwdMsg}</p>}
+              {pwdError && <p style={{ color: '#fca5a5', fontSize: '0.85rem', margin: 0 }}>{pwdError}</p>}
+            </form>
+          )}
 
           <p className="text-muted text-sm" style={{ marginBottom: '0.75rem' }}>Or continue without an account</p>
           <form onSubmit={handleEmailGate} className="form-grid">
@@ -1413,28 +1582,112 @@ export default function ClientDashboard() {
                       </div>
                     )}
 
+                    {/* Ticket Accounts & Credentials + Password Manager CSV Export */}
+                    {Array.isArray(ticket.intake?.credentials) && ticket.intake.credentials.length > 0 && (
+                      <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                        <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
+                          <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
+                            <Key size={20} style={{ color: '#60a5fa' }} /> Ticket Credentials &amp; Accounts ({ticket.intake.credentials.length})
+                          </h3>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              className="button secondary small-btn"
+                              onClick={() => setShowTicketCredSecrets((v) => !v)}
+                            >
+                              {showTicketCredSecrets ? <EyeOff size={13} /> : <Eye size={13} />}
+                              {showTicketCredSecrets ? 'Hide Secrets' : 'Show Secrets'}
+                            </button>
+                            <button
+                              type="button"
+                              className="button small-btn"
+                              onClick={() =>
+                                exportCredentialsPasswordManagerCsv(
+                                  ticket.intake.credentials,
+                                  `${ticket.ticket_code || formatTicketId(ticket.id)}_Credentials.csv`
+                                )
+                              }
+                            >
+                              <Download size={13} /> Download CSV (Password Manager)
+                            </button>
+                          </div>
+                        </div>
+                        <div className="dev-table-wrap">
+                          <table className="dev-spec-table">
+                            <thead>
+                              <tr>
+                                <th>App / Account</th>
+                                <th>Status</th>
+                                <th>Login / Details</th>
+                                <th>Password / PIN</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {ticket.intake.credentials.map((cred, ci) => {
+                                const isFin = isFinancialCredential(cred);
+                                const title = isFin ? getFinancialDisplayTitle(cred) : (cred.accountName || cred.type || 'Account');
+                                const statusLabel = cred.accountStatus || cred.status || 'On File';
+                                return (
+                                  <tr key={ci}>
+                                    <td style={{ fontWeight: 600 }}>{title}</td>
+                                    <td><span className="dev-badge blue">{statusLabel}</span></td>
+                                    <td className="monospace">{cred.username || cred.userId || cred.accountNumber || cred.cardNumber || '—'}</td>
+                                    <td className="monospace">{cred.password ? (showTicketCredSecrets ? cred.password : '••••••••') : '—'}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Ticket Files & SMS Attachments */}
                     {ticketFiles.length > 0 && (
                       <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
-                        <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
-                          <Paperclip size={20} style={{ color: '#c084fc' }} /> Ticket Files &amp; Attachments ({ticketFiles.length})
-                        </h3>
+                        <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
+                          <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
+                            <Paperclip size={20} style={{ color: '#c084fc' }} /> Ticket Files &amp; Attachments ({ticketFiles.length})
+                          </h3>
+                          <button
+                            type="button"
+                            className="button small-btn"
+                            disabled={downloadingAllZip}
+                            onClick={() => handleDownloadAllTicketFilesZip(ticket, ticketFiles)}
+                          >
+                            <Archive size={14} /> {downloadingAllZip ? 'Building ZIP...' : 'Download All Files (.zip)'}
+                          </button>
+                        </div>
                         <div className="flex flex-wrap gap-2">
-                          {ticketFiles.map((f) => (
-                            <a
-                              key={f.id}
-                              href={f.storage_path}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="dev-badge blue"
-                              style={{ textDecoration: 'none', fontSize: '0.75rem' }}
-                            >
-                              <Paperclip size={12} /> {f.file_name}
-                              {(f.source === 'sms_inbound' || String(f.file_name || '').startsWith('sms_')) && (
-                                <span style={{ marginLeft: '0.35rem', color: '#6ee7b7', fontWeight: 700 }}>· SMS</span>
-                              )}
-                            </a>
-                          ))}
+                          {ticketFiles.map((f) => {
+                            const docTitle = formatDocumentTitle(f.file_name);
+                            return (
+                              <div key={f.id} className="dev-badge blue" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.75rem' }}>
+                                <a
+                                  href={f.storage_path}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}
+                                  title={`View ${docTitle}`}
+                                >
+                                  <Paperclip size={12} /> {docTitle}
+                                  {(f.source === 'sms_inbound' || String(f.file_name || '').startsWith('sms_')) && (
+                                    <span style={{ color: '#6ee7b7', fontWeight: 700 }}>· SMS</span>
+                                  )}
+                                </a>
+                                <a
+                                  href={f.storage_path}
+                                  download={f.file_name}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{ color: '#fbbf24', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                                  title={`Download ${f.file_name}`}
+                                >
+                                  <Download size={12} />
+                                </a>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -2165,6 +2418,16 @@ export default function ClientDashboard() {
                 <div className="dev-card">
                   <div className="dev-card-header">
                     <span className="dev-card-title"><Shield size={16} /> Saved Accounts ({profileForm.accounts.length})</span>
+                    {profileForm.accounts.length > 0 && (
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        onClick={() => exportCredentialsPasswordManagerCsv(profileForm.accounts, '6th_Sense_Saved_Credentials.csv')}
+                        title="Export credentials as a CSV ready to import into Chrome, Bitwarden, 1Password, or Apple Passwords"
+                      >
+                        <Download size={13} /> Download CSV (Password Manager)
+                      </button>
+                    )}
                   </div>
                   <div className="dev-card-body">
                     {profileForm.accounts.length === 0 ? (

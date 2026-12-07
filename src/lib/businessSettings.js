@@ -784,6 +784,69 @@ export function formatRepresentativeInfo({ formType = '', ticket = null, setting
   };
 }
 
+export function renderClientPortalAccessPrintHtml(ticket = null, options = {}) {
+  const { includePortalAccess = false } = options || {};
+  const raw = ticket?.raw || ticket || {};
+  const portalAccess =
+    ticket?.intake?.portalAccess ||
+    ticket?.intake?.rawIntake?.portalAccess ||
+    raw?.intake?.portalAccess ||
+    null;
+
+  const isRequested = Boolean(
+    includePortalAccess ||
+      portalAccess?.includeOnReports ||
+      ticket?.magicLinkRequested ||
+      raw?.magic_link_requested
+  );
+  if (!isRequested) return '';
+
+  const baseOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://6th-sense-personal.vercel.app';
+  const portalBaseUrl = `${baseOrigin}/portal`;
+  const ticketCode =
+    ticket?.ticket_code || raw?.ticket_code || ticket?.displayId || '';
+  const clientEmail =
+    portalAccess?.portalEmail || ticket?.email || raw?.email || '';
+  const authMethod =
+    portalAccess?.authMethod === 'email_password' || portalAccess?.portalPassword
+      ? 'email_password'
+      : 'magic_link';
+
+  if (authMethod === 'email_password') {
+    const pwd = String(portalAccess?.portalPassword || '').trim();
+    return `
+      <div style="margin-top:8px; padding:7px 10px; border-radius:6px; background:#eff6ff; border:1px solid #bfdbfe; font-size:11px; color:#1e3a8a; line-height:1.45;">
+        <div style="font-weight:700; text-transform:uppercase; letter-spacing:0.4px; font-size:10px; color:#1d4ed8;">
+          🔑 Client Portal Login (Email &amp; Password)
+        </div>
+        <div><strong>Portal:</strong> <a href="${escapeHtmlRep(portalBaseUrl)}" target="_blank" rel="noreferrer" style="color:#ea580c; text-decoration:none; word-break:break-all;">${escapeHtmlRep(portalBaseUrl)}</a></div>
+        ${clientEmail ? `<div><strong>Email:</strong> <span style="font-family:monospace;">${escapeHtmlRep(clientEmail)}</span></div>` : ''}
+        <div><strong>Password:</strong> ${pwd ? `<span style="font-family:monospace; font-weight:700;">${escapeHtmlRep(pwd)}</span>` : '<span>Registered with Email &amp; Password</span>'}</div>
+      </div>
+    `;
+  }
+
+  const params = [];
+  if (ticketCode) params.push(`code=${encodeURIComponent(ticketCode)}`);
+  if (clientEmail) params.push(`email=${encodeURIComponent(clientEmail)}`);
+  const defaultMagicUrl = `${portalBaseUrl}${params.length ? `?${params.join('&')}` : ''}`;
+  const magicUrl = String(portalAccess?.magicLinkUrl || defaultMagicUrl).trim();
+
+  return `
+    <div style="margin-top:8px; padding:7px 10px; border-radius:6px; background:#fff7ed; border:1px solid #fed7aa; font-size:11px; color:#7c2d12; line-height:1.45;">
+      <div style="font-weight:700; text-transform:uppercase; letter-spacing:0.4px; font-size:10px; color:#c2410c;">
+        🔗 Client Portal Magic Link
+      </div>
+      <div style="word-break:break-all;">
+        <a href="${escapeHtmlRep(magicUrl)}" target="_blank" rel="noreferrer" style="color:#ea580c; font-weight:600; text-decoration:underline;">${escapeHtmlRep(magicUrl)}</a>
+      </div>
+    </div>
+  `;
+}
+
 export function renderBusinessRepSignatureHtml({
   formType = '',
   ticket = null,
@@ -796,64 +859,82 @@ export function renderBusinessRepSignatureHtml({
 } = {}) {
   const info = formatRepresentativeInfo({ formType, ticket, settings });
   const sigImg = signatureOverride || info.signatureDataUrl;
+  const now = new Date();
   const today =
     dateDisplay ||
-    new Date().toLocaleDateString('en-US', {
+    now.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
     });
+  const signedTimestamp = now.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 
   const cert = info.certificate;
   const certEnabled = Boolean(cert && cert.enabled !== false && isCertificateConfigured(cert));
   const certStatus = certEnabled ? getCertificateStatus(cert) : 'not-configured';
 
+  const ticketCode =
+    ticket?.ticket_code || ticket?.raw?.ticket_code || ticket?.displayId || ticket?.id || '';
+  const formDigest = sha256Hex(
+    [
+      documentRef,
+      documentTitle,
+      formType,
+      ticketCode,
+      info.name,
+      info.title,
+      info.businessName,
+      today,
+      cert?.fingerprintSha256 || '',
+    ].join('|')
+  );
+  const docDigestShort = `${formDigest.slice(0, 12).toUpperCase()}…${formDigest.slice(-8).toUpperCase()}`;
+
   let certBlockHtml = '';
   if (certEnabled) {
-    const ticketCode =
-      ticket?.ticket_code || ticket?.raw?.ticket_code || ticket?.displayId || ticket?.id || '';
-    const formDigest = sha256Hex(
-      [
-        documentRef,
-        documentTitle,
-        formType,
-        ticketCode,
-        info.name,
-        info.title,
-        info.businessName,
-        today,
-        cert.fingerprintSha256 || '',
-      ].join('|')
-    );
     const certFpFormatted = formatFingerprint(cert.fingerprintSha256);
     const certFpShort = certFpFormatted
       ? certFpFormatted.length > 35
         ? `${certFpFormatted.slice(0, 23)}…${certFpFormatted.slice(-11)}`
         : certFpFormatted
       : '';
-    const docDigestShort = `${formDigest.slice(0, 12).toUpperCase()}…${formDigest.slice(-8).toUpperCase()}`;
     const isExpired = certStatus === 'expired';
     const badgeBg = isExpired ? '#fffbeb' : '#ecfdf5';
     const badgeBorder = isExpired ? '#fcd34d' : '#a7f3d0';
     const badgeColor = isExpired ? '#b45309' : '#047857';
     const badgeHeading = isExpired
-      ? 'DIGITAL CERTIFICATE ATTACHED (EXPIRED)'
-      : 'DIGITALLY SIGNED · CERTIFICATE VERIFIED';
+      ? 'CERTIFICATE ATTACHED (EXPIRED)'
+      : 'DIGITAL CERTIFICATE VERIFIED';
 
     certBlockHtml = `
-      <div style="margin-top: 7px; padding: 6px 9px; border-radius: 5px; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeColor}; font-size: 10px; line-height: 1.45; max-width: 92%;">
-        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.3px;">
+      <div style="padding: 8px 10px; border-radius: 6px; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeColor}; font-size: 9.5px; line-height: 1.45; height: 100%; display: flex; flex-direction: column; justify-content: center;">
+        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 3px;">
           ✔ ${escapeHtmlRep(badgeHeading)}
         </div>
-        <div style="color: #334155; margin-top: 2px;">
-          ${cert.subject ? `<span><strong>Holder:</strong> ${escapeHtmlRep(cert.subject)}</span>` : ''}
-          ${cert.issuer ? `<span>${cert.subject ? ' · ' : ''}<strong>Issuer:</strong> ${escapeHtmlRep(cert.issuer)}</span>` : ''}
-          ${cert.serialNumber ? `<span> · <strong>Serial:</strong> <span style="font-family: monospace;">${escapeHtmlRep(cert.serialNumber)}</span></span>` : ''}
+        <div style="color: #1e293b;"><strong>Signer:</strong> ${escapeHtmlRep(info.fullInlineLine)}</div>
+        ${cert.subject ? `<div style="color: #334155;"><strong>Holder:</strong> ${escapeHtmlRep(cert.subject)}</div>` : ''}
+        ${cert.issuer ? `<div style="color: #334155;"><strong>Issuer:</strong> ${escapeHtmlRep(cert.issuer)}</div>` : ''}
+        ${cert.serialNumber ? `<div style="color: #334155;"><strong>Serial:</strong> <span style="font-family: monospace;">${escapeHtmlRep(cert.serialNumber)}</span></div>` : ''}
+        ${cert.algorithm ? `<div style="color: #475569;"><strong>Algorithm:</strong> ${escapeHtmlRep(cert.algorithm)}</div>` : ''}
+        <div style="color: #475569; font-family: monospace; font-size: 9px; margin-top: 2px; word-break: break-all;">
+          ${certFpShort ? `Cert SHA-256: ${escapeHtmlRep(certFpShort)}<br/>` : ''}
+          Doc Digest: ${escapeHtmlRep(docDigestShort)}
+          ${cert.validTo ? `<br/>Valid Thru: ${escapeHtmlRep(cert.validTo)}` : ''}
         </div>
-        <div style="color: #475569; font-family: monospace; font-size: 9.5px; margin-top: 2px;">
-          ${certFpShort ? `Cert SHA-256: ${escapeHtmlRep(certFpShort)}` : ''}
-          ${certFpShort ? ' · ' : ''}Doc Digest: ${escapeHtmlRep(docDigestShort)}
-          ${cert.validTo ? ` · Valid Thru: ${escapeHtmlRep(cert.validTo)}` : ''}
+      </div>
+    `;
+  } else {
+    certBlockHtml = `
+      <div style="padding: 8px 10px; border-radius: 6px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 9.5px; line-height: 1.45; height: 100%; display: flex; flex-direction: column; justify-content: center;">
+        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 3px;">
+          ✔ ELECTRONICALLY SIGNED &amp; STAMPED
+        </div>
+        <div style="color: #1e293b;"><strong>Signer:</strong> ${escapeHtmlRep(info.name)}</div>
+        <div style="color: #334155;"><strong>Role:</strong> ${escapeHtmlRep(info.roleAndBusinessLine)}</div>
+        ${documentRef ? `<div style="color: #334155;"><strong>Doc Ref:</strong> <span style="font-family: monospace;">${escapeHtmlRep(documentRef)}</span></div>` : ''}
+        <div style="color: #475569; font-family: monospace; font-size: 9px; margin-top: 2px; word-break: break-all;">
+          Doc SHA-256: ${escapeHtmlRep(docDigestShort)}<br/>
+          Timestamp: ${escapeHtmlRep(signedTimestamp)}
         </div>
       </div>
     `;
@@ -864,16 +945,20 @@ export function renderBusinessRepSignatureHtml({
       <div class="section-title" style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; margin-bottom: 6px; font-weight: 700;">${escapeHtmlRep(sectionLabel)}</div>
       <div style="font-size: 15px; font-weight: 700; color: #1e293b;">${escapeHtmlRep(info.name)}</div>
       <div style="font-size: 12px; color: #64748b;">${escapeHtmlRep(info.roleAndBusinessLine)}</div>
-      <div class="signature-box" style="margin-top: 10px; min-height: 52px;">
-        ${
-          sigImg
-            ? `<img src="${escapeHtmlRep(sigImg)}" alt="${escapeHtmlRep(info.name)} Signature" style="max-height: 52px; max-width: 240px; display: block; object-fit: contain;" />`
-            : ''
-        }
-        <div style="border-top: 1px solid #94a3b8; width: 88%; padding-top: 4px; font-size: 11px; color: #64748b; margin-top: ${sigImg ? '4px' : '36px'};">
-          ${escapeHtmlRep(info.fullInlineLine)} • Date: ${escapeHtmlRep(today)}
+      <div class="signature-box" style="margin-top: 10px; display: flex; align-items: stretch; gap: 12px; flex-wrap: nowrap;">
+        <div style="flex: 0 0 47%; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end;">
+          ${
+            sigImg
+              ? `<div style="min-height: 76px; display: flex; align-items: flex-end;"><img src="${escapeHtmlRep(sigImg)}" alt="${escapeHtmlRep(info.name)} Signature" style="max-height: 82px; min-height: 54px; max-width: 100%; display: block; object-fit: contain;" /></div>`
+              : `<div style="min-height: 76px; display: flex; align-items: flex-end; font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 32px; color: #0f172a; line-height: 1.1;">${escapeHtmlRep(info.name)}</div>`
+          }
+          <div style="border-top: 1px solid #94a3b8; width: 100%; padding-top: 4px; font-size: 10.5px; color: #475569; margin-top: 4px;">
+            ${escapeHtmlRep(info.fullInlineLine)} • Date: ${escapeHtmlRep(today)}
+          </div>
         </div>
-        ${certBlockHtml}
+        <div style="flex: 1 1 53%; min-width: 0;">
+          ${certBlockHtml}
+        </div>
       </div>
     </div>
   `;

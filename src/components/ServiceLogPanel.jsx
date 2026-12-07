@@ -1736,10 +1736,16 @@ export default function ServiceLogPanel({
                     key={ev.id}
                     id={`slog-card-${ev.id}`}
                     className="slog-card"
+                    title="Click anywhere on this entry to edit"
+                    onClick={(e) => {
+                      if (e.target.closest('button, a, input, select, textarea, label')) return;
+                      startEdit(ev);
+                    }}
                     style={{
                       background: cfg.bg,
                       borderColor: cfg.border,
                       borderLeftColor: cfg.color,
+                      cursor: 'pointer',
                     }}
                   >
                     <div className="slog-card-main">

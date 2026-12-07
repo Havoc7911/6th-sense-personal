@@ -59,11 +59,18 @@ export async function extractTextFromPdf(file) {
       return extractedBlocks.join('\n\n');
     }
 
-    // Fallback: extract literal string tokens (text in parentheses)
-    const fallbackMatches = latin1String.match(/\(([^()]{3,})\)/g) || [];
+    // Fallback: extract literal string tokens (readable text in parentheses only)
+    const fallbackMatches = latin1String.match(/\(([^()\\]{4,})\)/g) || [];
+    const pdfSyntaxPattern = /^\/[A-Za-z]|^(?:endobj|endstream|xref|trailer|startxref|obj|stream|BT|ET|Tf|Tj|TJ|Tm|Td|TD|rg|RG|re|cm|gs|Do|q|Q)$/;
     const cleanTokens = fallbackMatches
-      .map(m => m.slice(1, -1).replace(/\\[rntbf]/g, ' ').trim())
-      .filter(t => t.length > 2 && !/^[\x00-\x1f]+$/.test(t) && /[a-zA-Z0-9]/.test(t));
+      .map((m) => m.slice(1, -1).replace(/\\[rntbf]/g, ' ').trim())
+      .filter((t) => {
+        if (t.length < 4 || pdfSyntaxPattern.test(t)) return false;
+        if (/[\x00-\x08\x0b-\x1f\x7f-\xff]/.test(t)) return false;
+        const readableChars = (t.match(/[A-Za-z0-9\s.,;:'"!?()-]/g) || []).length;
+        const hasWord = /[A-Za-z]{2,}/.test(t);
+        return hasWord && readableChars / t.length >= 0.85;
+      });
 
     return cleanTokens.join(' ');
   } catch (err) {

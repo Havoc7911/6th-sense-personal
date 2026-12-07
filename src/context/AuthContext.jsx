@@ -56,6 +56,20 @@ export function AuthProvider({ children }) {
     return data;
   };
 
+  const signUpWithPassword = async (email, password) => {
+    const sb = getSupabase();
+    if (!sb) throw new Error('Supabase is not configured');
+    const { data, error } = await sb.auth.signUp({
+      email: email.trim().toLowerCase(),
+      password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/portal`,
+      },
+    });
+    if (error) throw error;
+    return data;
+  };
+
   const updatePassword = async (newPassword) => {
     const sb = getSupabase();
     if (!sb) throw new Error('Supabase is not configured');
@@ -79,6 +93,7 @@ export function AuthProvider({ children }) {
       loading,
       signInWithOtp,
       signInWithPassword,
+      signUpWithPassword,
       updatePassword,
       signOut,
     }),

@@ -746,7 +746,15 @@ export default function ConsultingObjectivesPanel({
     return (
       <div key={obj.id} id={`obj-card-${obj.id}`} className={`obj-tree-node ${isChild ? 'obj-tree-child' : ''}`}>
         {showThis && (
-          <div className="obj-card">
+          <div
+            className="obj-card"
+            style={{ cursor: 'pointer' }}
+            title="Click anywhere on this objective to view details or edit"
+            onClick={(e) => {
+              if (e.target.closest('button, a, input, select, textarea, label')) return;
+              openEditObjective(obj);
+            }}
+          >
             <div className="obj-card-top">
               <div className="obj-badges-row">
                 {isChild && <CornerDownRight size={14} style={{ color: '#60a5fa' }} />}
@@ -930,7 +938,16 @@ export default function ConsultingObjectivesPanel({
                     .filter(Boolean);
                   const stepOwner = resolveAssigneeDisplay(step.assignedTo, clientName);
                   return (
-                    <div key={step.id} className={`obj-step-row ${step.completed ? 'completed' : ''}`}>
+                    <div
+                      key={step.id}
+                      className={`obj-step-row ${step.completed ? 'completed' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                      title="Click to edit this step"
+                      onClick={(e) => {
+                        if (e.target.closest('button, a, input, select, textarea, label')) return;
+                        openEditStep(obj, step);
+                      }}
+                    >
                       <button
                         type="button"
                         className="obj-step-check"
@@ -996,86 +1013,110 @@ export default function ConsultingObjectivesPanel({
               </div>
             )}
 
-            {/* Inline Step Editor for this Objective */}
+            {/* Inline Step Editor Modal (zero-scroll) */}
             {stepTargetObjId === obj.id && (
-              <form onSubmit={handleSaveStep} className="obj-inline-form animate-fade-in">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-xs font-bold text-primary">
-                    {editingStepId ? 'Edit Action Step' : `Add Step to ${obj.code}`}
-                  </span>
-                </div>
-                <div className="obj-form-grid">
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label text-xs">Step Title *</label>
-                    <input
-                      type="text"
-                      className="form-input text-xs"
-                      required
-                      placeholder="e.g., Obtain physical or digital Somerset County library card"
-                      value={stepForm.title}
-                      onChange={(e) => setStepForm({ ...stepForm, title: e.target.value })}
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label text-xs">Assigned To</label>
-                    <AssigneeSelector
-                      value={stepForm.assignedTo}
-                      onChange={(val) => setStepForm({ ...stepForm, assignedTo: val })}
-                      clientName={clientName}
-                    />
-                  </div>
-                </div>
-                <div className="form-group mt-2" style={{ marginBottom: 0 }}>
-                  <label className="form-label text-xs">Step-by-Step Instructions (optional)</label>
-                  <textarea
-                    className="form-input text-xs"
-                    rows={2}
-                    placeholder="Clear instructions anyone can follow..."
-                    value={stepForm.instructions}
-                    onChange={(e) => setStepForm({ ...stepForm, instructions: e.target.value })}
-                  />
-                </div>
-                {resources.length > 0 && (
-                  <div className="mt-2">
-                    <label className="form-label text-xs">Resources Needed for This Step</label>
-                    <div className="obj-link-checks">
-                      {resources.map((r) => (
-                        <label key={r.id} className="obj-link-check-item">
-                          <input
-                            type="checkbox"
-                            checked={(stepForm.linkedResourceIds || []).includes(r.id)}
-                            onChange={() => toggleStepResourceLink(r.id)}
-                          />
-                          <span>{r.code}: {r.name}</span>
-                        </label>
-                      ))}
+              <div
+                className="modal-overlay"
+                style={{ zIndex: 1100 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStepTargetObjId(null);
+                  setEditingStepId(null);
+                }}
+              >
+                <div
+                  className="modal-panel glass-panel animate-fade-in"
+                  style={{ maxWidth: '640px', width: '94vw', maxHeight: '90vh', overflowY: 'auto' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <form onSubmit={handleSaveStep}>
+                    <div className="flex justify-between items-center mb-3">
+                      <h4 style={{ margin: 0, color: 'var(--primary)', fontSize: '1rem' }}>
+                        {editingStepId ? `Edit Action Step (${obj.code})` : `Add Step to ${obj.code}`}
+                      </h4>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => { setStepTargetObjId(null); setEditingStepId(null); }}
+                        title="Close"
+                      >
+                        <X size={18} />
+                      </button>
                     </div>
-                  </div>
-                )}
-                <div className="flex justify-between items-center flex-wrap gap-2 mt-2">
-                  <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={notifyOnStepSave}
-                      onChange={(e) => setNotifyOnStepSave(e.target.checked)}
-                      style={{ width: '15px', height: '15px' }}
-                    />
-                    <span>Notify via Ticket Chat &amp; Email</span>
-                  </label>
-                  <div className="flex gap-2">
-                    <button type="submit" className="button small-btn" disabled={saving}>
-                      {editingStepId ? 'Update Step' : 'Add Step'}
-                    </button>
-                    <button
-                      type="button"
-                      className="button secondary small-btn"
-                      onClick={() => { setStepTargetObjId(null); setEditingStepId(null); }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
+                    <div className="obj-form-grid">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Step Title *</label>
+                        <input
+                          type="text"
+                          className="form-input text-xs"
+                          required
+                          placeholder="e.g., Obtain physical or digital Somerset County library card"
+                          value={stepForm.title}
+                          onChange={(e) => setStepForm({ ...stepForm, title: e.target.value })}
+                        />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Assigned To</label>
+                        <AssigneeSelector
+                          value={stepForm.assignedTo}
+                          onChange={(val) => setStepForm({ ...stepForm, assignedTo: val })}
+                          clientName={clientName}
+                        />
+                      </div>
+                    </div>
+                    <div className="form-group mt-2" style={{ marginBottom: 0 }}>
+                      <label className="form-label text-xs">Step-by-Step Instructions (optional)</label>
+                      <textarea
+                        className="form-input text-xs"
+                        rows={3}
+                        placeholder="Clear instructions anyone can follow..."
+                        value={stepForm.instructions}
+                        onChange={(e) => setStepForm({ ...stepForm, instructions: e.target.value })}
+                      />
+                    </div>
+                    {resources.length > 0 && (
+                      <div className="mt-2">
+                        <label className="form-label text-xs">Resources Needed for This Step</label>
+                        <div className="obj-link-checks">
+                          {resources.map((r) => (
+                            <label key={r.id} className="obj-link-check-item">
+                              <input
+                                type="checkbox"
+                                checked={(stepForm.linkedResourceIds || []).includes(r.id)}
+                                onChange={() => toggleStepResourceLink(r.id)}
+                              />
+                              <span>{r.code}: {r.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center flex-wrap gap-2 mt-3">
+                      <label className="checkbox-label text-xs" style={{ marginBottom: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={notifyOnStepSave}
+                          onChange={(e) => setNotifyOnStepSave(e.target.checked)}
+                          style={{ width: '15px', height: '15px' }}
+                        />
+                        <span>Notify via Ticket Chat &amp; Email</span>
+                      </label>
+                      <div className="flex gap-2">
+                        <button type="submit" className="button small-btn" disabled={saving}>
+                          {editingStepId ? 'Update Step' : 'Add Step'}
+                        </button>
+                        <button
+                          type="button"
+                          className="button secondary small-btn"
+                          onClick={() => { setStepTargetObjId(null); setEditingStepId(null); }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </form>
                 </div>
-              </form>
+              </div>
             )}
 
             <div className="obj-card-footer-actions">
@@ -1389,14 +1430,32 @@ export default function ConsultingObjectivesPanel({
         </div>
       </div>
 
-      {/* Add / Edit Objective Form */}
+      {/* Add / Edit Objective Modal (zero-scroll) */}
       {showObjForm && (
-        <form onSubmit={handleSaveObjective} className="obj-editor-panel animate-fade-in">
-          <div className="flex justify-between items-center mb-3">
-            <h4 style={{ margin: 0, color: 'var(--primary)', fontSize: '0.95rem' }}>
-              {editingObjId ? `Edit Objective (${objForm.code})` : `New Objective (${objForm.code})`}
-            </h4>
-          </div>
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1100 }}
+          onClick={() => { setShowObjForm(false); setEditingObjId(null); }}
+        >
+          <div
+            className="modal-panel glass-panel animate-fade-in"
+            style={{ maxWidth: '720px', width: '94vw', maxHeight: '90vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <form onSubmit={handleSaveObjective}>
+              <div className="flex justify-between items-center mb-3">
+                <h4 style={{ margin: 0, color: 'var(--primary)', fontSize: '1rem' }}>
+                  {editingObjId ? `Edit Objective (${objForm.code})` : `New Objective (${objForm.code})`}
+                </h4>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => { setShowObjForm(false); setEditingObjId(null); }}
+                  title="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
           <div className="obj-form-grid">
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label text-xs">Objective Title *</label>
@@ -1514,7 +1573,9 @@ export default function ConsultingObjectivesPanel({
               </button>
             </div>
           </div>
-        </form>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Objectives Section */}
@@ -1547,14 +1608,32 @@ export default function ConsultingObjectivesPanel({
         </div>
       )}
 
-      {/* Add / Edit Resource Form */}
+      {/* Add / Edit Resource Modal (zero-scroll) */}
       {showResForm && (
-        <form onSubmit={handleSaveResource} className="obj-editor-panel animate-fade-in">
-          <div className="flex justify-between items-center mb-3">
-            <h4 style={{ margin: 0, color: '#38bdf8', fontSize: '0.95rem' }}>
-              {editingResId ? `Edit Resource (${resForm.code})` : `Add Required Resource (${resForm.code})`}
-            </h4>
-          </div>
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1100 }}
+          onClick={() => { setShowResForm(false); setEditingResId(null); }}
+        >
+          <div
+            className="modal-panel glass-panel animate-fade-in"
+            style={{ maxWidth: '720px', width: '94vw', maxHeight: '90vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <form onSubmit={handleSaveResource}>
+              <div className="flex justify-between items-center mb-3">
+                <h4 style={{ margin: 0, color: '#38bdf8', fontSize: '1rem' }}>
+                  {editingResId ? `Edit Resource (${resForm.code})` : `Add Required Resource (${resForm.code})`}
+                </h4>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => { setShowResForm(false); setEditingResId(null); }}
+                  title="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
           <div className="obj-form-grid">
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label text-xs">Resource Name *</label>
@@ -1745,7 +1824,9 @@ export default function ConsultingObjectivesPanel({
               </button>
             </div>
           </div>
-        </form>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Required Resources Section */}
@@ -1770,7 +1851,17 @@ export default function ConsultingObjectivesPanel({
                 const isUrl = /^https?:\/\//i.test(res.contactOrLocation || '');
                 const resOwner = resolveAssigneeDisplay(res.assignedTo, clientName);
                 return (
-                  <div key={res.id} id={`res-card-${res.id}`} className="res-card">
+                  <div
+                    key={res.id}
+                    id={`res-card-${res.id}`}
+                    className="res-card"
+                    style={{ cursor: 'pointer' }}
+                    title="Click anywhere on this resource to view details or edit"
+                    onClick={(e) => {
+                      if (e.target.closest('button, a, input, select, textarea, label')) return;
+                      openEditResource(res);
+                    }}
+                  >
                     <div className="res-card-top">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="obj-code-pill res">{res.code}</span>
