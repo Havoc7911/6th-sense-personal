@@ -1,5 +1,14 @@
 {
   "rewrites": [
+    { "source": "/api/notify-tech", "destination": "/api/notifications?action=notify-tech" },
+    { "source": "/api/send-assignment-notification", "destination": "/api/notifications?action=send-assignment-notification" },
+    { "source": "/api/send-audit-confirmation", "destination": "/api/notifications?action=send-audit-confirmation" },
+    { "source": "/api/send-calendar-invite", "destination": "/api/notifications?action=send-calendar-invite" },
+    { "source": "/api/send-signed-documents", "destination": "/api/notifications?action=send-signed-documents" },
+    { "source": "/api/gemini-assistant", "destination": "/api/ai?action=gemini-assistant" },
+    { "source": "/api/mcp", "destination": "/api/ai?action=mcp" },
+    { "source": "/api/openapi", "destination": "/api/ai?action=openapi" },
+    { "source": "/api/tech-tools", "destination": "/api/ai?action=tech-tools" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

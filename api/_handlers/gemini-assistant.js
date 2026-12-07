@@ -8,8 +8,8 @@ import {
   getIntegrationHealth,
   getGeminiApiKey,
   resolveGeminiModel,
-} from './_lib/supabaseAdmin.js';
-import { TOOL_DECLARATIONS, executeTechTool } from './_lib/techTools.js';
+} from '../_lib/supabaseAdmin.js';
+import { TOOL_DECLARATIONS, executeTechTool } from '../_lib/techTools.js';
 
 const MUTATING_TOOLS = new Set([
   'update_info_request',

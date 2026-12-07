@@ -7,8 +7,8 @@ import {
   createServerSupabase,
   getIntegrationHealth,
   getGeminiApiKey,
-} from './_lib/supabaseAdmin.js';
-import { TOOL_DECLARATIONS, executeTechTool } from './_lib/techTools.js';
+} from '../_lib/supabaseAdmin.js';
+import { TOOL_DECLARATIONS, executeTechTool } from '../_lib/techTools.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);

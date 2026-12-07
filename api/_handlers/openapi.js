@@ -2,7 +2,7 @@
 // Serves an OpenAPI 3.1.0 specification for all 6th Sense Personal Tech Portal tools,
 // ready to import into Google Gemini / Vertex AI Extensions, Apps Script, or automation tools.
 
-import { TOOL_DECLARATIONS } from './_lib/techTools.js';
+import { TOOL_DECLARATIONS } from '../_lib/techTools.js';
 
 export default function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
