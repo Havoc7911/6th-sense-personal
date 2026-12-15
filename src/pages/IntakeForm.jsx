@@ -119,11 +119,15 @@ export default function IntakeForm() {
     otherBrand: ''
   });
 
-  const [credentials, setCredentials] = useState([createInitialCredential('Device screen lock PIN')]);
+  const [credentials, setCredentials] = useState([]);
   const [clientObjectives, setClientObjectives] = useState([createClientObjectiveDraft()]);
   const [includeDevices, setIncludeDevices] = useState(false);
+  const [showAddress, setShowAddress] = useState(false);
+  const [showCredentialsSection, setShowCredentialsSection] = useState(false);
+  const [showAssistance, setShowAssistance] = useState(false);
 
   const isConsulting = isConsultingService(formData.serviceType);
+  const CREDENTIAL_SERVICES = ['screen-lock-bypass', 'factory-reset', 'account-email-sso', 'password-manager', 'cloud-storage-setup'];
 
   // Pre-select service from URL params
   useEffect(() => {
@@ -187,6 +191,8 @@ export default function IntakeForm() {
           hardshipFinancing: prev.hardshipFinancing || Boolean(profile.hardship_financing),
           hardshipDetails: prev.hardshipDetails || profile.hardship_details || '',
         }));
+        if (profile.address) setShowAddress(true);
+        if (profile.snap_medicaid === 'yes' || profile.hardship_financing) setShowAssistance(true);
         if (Array.isArray(profile.devices) && profile.devices.length > 0) {
           setAuditData((prev) => {
             const firstEmpty =
@@ -532,10 +538,18 @@ export default function IntakeForm() {
   };
 
   const showUnlockQuestion =
-    formData.serviceType === 'carrier-unlocking' &&
+    (formData.serviceType === 'carrier-unlocking' || formData.serviceType === 'switch-carriers') &&
     (!isConsulting || includeDevices) &&
     auditData.lines.some((l) => isMobileDeviceType(l.type));
   const isMobileSvc = ['switch-carriers', 'psim-esim-install', 'activate-mobile', 'carrier-unlocking', 'number-porting'].includes(formData.serviceType);
+  const needsCredentialsExpanded =
+    showCredentialsSection ||
+    credentials.length > 0 ||
+    CREDENTIAL_SERVICES.includes(formData.serviceType);
+  const assistanceExpanded =
+    showAssistance ||
+    formData.snapMedicaid === 'yes' ||
+    Boolean(formData.hardshipFinancing);
   
   const selectedServiceInfo = formData.serviceType && !formData.serviceType.startsWith('promo-')
     ? getServicePricing(formData.serviceType)
@@ -572,8 +586,8 @@ export default function IntakeForm() {
         
         {selectedServiceInfo && selectedServiceInfo.detail && (
           <div className="animate-fade-in" style={{
-            background: 'linear-gradient(135deg, rgba(255, 107, 0, 0.08), rgba(255, 107, 0, 0.02))',
-            border: '1px solid rgba(255, 107, 0, 0.15)',
+            background: 'rgba(249, 115, 22, 0.08)',
+            border: '1px solid rgba(249, 115, 22, 0.35)',
             borderRadius: '12px',
             padding: '1.25rem',
             textAlign: 'left',
@@ -581,11 +595,11 @@ export default function IntakeForm() {
             margin: '1.5rem auto 2rem'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem', gap: '1rem' }}>
-              <strong style={{ color: 'var(--primary)', fontSize: '1.1rem', lineHeight: '1.3' }}>
+              <strong style={{ color: 'var(--warm-amber-ink)', fontSize: '1.1rem', lineHeight: '1.3' }}>
                 {selectedServiceInfo.title}
               </strong>
               {selectedServiceInfo.price && (
-                <span style={{ background: 'rgba(255, 107, 0, 0.1)', color: 'var(--primary)', padding: '3px 8px', borderRadius: '4px', fontWeight: 'bold', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
+                <span style={{ background: 'rgba(249, 115, 22, 0.14)', color: 'var(--warm-amber-ink)', padding: '3px 8px', borderRadius: '4px', fontWeight: 'bold', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
                   Base: {selectedServiceInfo.price}
                 </span>
               )}
@@ -593,7 +607,7 @@ export default function IntakeForm() {
             <span style={{ fontSize: '0.95rem', color: 'var(--text-main)', lineHeight: '1.5', display: 'block', marginBottom: '0.75rem' }}>
               {selectedServiceInfo.detail}
             </span>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', borderTop: '1px solid rgba(255, 107, 0, 0.1)', paddingTop: '0.5rem', lineHeight: '1.4' }}>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', borderTop: '1px solid rgba(226, 232, 240, 0.2)', paddingTop: '0.5rem', lineHeight: '1.4' }}>
               <em>Note: The base price shown may change depending on the complexity of the request or if a preliminary consultation is needed. Any updated pricing will be presented for your explicit authorization before work begins.</em>
             </div>
           </div>
@@ -608,14 +622,46 @@ export default function IntakeForm() {
 
       <div className="intake-container glass-panel">
         {submitError && (
-          <p className="form-error" style={{ marginBottom: '1rem', color: '#fca5a5' }}>
+          <p className="form-error" style={{ marginBottom: '1rem', color: 'var(--status-danger-ink)', background: 'rgba(220, 38, 38, 0.08)', border: '1px solid rgba(220, 38, 38, 0.25)', padding: '0.75rem 1rem', borderRadius: '8px' }}>
             {submitError}
           </p>
         )}
         <form onSubmit={handleSubmit} className="intake-form">
-          
-          <h2 className="form-section-title">Client Information</h2>
-          <div className="form-grid">
+
+          <h2 className="form-section-title">Service Selection</h2>
+          <div className="form-group">
+            <label className="form-label">What service can we help you with? *</label>
+            <select
+              className="form-input"
+              required
+              value={formData.serviceType}
+              onChange={e => set('serviceType', e.target.value)}
+            >
+              <option value="" disabled>Select Service Type...</option>
+              {formData.serviceType?.startsWith('promo-') && (
+                <option value={formData.serviceType}>Special Promotion</option>
+              )}
+              {serviceCategories.map((cat) => (
+                <optgroup key={cat.name} label={cat.name}>
+                  {cat.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}{item.price ? ` — ${item.price}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+              <option value="other">Other / Custom</option>
+            </select>
+          </div>
+
+          {!formData.serviceType && (
+            <div className="intake-service-prompt animate-fade-in">
+              Select a service above to tailor the rest of this form to only the details required for your request.
+            </div>
+          )}
+
+          <h2 className="form-section-title" style={{ marginTop: '0.5rem' }}>Contact Details</h2>
+          <div className="form-grid-3">
             <div className="form-group">
               <label className="form-label">Full Name *</label>
               <input type="text" className="form-input" required value={formData.name} onChange={e => set('name', e.target.value)} />
@@ -628,29 +674,30 @@ export default function IntakeForm() {
               <label className="form-label">Email Address *</label>
               <input type="email" className="form-input" required value={formData.email} onChange={e => set('email', e.target.value)} />
             </div>
-            <div className="form-group">
-              <label className="form-label">Address / Location <span style={{fontWeight:400,color:'var(--text-muted)',fontSize:'0.85em'}}>(optional)</span></label>
-              <input type="text" className="form-input" value={formData.address || ''} onChange={e => set('address', e.target.value)} placeholder="e.g. 123 Main St, Confluence, PA 15424" />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Service Type</label>
-              <select className="form-input" value={formData.serviceType} onChange={e => set('serviceType', e.target.value)}>
-                <option value="" disabled>Select Service Type...</option>
-                {formData.serviceType?.startsWith('promo-') && (
-                  <option value={formData.serviceType}>Special Promotion</option>
-                )}
-                {serviceCategories.map((cat) => (
-                  <optgroup key={cat.name} label={cat.name}>
-                    {cat.items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}{item.price ? ` — ${item.price}` : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                <option value="other">Other / Custom</option>
-              </select>
-            </div>
+          </div>
+
+          <div className="form-group" style={{ marginTop: '-0.25rem' }}>
+            <button
+              type="button"
+              className="conditional-inline-toggle"
+              onClick={() => setShowAddress(prev => !prev)}
+            >
+              {showAddress || formData.address
+                ? '− Hide service address'
+                : '+ Add service address (for in-home or on-site visits)'}
+            </button>
+            {(showAddress || Boolean(formData.address)) && (
+              <div className="animate-fade-in" style={{ marginTop: '0.65rem' }}>
+                <label className="form-label">Service Address / Location</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={formData.address || ''}
+                  onChange={e => set('address', e.target.value)}
+                  placeholder="e.g. 123 Main St, Confluence, PA 15424"
+                />
+              </div>
+            )}
           </div>
 
           {/* ─── Client Email & SMS Notification Authorization ─── */}
@@ -662,183 +709,194 @@ export default function IntakeForm() {
                 onChange={e => set('emailNotificationsAuthorized', e.target.checked)}
               />
               <span>
-                Authorize email notifications for ticket updates, assigned tasks, and required resources{' '}
+                Email notifications for ticket updates &amp; tasks{' '}
                 <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
-                  (otherwise updates default to your ticket chat)
+                  (otherwise updates stay in your ticket chat)
                 </span>
               </span>
             </label>
-            <label className="checkbox-label" style={{ marginTop: '0.65rem' }}>
+            <label className="checkbox-label" style={{ marginTop: '0.6rem' }}>
               <input
                 type="checkbox"
                 checked={Boolean(formData.smsNotificationsAuthorized)}
                 onChange={e => set('smsNotificationsAuthorized', e.target.checked)}
               />
-              <span>
-                Authorize SMS/MMS text updates, calendar invites (.ics), and file sharing to my phone number{' '}
-                <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.82em', display: 'block', marginTop: '0.2rem' }}>
-                  {SMS_CONSENT_DISCLOSURE_PORTAL}
-                </span>
-              </span>
+              <span>SMS/MMS text updates, calendar invites (.ics), &amp; file sharing</span>
             </label>
-          </div>
-
-          {/* ─── Public Assistance ─── */}
-          <div className="form-group">
-            <label className="form-label">Do you receive any public assistance (e.g. Medicaid, SNAP, WIC)?</label>
-            <div className="radio-group">
-              <label className="radio-option">
-                <input type="radio" name="snapMedicaid" value="yes" checked={formData.snapMedicaid === 'yes'} onChange={e => set('snapMedicaid', e.target.value)} />
-                <span>Yes</span>
-              </label>
-              <label className="radio-option">
-                <input type="radio" name="snapMedicaid" value="no" checked={formData.snapMedicaid === 'no'} onChange={e => set('snapMedicaid', e.target.value)} />
-                <span>No</span>
-              </label>
-            </div>
-          </div>
-
-          {/* ─── Hardship Financing ─── */}
-          <div className="form-group hardship-group">
-            <label className="checkbox-label">
-              <input type="checkbox" checked={formData.hardshipFinancing} onChange={e => set('hardshipFinancing', e.target.checked)} />
-              <span>I would like to request hardship financing for this service</span>
-            </label>
-            {formData.hardshipFinancing && (
-              <div className="hardship-details animate-fade-in">
-                <label className="form-label">Please briefly describe your situation (optional)</label>
-                <textarea className="form-input form-textarea" rows="3" placeholder="Any details that may help us accommodate your request..." value={formData.hardshipDetails} onChange={e => set('hardshipDetails', e.target.value)}></textarea>
+            {formData.smsNotificationsAuthorized && (
+              <div className="sms-disclosure-box animate-fade-in">
+                {SMS_CONSENT_DISCLOSURE_PORTAL}
               </div>
             )}
           </div>
 
-          {isMobileSvc && (
-            <div className="form-group" style={{ maxWidth: '400px' }}>
-              <label className="form-label">Carrier Account PIN / Passcode</label>
-              <input type="text" className="form-input" placeholder="Required for porting/activation" value={formData.servicePin} onChange={e => set('servicePin', e.target.value)} />
-              <p className="helper-text">This is your internal account PIN, not your screen lock code.</p>
-            </div>
-          )}
+          {formData.serviceType && (
+            <>
+              {isMobileSvc && (
+                <div className="form-group animate-fade-in" style={{ maxWidth: '420px' }}>
+                  <label className="form-label">Carrier Account PIN / Passcode</label>
+                  <input type="text" className="form-input" placeholder="Required for porting/activation" value={formData.servicePin} onChange={e => set('servicePin', e.target.value)} />
+                  <p className="helper-text">This is your carrier account PIN, not your phone screen lock code.</p>
+                </div>
+              )}
 
-          {formData.serviceType === 'number-porting' && (
-            <div className="animate-fade-in" style={{ background: 'rgba(255,255,255,0.02)', padding: '1.5rem', borderRadius: '12px', border: '1px solid var(--glass-border)', marginBottom: '2.5rem' }}>
-              <h3 className="text-primary mb-4" style={{ fontSize: '1rem', fontWeight: 600 }}>Porting Information</h3>
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label">Number to Port</label>
-                  <input type="tel" className="form-input" placeholder="(555) 555-5555" value={formData.portingNumber} onChange={e => set('portingNumber', e.target.value)} />
+              {formData.serviceType === 'number-porting' && (
+                <div className="animate-fade-in" style={{ background: 'rgba(19, 26, 40, 0.72)', padding: '1.5rem', borderRadius: '12px', border: '1px solid rgba(226, 232, 240, 0.16)', marginBottom: '2rem' }}>
+                  <h3 className="text-primary mb-4" style={{ fontSize: '1rem', fontWeight: 600 }}>Porting Information</h3>
+                  <div className="form-grid">
+                    <div className="form-group">
+                      <label className="form-label">Number to Port</label>
+                      <input type="tel" className="form-input" placeholder="(555) 555-5555" value={formData.portingNumber} onChange={e => set('portingNumber', e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Current Provider</label>
+                      <input type="text" className="form-input" placeholder="e.g. Frontier, T-Mobile" value={formData.portingProvider} onChange={e => set('portingProvider', e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Type of Line</label>
+                      <select className="form-input" value={formData.portingType} onChange={e => set('portingType', e.target.value)}>
+                        <option value="Mobile">Mobile</option>
+                        <option value="Landline">Landline / VOIP</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Is the service currently active?</label>
+                      <select className="form-input" value={formData.portingActive} onChange={e => set('portingActive', e.target.value)}>
+                        <option value="Yes">Yes</option>
+                        <option value="No">No</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Current Provider</label>
-                  <input type="text" className="form-input" placeholder="e.g. Frontier, T-Mobile" value={formData.portingProvider} onChange={e => set('portingProvider', e.target.value)} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Type of Line</label>
-                  <select className="form-input" value={formData.portingType} onChange={e => set('portingType', e.target.value)}>
-                    <option value="Mobile">Mobile</option>
-                    <option value="Landline">Landline / VOIP</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Is the service currently active?</label>
-                  <select className="form-input" value={formData.portingActive} onChange={e => set('portingActive', e.target.value)}>
-                    <option value="Yes">Yes</option>
-                    <option value="No">No</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
+              )}
 
-          {isConsulting && (
-            <ClientObjectivesIntake
-              objectives={clientObjectives}
-              onChange={setClientObjectives}
-              required={true}
-            />
-          )}
-
-          {isConsulting ? (
-            <div className="consulting-devices-toggle-box animate-fade-in">
-              <label className="checkbox-label" style={{ marginBottom: includeDevices ? '1rem' : 0 }}>
-                <input
-                  type="checkbox"
-                  checked={includeDevices}
-                  onChange={(e) => setIncludeDevices(e.target.checked)}
+              {isConsulting && (
+                <ClientObjectivesIntake
+                  objectives={clientObjectives}
+                  onChange={setClientObjectives}
+                  required={true}
                 />
-                <span>
-                  Are any devices (phone, tablet, computer) involved right now?{' '}
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
-                    (Leave unchecked if you don&apos;t have a device yet or this isn&apos;t about a specific device)
-                  </span>
-                </span>
-              </label>
-              {includeDevices && (
+              )}
+
+              {isConsulting ? (
+                <div className="consulting-devices-toggle-box animate-fade-in">
+                  <label className="checkbox-label" style={{ marginBottom: includeDevices ? '1rem' : 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={includeDevices}
+                      onChange={(e) => setIncludeDevices(e.target.checked)}
+                    />
+                    <span>
+                      Are any devices (phone, tablet, computer) involved right now?{' '}
+                      <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
+                        (Optional — check only if this involves specific hardware)
+                      </span>
+                    </span>
+                  </label>
+                  {includeDevices && (
+                    <DeviceLineEditor
+                      lines={auditData.lines}
+                      onChange={(nextLines) => updateAudit('lines', nextLines)}
+                      title="Devices Involved (Optional)"
+                      subtitle="Core details shown by default; expand specs only if relevant."
+                      compactMode={true}
+                      showCellularFields={false}
+                    />
+                  )}
+                </div>
+              ) : (
                 <DeviceLineEditor
                   lines={auditData.lines}
                   onChange={(nextLines) => updateAudit('lines', nextLines)}
-                  title="Devices Involved (Optional)"
-                  subtitle="Add any phone, tablet, or computer involved in this consulting request."
+                  title="Device Details"
+                  subtitle="Only fields needed for your device type are shown — optional hardware specs are tucked away unless needed."
+                  compactMode={true}
+                  showCellularFields={isMobileSvc}
                 />
               )}
-            </div>
-          ) : (
-            <DeviceLineEditor
-              lines={auditData.lines}
-              onChange={(nextLines) => updateAudit('lines', nextLines)}
-              title="Device & Line Inventory"
-              subtitle="Fields adjust automatically based on device type (mobile IMEI/ICCID vs. computer CPU/GPU/RAM/storage/ports/networking)."
-            />
-          )}
 
-          {/* ─── Unlock Eligibility ─── */}
-          {showUnlockQuestion && (
-            <div className="form-group animate-fade-in">
-              <label className="form-label">Is your device eligible for carrier unlock?</label>
-              <div className="radio-group">
-                {['yes', 'no', 'unsure'].map(v => (
-                  <label key={v} className="radio-option">
-                    <input
-                      type="radio"
-                      name="eligibleForUnlock"
-                      value={v}
-                      checked={formData.eligibleForUnlock === v}
-                      onChange={e => set('eligibleForUnlock', e.target.value)}
-                    />
-                    <span>{v === 'unsure' ? "I'm not sure" : v.charAt(0).toUpperCase() + v.slice(1)}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="helper-text mt-2" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginTop: '0.5rem' }}>
-                💡 Phones are generally eligible for unlocking after 60 consecutive days of service. The phone must currently have an active service plan. Search for "lock status" in your phone's Settings app to check.
-              </p>
-            </div>
-          )}
+              {/* ─── Unlock Eligibility ─── */}
+              {showUnlockQuestion && (
+                <div className="form-group animate-fade-in">
+                  <label className="form-label">Is your device eligible for carrier unlock?</label>
+                  <div className="radio-group">
+                    {['yes', 'no', 'unsure'].map(v => (
+                      <label key={v} className="radio-option">
+                        <input
+                          type="radio"
+                          name="eligibleForUnlock"
+                          value={v}
+                          checked={formData.eligibleForUnlock === v}
+                          onChange={e => set('eligibleForUnlock', e.target.value)}
+                        />
+                        <span>{v === 'unsure' ? "I'm not sure" : v.charAt(0).toUpperCase() + v.slice(1)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="helper-text mt-2" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginTop: '0.5rem' }}>
+                    💡 Phones are generally eligible for unlocking after 60 consecutive days of active service. Search for &quot;lock status&quot; in Settings to check.
+                  </p>
+                </div>
+              )}
 
-          {/* ─── Credentials ─── */}
-          <div className="credentials-section">
-            <div className="credentials-header" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-              <h2 className="form-section-title" style={{marginBottom: 0}}>Login &amp; Account Credentials</h2>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button type="button" onClick={() => addCredential('Device screen lock PIN')} className="button secondary small-btn">
-                  <Plus size={16} /> Add Credential
-                </button>
-                <button type="button" onClick={() => addCredential(FINANCIAL_CREDENTIAL_OPTION)} className="button secondary small-btn">
-                  <Plus size={16} /> Add Financial Account
-                </button>
-              </div>
-            </div>
-            <p className="helper-text">
-              {isConsulting
-                ? 'Optional — only add logins, PINs, or account info if you already know we will need them for your request.'
-                : 'Add any passwords, PINs, accounts, or financial/pay app details needed to service the device or assist with your request.'}
-            </p>
-            
-            {credentials.length === 0 && isConsulting && (
-              <div className="consulting-empty-creds">
-                No logins needed right now — you can add them above or share them later during your consultation.
-              </div>
-            )}
+              {/* ─── Credentials (progressive disclosure) ─── */}
+              {!needsCredentialsExpanded ? (
+                <div className="conditional-toggle-card animate-fade-in">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <div>
+                      <strong style={{ color: 'var(--text-main)', fontSize: '0.96rem', display: 'block' }}>
+                        Device PINs or Account Logins (Optional)
+                      </strong>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                        Only add if we will need a screen lock PIN, Apple/Google ID, or app login during service.
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        onClick={() => {
+                          setShowCredentialsSection(true);
+                          addCredential('Device screen lock PIN');
+                        }}
+                      >
+                        <Plus size={15} /> Add Login / PIN
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary small-btn"
+                        onClick={() => {
+                          setShowCredentialsSection(true);
+                          addCredential(FINANCIAL_CREDENTIAL_OPTION);
+                        }}
+                      >
+                        <Plus size={15} /> Add Financial Account
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="credentials-section animate-fade-in">
+                  <div className="credentials-header" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <h2 className="form-section-title" style={{marginBottom: 0}}>Login &amp; Account Credentials</h2>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <button type="button" onClick={() => addCredential('Device screen lock PIN')} className="button secondary small-btn">
+                        <Plus size={16} /> Add Credential
+                      </button>
+                      <button type="button" onClick={() => addCredential(FINANCIAL_CREDENTIAL_OPTION)} className="button secondary small-btn">
+                        <Plus size={16} /> Add Financial Account
+                      </button>
+                    </div>
+                  </div>
+                  <p className="helper-text">
+                    Add only the screen lock PINs or account logins needed to complete this service.
+                  </p>
+
+                  {credentials.length === 0 && (
+                    <div className="consulting-empty-creds">
+                      No logins added yet — pick a suggestion below or click Add Credential.
+                    </div>
+                  )}
             
             {/* Suggested Credentials */}
             {(() => {
@@ -854,12 +912,13 @@ export default function IntakeForm() {
                         type="button"
                         onClick={() => addCredential(s)}
                         style={{
-                          background: 'rgba(255, 107, 0, 0.08)',
-                          border: '1px solid rgba(255, 107, 0, 0.25)',
-                          color: 'var(--primary)',
+                          background: 'rgba(249, 115, 22, 0.1)',
+                          border: '1px solid rgba(249, 115, 22, 0.35)',
+                          color: 'var(--warm-amber-ink)',
                           padding: '0.3rem 0.75rem',
                           borderRadius: '9999px',
                           fontSize: '0.8rem',
+                          fontWeight: 600,
                           cursor: 'pointer',
                           display: 'flex',
                           alignItems: 'center',
@@ -867,11 +926,11 @@ export default function IntakeForm() {
                           transition: 'all 0.2s'
                         }}
                         onMouseEnter={(e) => {
-                          e.target.style.background = 'rgba(255, 107, 0, 0.15)';
+                          e.target.style.background = 'rgba(249, 115, 22, 0.18)';
                           e.target.style.transform = 'translateY(-1px)';
                         }}
                         onMouseLeave={(e) => {
-                          e.target.style.background = 'rgba(255, 107, 0, 0.08)';
+                          e.target.style.background = 'rgba(249, 115, 22, 0.1)';
                           e.target.style.transform = 'none';
                         }}
                       >
@@ -895,8 +954,8 @@ export default function IntakeForm() {
                   marginBottom: '1.25rem',
                   padding: '1.25rem',
                   borderRadius: '8px',
-                  background: isFin ? 'rgba(16, 185, 129, 0.05)' : 'rgba(255, 255, 255, 0.02)',
-                  border: isFin ? '1px solid rgba(52, 211, 153, 0.28)' : '1px solid rgba(255, 255, 255, 0.08)'
+                  background: isFin ? 'rgba(5, 150, 105, 0.06)' : 'var(--surface-white)',
+                  border: isFin ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(226, 232, 240, 0.18)'
                 }}>
                   <div className="flex justify-between items-center mb-3">
                     <div className="flex items-center gap-2">
@@ -907,7 +966,7 @@ export default function IntakeForm() {
                         </span>
                       )}
                       {isDomainEmail && (
-                        <span className="badge" style={{ background: 'rgba(255,107,0,0.12)', color: 'var(--primary)', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>
+                        <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.1)', color: 'var(--command-blue-hover)', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600 }}>
                           {EMAIL_DOMAINS[cred.type]}
                         </span>
                       )}
@@ -1057,7 +1116,7 @@ export default function IntakeForm() {
                       </div>
 
                       {/* Keep 2FA Checkbox */}
-                      <div className="mt-2 pt-2" style={{ borderTop: '1px dashed rgba(255,255,255,0.06)' }}>
+                      <div className="mt-2 pt-2" style={{ borderTop: '1px dashed rgba(200, 194, 184, 0.14)' }}>
                         <label className="checkbox-label" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                           <input 
                             type="checkbox" 
@@ -1074,6 +1133,68 @@ export default function IntakeForm() {
               );
             })}
           </div>
+              )}
+
+              {/* ─── Combined Financial Assistance & Hardship Toggle ─── */}
+              <div className="conditional-toggle-card animate-fade-in">
+                <label className="checkbox-label" style={{ marginBottom: assistanceExpanded ? '1rem' : 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={assistanceExpanded}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setShowAssistance(next);
+                      if (!next) {
+                        setFormData(prev => ({
+                          ...prev,
+                          snapMedicaid: '',
+                          hardshipFinancing: false,
+                          hardshipDetails: '',
+                        }));
+                      }
+                    }}
+                  />
+                  <span>
+                    Do you receive public assistance (SNAP/Medicaid/WIC) or need hardship payment flexibility?{' '}
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85em' }}>
+                      (Optional discount &amp; payment plan screening)
+                    </span>
+                  </span>
+                </label>
+
+                {assistanceExpanded && (
+                  <div className="animate-fade-in" style={{ borderTop: '1px solid rgba(226, 232, 240, 0.12)', paddingTop: '1rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">Public assistance program (e.g. Medicaid, SNAP, WIC)?</label>
+                      <div className="radio-group">
+                        <label className="radio-option">
+                          <input type="radio" name="snapMedicaid" value="yes" checked={formData.snapMedicaid === 'yes'} onChange={e => set('snapMedicaid', e.target.value)} />
+                          <span>Yes</span>
+                        </label>
+                        <label className="radio-option">
+                          <input type="radio" name="snapMedicaid" value="no" checked={formData.snapMedicaid === 'no'} onChange={e => set('snapMedicaid', e.target.value)} />
+                          <span>No</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="form-group hardship-group" style={{ marginBottom: 0 }}>
+                      <label className="checkbox-label">
+                        <input type="checkbox" checked={formData.hardshipFinancing} onChange={e => set('hardshipFinancing', e.target.checked)} />
+                        <span>I would like to request hardship financing for this service</span>
+                      </label>
+                      {formData.hardshipFinancing && (
+                        <div className="hardship-details animate-fade-in">
+                          <label className="form-label">Please briefly describe your situation (optional)</label>
+                          <textarea className="form-input form-textarea" rows="3" placeholder="Any details that may help us accommodate your request..." value={formData.hardshipDetails} onChange={e => set('hardshipDetails', e.target.value)}></textarea>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
 
           {/* ─── Audit Special Form ─── */}
           {formData.serviceType === 'cost-saving-audit' && (

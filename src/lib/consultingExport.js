@@ -353,7 +353,7 @@ export function buildConsultingExcelXml(ticket, rawObjectives = [], rawResources
     </Style>
     <Style ss:ID="Header">
       <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/>
-      <Interior ss:Color="#FF6B00" ss:Pattern="Solid"/>
+      <Interior ss:Color="#1E242B" ss:Pattern="Solid"/>
     </Style>
   </Styles>
   <Worksheet ss:Name="Objectives">
@@ -584,14 +584,14 @@ export function buildConsultingActionPlanHtml(
   <title>Action Plan &amp; Step-by-Step Guide - ${escapeHtml(meta.ticketCode)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 40px; line-height: 1.55; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #ff6b00; padding-bottom: 20px; margin-bottom: 28px; }
-    .brand { font-size: 24px; font-weight: 800; color: #ff6b00; letter-spacing: -0.5px; }
-    .brand span { color: #1e293b; }
+    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 40px; line-height: 1.55; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #F97316; padding-bottom: 20px; margin-bottom: 28px; }
+    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 24px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
+    .brand span { color: #C2410C; }
     .meta-right { text-align: right; }
-    .meta-right h2 { font-size: 20px; text-transform: uppercase; letter-spacing: 0.5px; color: #1e293b; }
-    .meta-right p { font-size: 12px; color: #64748b; margin-top: 3px; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 28px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px 20px; }
+    .meta-right h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 20px; text-transform: uppercase; letter-spacing: 0.5px; color: #1E242B; }
+    .meta-right p { font-size: 12px; color: #5B6470; margin-top: 3px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 28px; background: #F8F6F2; border: 1px solid #C8C2B8; border-radius: 8px; padding: 16px 20px; }
     .section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; font-weight: 700; margin-bottom: 6px; }
     .section-heading { font-size: 16px; font-weight: 700; color: #0f172a; margin: 24px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; text-transform: uppercase; letter-spacing: 0.5px; }
     .obj-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 14px; background: #ffffff; page-break-inside: avoid; }
@@ -617,7 +617,7 @@ export function buildConsultingActionPlanHtml(
     .steps-list { list-style: none; }
     .step-item { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; }
     .step-item:last-child { border-bottom: none; }
-    .step-check { font-size: 16px; line-height: 1.2; color: #ff6b00; }
+    .step-check { font-size: 16px; line-height: 1.2; color: #C2410C; }
     .step-done .step-body { opacity: 0.7; }
     .step-body { flex: 1; font-size: 13px; }
     .step-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

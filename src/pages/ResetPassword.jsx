@@ -61,12 +61,11 @@ export default function ResetPassword() {
             src="/logo.png"
             alt="6th Sense Personal"
             style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '14px',
-              objectFit: 'cover',
-              border: '1px solid rgba(191, 219, 254, 0.25)',
-              boxShadow: '0 0 20px rgba(255, 107, 0, 0.22)',
+              width: '60px',
+              height: '60px',
+              objectFit: 'contain',
+              background: 'transparent',
+              border: 'none',
               marginBottom: '1rem',
             }}
           />
@@ -80,7 +79,7 @@ export default function ResetPassword() {
 
         {success ? (
           <div className="animate-fade-in" style={{ textAlign: 'center' }}>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: '#10B981' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: 'var(--status-emerald-ink)' }}>
               <CheckCircle size={48} />
             </div>
             <h2 style={{ marginBottom: '0.5rem' }}>Password Updated!</h2>
@@ -97,10 +96,10 @@ export default function ResetPassword() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
-                  color: '#fca5a5',
+                  color: 'var(--status-danger-ink)',
                   fontSize: '0.9rem',
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  border: '1px solid rgba(239, 68, 68, 0.28)',
+                  background: 'rgba(220, 38, 38, 0.08)',
+                  border: '1px solid rgba(220, 38, 38, 0.28)',
                   padding: '0.75rem 1rem',
                   borderRadius: '10px',
                   marginBottom: '1.25rem',

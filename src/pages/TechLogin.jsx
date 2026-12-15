@@ -37,21 +37,20 @@ export default function TechLogin() {
     >
       <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <img
+            <img
             src="/logo.png"
             alt="6th Sense Personal"
             style={{
-              width: '60px',
-              height: '60px',
-              borderRadius: '14px',
-              objectFit: 'cover',
-              border: '1px solid rgba(191, 219, 254, 0.25)',
-              boxShadow: '0 0 22px rgba(255, 107, 0, 0.25)',
+              width: '64px',
+              height: '64px',
+              objectFit: 'contain',
+              background: 'transparent',
+              border: 'none',
               marginBottom: '1rem',
             }}
           />
           <h1 className="section-title" style={{ fontSize: '1.55rem', marginBottom: '0.4rem' }}>
-            Tech Command
+            Tech Portal
           </h1>
           <p className="text-muted" style={{ fontSize: '0.9rem' }}>
             Authorized staff access for 6th Sense Personal
@@ -65,10 +64,10 @@ export default function TechLogin() {
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',
-              color: '#fca5a5',
+              color: 'var(--status-danger-ink)',
               fontSize: '0.9rem',
-              background: 'rgba(239, 68, 68, 0.1)',
-              border: '1px solid rgba(239, 68, 68, 0.28)',
+              background: 'rgba(220, 38, 38, 0.08)',
+              border: '1px solid rgba(220, 38, 38, 0.28)',
               padding: '0.75rem 1rem',
               borderRadius: '10px',
               marginBottom: '1.25rem',

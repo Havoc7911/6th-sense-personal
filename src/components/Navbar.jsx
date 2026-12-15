@@ -23,9 +23,7 @@ export default function Navbar() {
         <Link to="/" className="navbar-logo" onClick={() => setMobileOpen(false)}>
           <img src="/logo.png" alt="6th Sense Personal Emblem" className="navbar-emblem" />
           <span className="brand-lockup">
-            <strong>
-              6th <span>SENSE</span>
-            </strong>
+            <strong>6th Sense</strong>
             <small>PERSONAL</small>
           </span>
         </Link>

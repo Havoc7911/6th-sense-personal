@@ -824,8 +824,8 @@ export default function ClientDashboard() {
 
           {/* ── Code Lookup (top, easiest access) ── */}
           <div style={{
-            background: 'rgba(255, 107, 0, 0.06)',
-            border: '1px solid rgba(255, 107, 0, 0.2)',
+            background: 'rgba(249, 115, 22, 0.06)',
+            border: '1px solid rgba(249, 115, 22, 0.2)',
             borderRadius: '10px',
             padding: '1.25rem',
             marginBottom: '1.5rem',
@@ -846,7 +846,7 @@ export default function ClientDashboard() {
                 {lookupLoading ? '...' : 'Go'}
               </button>
             </form>
-            {lookupError && <p style={{ color: '#fca5a5', fontSize: '0.85rem', marginTop: '0.5rem' }}>{lookupError}</p>}
+            {lookupError && <p style={{ color: '#FCA5A5', fontSize: '0.85rem', marginTop: '0.5rem' }}>{lookupError}</p>}
             {lookupResult && <LookupResultCard lookupResult={lookupResult} />}
           </div>
 
@@ -882,7 +882,7 @@ export default function ClientDashboard() {
                 </button>
               </form>
               {otpSent && <p style={{ color: 'var(--primary)', marginBottom: '1rem', fontSize: '0.95rem' }}>Check your inbox for the login link. After you open it, return here to see your tickets.</p>}
-              {otpError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{otpError}</p>}
+              {otpError && <p style={{ color: '#FCA5A5', marginBottom: '1rem' }}>{otpError}</p>}
             </>
           ) : (
             <form onSubmit={handlePasswordAuth} className="form-grid" style={{ marginBottom: '1.5rem' }}>
@@ -903,8 +903,8 @@ export default function ClientDashboard() {
               <button type="submit" className="button submit-button w-full" disabled={pwdBusy}>
                 {pwdBusy ? 'Please wait…' : pwdMode === 'signin' ? 'Sign In' : 'Create Account'}
               </button>
-              {pwdMsg && <p style={{ color: '#6ee7b7', fontSize: '0.85rem', margin: 0 }}>{pwdMsg}</p>}
-              {pwdError && <p style={{ color: '#fca5a5', fontSize: '0.85rem', margin: 0 }}>{pwdError}</p>}
+              {pwdMsg && <p style={{ color: '#34D399', fontSize: '0.85rem', margin: 0 }}>{pwdMsg}</p>}
+              {pwdError && <p style={{ color: '#FCA5A5', fontSize: '0.85rem', margin: 0 }}>{pwdError}</p>}
             </form>
           )}
 
@@ -976,7 +976,7 @@ export default function ClientDashboard() {
                   />
                   <span>Text/SMS Updates</span>
                 </label>
-                <div className="text-xs" style={{ paddingLeft: '1.35rem', color: smsState.optedOut ? '#fca5a5' : smsState.authorized ? '#6ee7b7' : 'var(--text-muted)' }}>
+                <div className="text-xs" style={{ paddingLeft: '1.35rem', color: smsState.optedOut ? '#FCA5A5' : smsState.authorized ? '#34D399' : 'var(--text-muted)' }}>
                   {smsState.optedOut
                     ? 'Opted Out (STOP)'
                     : smsState.authorized
@@ -991,7 +991,7 @@ export default function ClientDashboard() {
       </div>
 
       <div className="portal-content">
-        {loadError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{loadError}</p>}
+        {loadError && <p style={{ color: '#FCA5A5', marginBottom: '1rem' }}>{loadError}</p>}
         {loading && tickets.length === 0 && quotes.length === 0 && (
           <div className="overview-tab animate-fade-in">
             <Skeleton style={{ width: '200px', height: '32px', marginBottom: '1.5rem' }} />
@@ -1013,8 +1013,8 @@ export default function ClientDashboard() {
             {/* ── Estimate Alert Banner ── */}
             {pendingEstimates.length > 0 && (
               <div style={{
-                background: 'linear-gradient(135deg, rgba(255,107,0,0.18), rgba(255,107,0,0.07))',
-                border: '2px solid rgba(255,107,0,0.55)',
+                background: 'linear-gradient(135deg, rgba(249, 115, 22,0.18), rgba(249, 115, 22,0.07))',
+                border: '2px solid rgba(249, 115, 22,0.55)',
                 borderRadius: '10px',
                 padding: '1.5rem',
                 marginBottom: '1.5rem',
@@ -1089,7 +1089,7 @@ export default function ClientDashboard() {
                       {ticketRequiresAuthorization(req) && (
                         <div className="accept-quote-section">
                           <div className="accept-quote-info">
-                            <p className="text-sm" style={{ color: '#fcd34d', marginBottom: '0.5rem' }}>
+                            <p className="text-sm" style={{ color: '#FB923C', marginBottom: '0.5rem' }}>
                               💰 Service authorization &amp; digital signature required.
                               {req.estimate_amount ? ` Quoted: $${req.estimate_amount}` : ''}
                             </p>
@@ -1146,19 +1146,19 @@ export default function ClientDashboard() {
                         <p className="request-date">Submitted: {new Date(q.created_at).toLocaleDateString()}</p>
                       </div>
                       {q.tech_response && (
-                        <div style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem', background: 'rgba(255,107,0,0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
+                        <div style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem', background: 'rgba(249, 115, 22,0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
                           <strong style={{ color: 'var(--primary)' }}>Tech Response:</strong> {q.tech_response.substring(0, 100)}{q.tech_response.length > 100 ? '…' : ''}
                         </div>
                       )}
                       {q.estimate_amount && (
-                        <div style={{ marginTop: '0.75rem', padding: '0.75rem 1rem', background: 'rgba(255,107,0,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ marginTop: '0.75rem', padding: '0.75rem 1rem', background: 'rgba(249, 115, 22,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>💰 Estimate: ${q.estimate_amount}</span>
                           {!q.accepted_at && q.status !== 'Authorized' && (
                             <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}>
                               <ThumbsUp size={14} /> Review &amp; Authorize
                             </button>
                           )}
-                          {q.accepted_at && <span style={{ color: '#6ee7b7', fontSize: '0.85rem' }}>✓ Authorized</span>}
+                          {q.accepted_at && <span style={{ color: '#34D399', fontSize: '0.85rem' }}>✓ Authorized</span>}
                         </div>
                       )}
                     </div>
@@ -1311,7 +1311,7 @@ export default function ClientDashboard() {
                 {needsAuth && (
                   <div className="client-auth-banner">
                     <div style={{ flex: 1, minWidth: '220px' }}>
-                      <strong style={{ color: '#ffb84d', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.25rem' }}>
+                      <strong style={{ color: '#FB923C', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.25rem' }}>
                         <AlertCircle size={17} /> Authorization &amp; Digital Signature Required
                       </strong>
                       <p className="text-xs text-muted" style={{ margin: 0, lineHeight: 1.5 }}>
@@ -1439,13 +1439,13 @@ export default function ClientDashboard() {
                         <ShieldCheck className="stat-icon" size={22} style={{ color: '#34D399' }} />
                         <div className="stat-details">
                           <h4>Balance Due</h4>
-                          <span className="stat-number" style={{ fontSize: '1.35rem', color: totals.balanceDue > 0 ? '#FF8C2B' : '#34D399' }}>
+                          <span className="stat-number" style={{ fontSize: '1.35rem', color: totals.balanceDue > 0 ? '#F97316' : '#34D399' }}>
                             ${totals.balanceDue.toFixed(2)}
                           </span>
                         </div>
                       </div>
                       <div className="stat-card glass-panel">
-                        <Calendar className="stat-icon" size={22} style={{ color: '#93C5FD' }} />
+                        <Calendar className="stat-icon" size={22} style={{ color: '#60A5FA' }} />
                         <div className="stat-details">
                           <h4>Scheduled Sessions</h4>
                           <span className="stat-number" style={{ fontSize: '1.35rem' }}>{scheduledEvents.length}</span>
@@ -1460,7 +1460,7 @@ export default function ClientDashboard() {
                         <div className="p-5 glass-panel" style={{ borderRadius: '12px', border: smsState.authorized ? '1px solid rgba(52,211,153,0.3)' : '1px solid rgba(147,197,253,0.2)' }}>
                           <div className="flex justify-between items-center flex-wrap gap-3">
                             <div>
-                              <div className="flex items-center gap-2 font-semibold text-sm" style={{ color: smsState.optedOut ? '#fca5a5' : smsState.authorized ? '#6ee7b7' : '#f8fafc' }}>
+                              <div className="flex items-center gap-2 font-semibold text-sm" style={{ color: smsState.optedOut ? '#FCA5A5' : smsState.authorized ? '#34D399' : '#F8FAFC' }}>
                                 <Smartphone size={16} />
                                 {smsState.optedOut
                                   ? 'SMS Updates Opted Out (STOP)'
@@ -1489,7 +1489,7 @@ export default function ClientDashboard() {
                     {/* Scheduled Meetings & Consults */}
                     <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
                       <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
-                        <Calendar size={20} style={{ color: '#93C5FD' }} /> Scheduled Meetings &amp; Consultations
+                        <Calendar size={20} style={{ color: '#60A5FA' }} /> Scheduled Meetings &amp; Consultations
                       </h3>
                       {scheduledEvents.length === 0 ? (
                         <p className="text-muted text-sm" style={{ margin: 0 }}>
@@ -1528,7 +1528,7 @@ export default function ClientDashboard() {
                                   {whenText || 'Scheduled'}{m.durationMinutes ? ` · ${m.durationMinutes} mins` : ''}
                                 </div>
                                 {m.location && (
-                                  <div className="text-xs mt-1" style={{ color: '#CBD5E1' }}>Location / Link: {m.location}</div>
+                                  <div className="text-xs mt-1" style={{ color: '#94A3B8' }}>Location / Link: {m.location}</div>
                                 )}
                                 {m.notes && (
                                   <div className="text-xs text-muted mt-2" style={{ whiteSpace: 'pre-wrap' }}>{m.notes}</div>
@@ -1587,7 +1587,7 @@ export default function ClientDashboard() {
                       <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
                         <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
                           <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
-                            <Key size={20} style={{ color: '#60a5fa' }} /> Ticket Credentials &amp; Accounts ({ticket.intake.credentials.length})
+                            <Key size={20} style={{ color: '#60A5FA' }} /> Ticket Credentials &amp; Accounts ({ticket.intake.credentials.length})
                           </h3>
                           <div className="flex items-center gap-2 flex-wrap">
                             <button
@@ -1647,7 +1647,7 @@ export default function ClientDashboard() {
                       <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
                         <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
                           <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
-                            <Paperclip size={20} style={{ color: '#c084fc' }} /> Ticket Files &amp; Attachments ({ticketFiles.length})
+                            <Paperclip size={20} style={{ color: '#C084FC' }} /> Ticket Files &amp; Attachments ({ticketFiles.length})
                           </h3>
                           <button
                             type="button"
@@ -1672,7 +1672,7 @@ export default function ClientDashboard() {
                                 >
                                   <Paperclip size={12} /> {docTitle}
                                   {(f.source === 'sms_inbound' || String(f.file_name || '').startsWith('sms_')) && (
-                                    <span style={{ color: '#6ee7b7', fontWeight: 700 }}>· SMS</span>
+                                    <span style={{ color: '#34D399', fontWeight: 700 }}>· SMS</span>
                                   )}
                                 </a>
                                 <a
@@ -1680,7 +1680,7 @@ export default function ClientDashboard() {
                                   download={f.file_name}
                                   target="_blank"
                                   rel="noreferrer"
-                                  style={{ color: '#fbbf24', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                                  style={{ color: '#FB923C', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
                                   title={`Download ${f.file_name}`}
                                 >
                                   <Download size={12} />
@@ -1760,13 +1760,13 @@ export default function ClientDashboard() {
                                   </div>
                                   <span className="status-badge" style={{ fontSize: '0.72rem', padding: '0.15rem 0.55rem' }}>{obj.status}</span>
                                 </div>
-                                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#f8fafc', marginTop: '0.3rem' }}>{obj.title}</div>
+                                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: '#F8FAFC', marginTop: '0.3rem' }}>{obj.title}</div>
                                 {obj.description && (
                                   <div className="text-sm text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
                                 )}
                                 <div className="text-xs text-muted mt-2 flex gap-4 flex-wrap">
-                                  <span>Handled by: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(obj.assignedTo, ticket.name)}</strong></span>
-                                  {obj.dueDate && <span>Target Date: <strong style={{ color: '#e2e8f0' }}>{obj.dueDate}</strong></span>}
+                                  <span>Handled by: <strong style={{ color: '#F8FAFC' }}>{resolveAssigneeDisplay(obj.assignedTo, ticket.name)}</strong></span>
+                                  {obj.dueDate && <span>Target Date: <strong style={{ color: '#F8FAFC' }}>{obj.dueDate}</strong></span>}
                                 </div>
                                 {(obj.steps || []).length > 0 && (
                                   <div className="obj-steps-box" style={{ marginTop: '0.65rem' }}>
@@ -1805,12 +1805,12 @@ export default function ClientDashboard() {
                                     <div className="flex justify-between items-center gap-2 flex-wrap">
                                       <div className="flex items-center gap-2">
                                         <span className="obj-code-pill res">{r.code}</span>
-                                        <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{r.name}</strong>
+                                        <strong style={{ fontSize: '0.9rem', color: '#F8FAFC' }}>{r.name}</strong>
                                       </div>
                                       <span className="res-cat-badge">{r.status}</span>
                                     </div>
                                     <div className="text-xs text-muted mt-1">
-                                      {r.category} • Responsible: <strong style={{ color: '#e2e8f0' }}>{resolveAssigneeDisplay(r.assignedTo, ticket.name)}</strong>
+                                      {r.category} • Responsible: <strong style={{ color: '#F8FAFC' }}>{resolveAssigneeDisplay(r.assignedTo, ticket.name)}</strong>
                                     </div>
                                     {r.contactOrLocation && (
                                       <div className="text-xs mt-1">
@@ -1819,7 +1819,7 @@ export default function ClientDashboard() {
                                             <ExternalLink size={11} /> {r.contactOrLocation}
                                           </a>
                                         ) : (
-                                          <span style={{ color: '#cbd5e1' }}>Where / Contact: {r.contactOrLocation}</span>
+                                          <span style={{ color: '#94A3B8' }}>Where / Contact: {r.contactOrLocation}</span>
                                         )}
                                       </div>
                                     )}
@@ -1869,7 +1869,7 @@ export default function ClientDashboard() {
                         <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
                           <ReceiptText size={20} style={{ color: 'var(--primary)' }} /> Invoice &amp; Payment Schedule
                         </h3>
-                        <strong className="px-3 py-1 rounded-full text-sm" style={{ background: ticket.invoice_status === 'Paid In Full' ? 'rgba(16,185,129,0.14)' : 'rgba(255,107,0,0.14)', color: ticket.invoice_status === 'Paid In Full' ? '#34d399' : 'var(--primary)' }}>
+                        <strong className="px-3 py-1 rounded-full text-sm" style={{ background: ticket.invoice_status === 'Paid In Full' ? 'rgba(16,185,129,0.14)' : 'rgba(249, 115, 22,0.14)', color: ticket.invoice_status === 'Paid In Full' ? '#34D399' : 'var(--primary)' }}>
                           {ticket.invoice_status || 'Estimate. Not final.'}
                         </strong>
                       </div>
@@ -1877,7 +1877,7 @@ export default function ClientDashboard() {
                       {totals.billableItems.length > 0 ? (
                         <div className="mb-4">
                           {totals.billableItems.map((item, idx) => (
-                            <div key={idx} className="flex justify-between mb-3 text-sm items-center" style={{ paddingBottom: '0.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                            <div key={idx} className="flex justify-between mb-3 text-sm items-center" style={{ paddingBottom: '0.5rem', borderBottom: '1px solid rgba(200, 194, 184, 0.12)' }}>
                               <span className="text-gray-300"><span className="text-muted mr-2">{item.qty || 1}x</span> {item.description}</span>
                               <span className="font-medium text-gray-200">{item.price || 'TBD'}</span>
                             </div>
@@ -1897,8 +1897,8 @@ export default function ClientDashboard() {
                             )}
                             {totals.totalPaid > 0 && (
                               <div className="flex justify-between items-center mt-1 text-sm">
-                                <span style={{ color: '#CBD5E1', fontWeight: 700 }}>Remaining Balance</span>
-                                <strong style={{ color: '#FF9E53' }}>${totals.balanceDue.toFixed(2)}</strong>
+                                <span style={{ color: '#94A3B8', fontWeight: 700 }}>Remaining Balance</span>
+                                <strong style={{ color: '#FB923C' }}>${totals.balanceDue.toFixed(2)}</strong>
                               </div>
                             )}
                           </div>
@@ -1912,7 +1912,7 @@ export default function ClientDashboard() {
                         <div className="client-schedule-box retainer">
                           <div className="flex justify-between items-center flex-wrap gap-2">
                             <div>
-                              <div className="text-xs font-bold" style={{ color: '#FF9E53', textTransform: 'uppercase' }}>
+                              <div className="text-xs font-bold" style={{ color: '#FB923C', textTransform: 'uppercase' }}>
                                 Retainer · {paymentSchedule.retainer.dueTiming || 'Due Immediately'}
                               </div>
                               <div className="text-sm font-semibold" style={{ color: '#F8FAFC' }}>
@@ -1920,7 +1920,7 @@ export default function ClientDashboard() {
                               </div>
                             </div>
                             <div style={{ textAlign: 'right' }}>
-                              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#FF8C2B' }}>${retainerAmount.toFixed(2)}</div>
+                              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#F97316' }}>${retainerAmount.toFixed(2)}</div>
                               <span className={`dev-badge ${paymentSchedule.retainer.paid ? 'emerald' : 'orange'}`} style={{ fontSize: '0.68rem' }}>
                                 {paymentSchedule.retainer.paid ? 'PAID' : 'DUE IMMEDIATELY'}
                               </span>
@@ -1933,7 +1933,7 @@ export default function ClientDashboard() {
                       {milestoneBreakdown.rows.length > 0 && (
                         <div className="client-schedule-box">
                           <div className="flex justify-between items-center mb-2">
-                            <strong className="text-xs" style={{ color: '#93C5FD', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                            <strong className="text-xs" style={{ color: '#60A5FA', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                               Milestone Payment Schedule
                             </strong>
                             <span className="text-xs text-muted">
@@ -1964,7 +1964,7 @@ export default function ClientDashboard() {
                       {paymentSchedule.paymentPlan.enabled && paymentSchedule.paymentPlan.schedule.length > 0 && (
                         <div className="client-schedule-box">
                           <div className="flex justify-between items-center mb-2">
-                            <strong className="text-xs" style={{ color: '#93C5FD', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                            <strong className="text-xs" style={{ color: '#60A5FA', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                               Payment Plan ({paymentSchedule.paymentPlan.frequency})
                             </strong>
                             {paymentSchedule.paymentPlan.downPayment && (
@@ -1974,7 +1974,7 @@ export default function ClientDashboard() {
                           <div className="flex flex-col gap-2">
                             {paymentSchedule.paymentPlan.schedule.map((row, idx) => (
                               <div key={row.id || idx} className="flex justify-between items-center text-xs" style={{ padding: '0.45rem 0.65rem', background: 'rgba(8,11,18,0.65)', borderRadius: '8px', border: '1px solid rgba(191,219,254,0.12)' }}>
-                                <span style={{ color: '#E2E8F0', fontWeight: 600 }}>Installment #{row.number || idx + 1} · Due {row.dueDate || 'TBD'}</span>
+                                <span style={{ color: '#F8FAFC', fontWeight: 600 }}>Installment #{row.number || idx + 1} · Due {row.dueDate || 'TBD'}</span>
                                 <div className="flex items-center gap-2">
                                   <span className={`dev-badge ${row.status === 'Paid' ? 'emerald' : row.status === 'Due Now' ? 'orange' : 'blue'}`} style={{ fontSize: '0.68rem' }}>
                                     {row.status || 'Pending'}
@@ -2098,18 +2098,18 @@ export default function ClientDashboard() {
                       {q.preferred_contact && <div><span className="text-muted">Contact Via:</span> {q.preferred_contact}</div>}
                     </div>
                     {q.estimate_amount && (
-                      <div style={{ padding: '0.75rem 1rem', background: 'rgba(255,107,0,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                      <div style={{ padding: '0.75rem 1rem', background: 'rgba(249, 115, 22,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
                         <span style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '1.05rem' }}>💰 Estimate: ${q.estimate_amount}</span>
                         {!q.accepted_at && q.status !== 'Authorized' && (
                           <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} disabled={acceptingQuote === q.id} style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}>
                             <ThumbsUp size={14} /> {acceptingQuote === q.id ? '...' : 'Authorize'}
                           </button>
                         )}
-                        {q.accepted_at && <span style={{ color: '#6ee7b7', fontSize: '0.85rem' }}>✓ Authorized</span>}
+                        {q.accepted_at && <span style={{ color: '#34D399', fontSize: '0.85rem' }}>✓ Authorized</span>}
                       </div>
                     )}
                     {q.tech_response && (
-                      <div style={{ padding: '0.75rem', background: 'rgba(255,107,0,0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
+                      <div style={{ padding: '0.75rem', background: 'rgba(249, 115, 22,0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
                         <strong style={{ color: 'var(--primary)' }}>Tech Response:</strong>
                         <p style={{ marginTop: '0.25rem' }}>{q.tech_response.substring(0, 150)}{q.tech_response.length > 150 ? '…' : ''}</p>
                       </div>
@@ -2152,7 +2152,7 @@ export default function ClientDashboard() {
                   const quoteObjs = getTicketObjectives(q).filter((o) => o.clientVisible !== false);
                   if (quoteObjs.length === 0) return null;
                   return (
-                    <div style={{ padding: '1rem', background: 'rgba(255,107,0,0.06)', border: '1px solid rgba(255,107,0,0.2)', borderRadius: '8px', marginBottom: '1.5rem' }}>
+                    <div style={{ padding: '1rem', background: 'rgba(249, 115, 22,0.06)', border: '1px solid rgba(249, 115, 22,0.2)', borderRadius: '8px', marginBottom: '1.5rem' }}>
                       <strong style={{ color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.65rem' }}>
                         <Target size={16} /> Your Goals &amp; Objectives
                       </strong>
@@ -2165,7 +2165,7 @@ export default function ClientDashboard() {
                                 {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
                               </span>
                             </div>
-                            <div style={{ fontWeight: 600, color: '#f8fafc' }}>{obj.title}</div>
+                            <div style={{ fontWeight: 600, color: '#F8FAFC' }}>{obj.title}</div>
                             {obj.description && <div className="text-xs text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>}
                           </div>
                         ))}
@@ -2189,7 +2189,7 @@ export default function ClientDashboard() {
                     .trim();
                   if (!cleanedDesc) return null;
                   return (
-                    <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', marginBottom: '1.5rem' }}>
+                    <div style={{ padding: '1rem', background: 'rgba(200, 194, 184, 0.12)', borderRadius: '8px', marginBottom: '1.5rem' }}>
                       <strong className="text-muted" style={{ display: 'block', marginBottom: '0.5rem' }}>Description</strong>
                       <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{cleanedDesc}</p>
                     </div>
@@ -2198,7 +2198,7 @@ export default function ClientDashboard() {
 
                 {/* Tech Response */}
                 {q.tech_response && (
-                  <div style={{ padding: '1rem', background: 'rgba(255,107,0,0.08)', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid rgba(255,107,0,0.15)' }}>
+                  <div style={{ padding: '1rem', background: 'rgba(249, 115, 22,0.08)', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid rgba(249, 115, 22,0.15)' }}>
                     <strong style={{ color: 'var(--primary)', display: 'block', marginBottom: '0.5rem' }}>Tech Response</strong>
                     <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{q.tech_response}</p>
                   </div>
@@ -2208,8 +2208,8 @@ export default function ClientDashboard() {
                 {q.estimate_amount && (
                   <div style={{
                     padding: '1.5rem',
-                    background: 'linear-gradient(135deg, rgba(255,107,0,0.1), rgba(255,107,0,0.03))',
-                    border: '1px solid rgba(255,107,0,0.25)',
+                    background: 'linear-gradient(135deg, rgba(249, 115, 22,0.1), rgba(249, 115, 22,0.03))',
+                    border: '1px solid rgba(249, 115, 22,0.25)',
                     borderRadius: '12px',
                     marginBottom: '1.5rem',
                   }}>
@@ -2218,7 +2218,7 @@ export default function ClientDashboard() {
                       <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>${q.estimate_amount}</span>
                     </div>
                     {q.accepted_at ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#6ee7b7', fontWeight: 600 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#34D399', fontWeight: 600 }}>
                         <CheckCircle size={18} /> Service authorized on {new Date(q.accepted_at).toLocaleDateString()}
                       </div>
                     ) : q.status !== 'Authorized' ? (
@@ -2230,7 +2230,7 @@ export default function ClientDashboard() {
                         Review &amp; Digitally Authorize Service
                       </button>
                     ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#6ee7b7', fontWeight: 600 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#34D399', fontWeight: 600 }}>
                         <CheckCircle size={18} /> Authorized
                       </div>
                     )}
@@ -2272,7 +2272,7 @@ export default function ClientDashboard() {
                                   {CLIENT_TIER_DISPLAY[obj.tier] || obj.tier}
                                 </span>
                               </div>
-                              <div style={{ fontWeight: 600, color: '#f8fafc' }}>{obj.title}</div>
+                              <div style={{ fontWeight: 600, color: '#F8FAFC' }}>{obj.title}</div>
                               {obj.description && <div className="text-xs text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>}
                             </div>
                           ))}
@@ -2329,13 +2329,13 @@ export default function ClientDashboard() {
             </div>
 
             {profileSaveMsg && (
-              <div style={{ padding: '0.75rem 1rem', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '8px', color: '#6ee7b7', marginBottom: '1rem', fontSize: '0.88rem' }}>
+              <div style={{ padding: '0.75rem 1rem', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '8px', color: '#34D399', marginBottom: '1rem', fontSize: '0.88rem' }}>
                 ✓ {profileSaveMsg}
               </div>
             )}
 
             {!user?.email ? (
-              <div style={{ padding: '1.5rem', background: 'rgba(255, 107, 0, 0.08)', border: '1px solid rgba(255, 107, 0, 0.25)', borderRadius: '10px' }}>
+              <div style={{ padding: '1.5rem', background: 'rgba(249, 115, 22, 0.08)', border: '1px solid rgba(249, 115, 22, 0.25)', borderRadius: '10px' }}>
                 <h3 style={{ color: 'var(--primary)', marginBottom: '0.5rem' }}>Register / Sign In to Save Your Profile</h3>
                 <p className="text-muted text-sm" style={{ marginBottom: '1rem' }}>
                   You are currently viewing tickets without signing in. Sign in with a magic link to save your devices, line details, and profile across all future tickets and requests.
@@ -2374,7 +2374,7 @@ export default function ClientDashboard() {
                       <div>
                         <span className="text-muted block text-xs">SMS / Text Updates</span>
                         <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                          <strong style={{ color: clientProfile?.sms_authorized ? '#6ee7b7' : '#cbd5e1' }}>
+                          <strong style={{ color: clientProfile?.sms_authorized ? '#34D399' : '#94A3B8' }}>
                             {clientProfile?.sms_authorized ? `Authorized (${clientProfile.sms_phone_e164 || profileForm.phone || 'Active'})` : 'Not Authorized'}
                           </strong>
                           <button type="button" className="slog-mini-btn" onClick={() => setShowSmsConsentModal(true)}>
@@ -2609,7 +2609,7 @@ export default function ClientDashboard() {
                             />
                           </div>
                         ) : (
-                          <div key={ai} className="dev-spec-grid" style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px dashed rgba(255,255,255,0.08)' }}>
+                          <div key={ai} className="dev-spec-grid" style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px dashed rgba(200, 194, 184, 0.12)' }}>
                             <input
                               type="text"
                               className="form-input text-xs"

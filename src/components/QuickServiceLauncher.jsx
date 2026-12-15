@@ -133,12 +133,6 @@ export default function QuickServiceLauncher() {
           className={`qsl-drawer acrylic-panel ${open ? 'open' : 'closed'}`}
           aria-hidden={!open}
         >
-          {/* Subtle Optical Corner Glint */}
-          <div className="lens-flare qsl-flare">
-            <div className="lens-flare-streak" />
-            <div className="lens-flare-core" />
-          </div>
-
           <div className="qsl-drawer-header">
             <div className="qsl-drawer-brand">
               <img src="/logo.png" alt="6th Sense" className="qsl-drawer-logo" />

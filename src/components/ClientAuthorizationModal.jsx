@@ -331,8 +331,8 @@ export default function ClientAuthorizationModal({
                 {isTechAssisted ? 'In-Person Client Authorization' : 'Digital Authorization'}
               </span>
             </div>
-            <h3 id="auth-modal-title" style={{ margin: 0, fontSize: '1.25rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <ShieldCheck size={20} style={{ color: '#34d399' }} />
+            <h3 id="auth-modal-title" style={{ margin: 0, fontSize: '1.25rem', color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <ShieldCheck size={20} style={{ color: '#34D399' }} />
               {completedResult ? 'Authorization Complete — Signed Copies Ready' : 'Review & Authorize Service'}
             </h3>
             <p className="text-xs text-muted" style={{ margin: '0.25rem 0 0 0' }}>
@@ -354,13 +354,13 @@ export default function ClientAuthorizationModal({
         {completedResult ? (
           <div className="auth-modal-body">
             <div className="auth-docs-strip" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.55rem' }}>
-              <div className="flex items-center gap-2 font-bold text-sm" style={{ color: '#6ee7b7' }}>
+              <div className="flex items-center gap-2 font-bold text-sm" style={{ color: '#34D399' }}>
                 <CheckCircle size={17} />
                 Service Authorized &amp; Digitally Signed by {completedResult.authorization?.signedBy || signedBy}
               </div>
               <div className="text-xs text-muted">
                 Authorization Ref:{' '}
-                <strong style={{ color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                <strong style={{ color: '#F8FAFC', fontFamily: 'var(--font-mono)' }}>
                   {completedResult.authorization?.authorizationId || 'CONFIRMED'}
                 </strong>
               </div>
@@ -405,14 +405,14 @@ export default function ClientAuthorizationModal({
                 </div>
               </div>
               {postEmailStatus && (
-                <div className="text-xs" style={{ color: postEmailStatus.startsWith('✔') ? '#6ee7b7' : '#fca5a5', marginTop: '0.35rem' }}>
+                <div className="text-xs" style={{ color: postEmailStatus.startsWith('✔') ? '#34D399' : '#FCA5A5', marginTop: '0.35rem' }}>
                   {postEmailStatus}
                 </div>
               )}
               {isTechAssisted && getTicketSmsConsent(completedResult.ticket).authorized && (
                 <div style={{ marginTop: '0.65rem', paddingTop: '0.65rem', borderTop: '1px dashed rgba(191,219,254,0.16)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <span className="text-xs text-muted">
-                    <Smartphone size={12} style={{ verticalAlign: 'middle', marginRight: '0.3rem', color: '#6ee7b7' }} />
+                    <Smartphone size={12} style={{ verticalAlign: 'middle', marginRight: '0.3rem', color: '#34D399' }} />
                     SMS Authorized ({getTicketSmsConsent(completedResult.ticket).phoneDisplay})
                   </span>
                   <button
@@ -480,7 +480,7 @@ export default function ClientAuthorizationModal({
 
               <div className="auth-summary-panel">
                 <div className="auth-panel-title">
-                  <Target size={14} style={{ color: '#60a5fa' }} /> Signed Full Action Plan &amp; Guide
+                  <Target size={14} style={{ color: '#60A5FA' }} /> Signed Full Action Plan &amp; Guide
                 </div>
                 <p className="text-xs text-muted" style={{ margin: '0 0 0.75rem 0' }}>
                   Includes objectives, step-by-step instructions, required resources, and both signatures.
@@ -524,7 +524,7 @@ export default function ClientAuthorizationModal({
         <form onSubmit={handleSubmit} className="auth-modal-body">
           {isTechAssisted && (
             <div className="auth-assisted-banner">
-              <PenTool size={16} style={{ color: '#60a5fa', flexShrink: 0, marginTop: '2px' }} />
+              <PenTool size={16} style={{ color: '#60A5FA', flexShrink: 0, marginTop: '2px' }} />
               <div>
                 <strong>In-Person / Direct Screen Signing Mode:</strong> The client can review the scope and sign
                 directly on this screen without creating or logging into a Client Portal account.
@@ -580,7 +580,7 @@ export default function ClientAuthorizationModal({
 
             <div className="auth-summary-panel">
               <div className="auth-panel-title">
-                <Target size={14} style={{ color: '#60a5fa' }} /> Action Plan &amp; Guide Scope
+                <Target size={14} style={{ color: '#60A5FA' }} /> Action Plan &amp; Guide Scope
               </div>
               {visibleObjectives.length > 0 ? (
                 <ul className="auth-obj-list">
@@ -602,7 +602,7 @@ export default function ClientAuthorizationModal({
                 </p>
               )}
               {resources.length > 0 && (
-                <div className="text-xs" style={{ color: '#93c5fd', marginTop: '0.35rem' }}>
+                <div className="text-xs" style={{ color: '#60A5FA', marginTop: '0.35rem' }}>
                   {resources.length} required resource{resources.length === 1 ? '' : 's'} tracked in Action Plan.
                 </div>
               )}
@@ -625,7 +625,7 @@ export default function ClientAuthorizationModal({
 
           {/* Documents Digitally Signed Strip */}
           <div className="auth-docs-strip">
-            <span className="text-xs font-bold" style={{ color: '#6ee7b7' }}>
+            <span className="text-xs font-bold" style={{ color: '#34D399' }}>
               <FileCheck size={13} style={{ verticalAlign: 'middle', marginRight: '0.35rem' }} />
               Signing this authorization automatically updates:
             </span>
@@ -745,7 +745,7 @@ export default function ClientAuthorizationModal({
 
           {/* Post-Signing Email Delivery Options */}
           <div className="auth-consent-box" style={{ background: 'rgba(37, 99, 235, 0.08)', borderColor: 'rgba(96, 165, 250, 0.25)' }}>
-            <div className="text-xs font-bold" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <div className="text-xs font-bold" style={{ color: '#60A5FA', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <Mail size={13} /> Post-Signing Signed Copies (Archived to Files, Event Log &amp; Client Portal)
             </div>
             <label className="auth-consent-row">
@@ -774,7 +774,7 @@ export default function ClientAuthorizationModal({
 
           {/* Optional SMS/MMS Authorization */}
           <div className="auth-consent-box" style={{ background: 'rgba(16, 185, 129, 0.06)', borderColor: 'rgba(52, 211, 153, 0.25)' }}>
-            <div className="text-xs font-bold" style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <div className="text-xs font-bold" style={{ color: '#34D399', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <Smartphone size={13} /> Optional: SMS &amp; MMS Ticket Updates
             </div>
             <label className="auth-consent-row">
@@ -832,7 +832,7 @@ export default function ClientAuthorizationModal({
           </div>
 
           {errorMsg && (
-            <div className="text-xs" style={{ color: '#fca5a5', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.12)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.3)' }}>
+            <div className="text-xs" style={{ color: '#FCA5A5', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.12)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.3)' }}>
               {errorMsg}
             </div>
           )}

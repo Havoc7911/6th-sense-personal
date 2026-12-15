@@ -253,7 +253,7 @@ export default function GeminiAssistantPanel({
       <div className="tech-header mb-4">
         <div>
           <h2 className="flex items-center gap-2">
-            <Sparkles size={24} style={{ color: '#60a5fa' }} /> Google Gemini AI &amp; Connectors
+            <Sparkles size={24} style={{ color: '#60A5FA' }} /> Google Gemini AI &amp; Connectors
           </h2>
           <p className="text-muted text-sm">
             Let Google Gemini access &amp; manage tickets, info requests, clients, devices, meetings, service logs, objectives, resources, and files.
@@ -400,7 +400,7 @@ export default function GeminiAssistantPanel({
               </button>
             </div>
             {healthError && (
-              <div className="text-xs mb-3" style={{ color: '#fca5a5' }}>{healthError}</div>
+              <div className="text-xs mb-3" style={{ color: '#FCA5A5' }}>{healthError}</div>
             )}
             {health && (
               <div className="flex flex-wrap gap-2">

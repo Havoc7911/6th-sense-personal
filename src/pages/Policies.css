@@ -1,4 +1,4 @@
-/* Policies.css — Clean 2-Column Satin Grid */
+/* Policies.css — Clean 2-Column Dark Studio Grid */
 .policies-page {
   padding-top: 2.5rem;
   padding-bottom: 3rem;
@@ -13,14 +13,15 @@
   display: inline-block;
   font-family: var(--font-mono);
   font-size: 0.72rem;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #93C5FD;
+  color: var(--ice-cyan);
   margin-bottom: 0.5rem;
 }
 
 .policies-subtitle {
-  color: var(--text-muted);
+  color: var(--muted-slate);
   max-width: 600px;
   margin: 0 auto;
 }
@@ -43,11 +44,11 @@
 }
 
 .policy-card-amber {
-  border-top: 3px solid #F59E0B;
+  border-top: 3px solid var(--warm-amber);
 }
 
 .policy-card-red {
-  border-top: 3px solid #EF4444;
+  border-top: 3px solid var(--status-danger);
 }
 
 .policy-heading {
@@ -56,37 +57,37 @@
   gap: 0.6rem;
   font-size: 1.2rem;
   margin-bottom: 1rem;
-  color: var(--text-main);
+  color: var(--crisp-frost);
 }
 
 .policy-heading-amber {
-  color: #FCD34D;
+  color: var(--warm-amber-bright);
 }
 
 .policy-heading-blue {
-  color: #BFDBFE;
+  color: var(--ice-cyan);
 }
 
 .policy-heading-red {
-  color: #FCA5A5;
+  color: var(--status-danger-soft);
 }
 
 .policy-copy {
   line-height: 1.7;
-  color: var(--text-main);
+  color: var(--soft-frost);
   margin-bottom: 1rem;
 }
 
 .policy-copy.muted {
-  color: var(--text-muted);
+  color: var(--muted-slate);
   margin-bottom: 1.5rem;
 }
 
 .policy-highlight-box {
   padding: 1rem 1.15rem;
   border-radius: 10px;
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.25);
+  background: rgba(249, 115, 22, 0.1);
+  border: 1px solid rgba(249, 115, 22, 0.3);
 }
 
 .policy-highlight-box p {
@@ -109,12 +110,12 @@
   display: flex;
   gap: 0.7rem;
   align-items: flex-start;
-  color: var(--text-muted);
+  color: var(--muted-slate);
   line-height: 1.55;
 }
 
 .policy-list strong {
-  color: var(--text-main);
+  color: var(--crisp-frost);
 }
 
 .policy-bullet {
@@ -123,11 +124,11 @@
 }
 
 .policy-bullet-blue {
-  color: #93C5FD;
+  color: var(--ice-cyan);
 }
 
 .policy-bullet-red {
-  color: #EF4444;
+  color: var(--status-danger);
 }
 
 .policy-cta {

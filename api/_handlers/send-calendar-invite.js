@@ -44,26 +44,26 @@ export default async function handler(req, res) {
     const subject = `[6th Sense${ticketCode ? ` · ${ticketCode}` : ''}] ${eventType} (${meetingStatus}): ${eventTitle}`;
 
     const html = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#080B12; color:#E2E8F0; padding:28px; border-radius:12px;">
-        <div style="max-width:600px; margin:0 auto; background:#0D1320; border:1px solid rgba(191,219,254,0.18); border-radius:12px; padding:24px;">
-          <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.12em; color:#FF8C2B; font-weight:700;">
-            6th Sense · ${escapeHtml(eventType)} ${escapeHtml(meetingStatus)}
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', 'Segoe UI', Roboto, sans-serif; background:#F4F2EE; color:#1E242B; padding:28px; border-radius:12px;">
+        <div style="max-width:600px; margin:0 auto; background:#FFFFFF; border:1px solid #C8C2B8; border-top:3px solid #F97316; border-radius:12px; padding:24px;">
+          <div style="font-size:11px; font-family:'IBM Plex Mono', monospace; text-transform:uppercase; letter-spacing:0.1em; color:#2563EB; font-weight:700;">
+            6th Sense Personal · ${escapeHtml(eventType)} ${escapeHtml(meetingStatus)}
           </div>
-          <h2 style="margin:8px 0 12px; color:#FFFFFF; font-size:20px;">${escapeHtml(eventTitle)}</h2>
-          <p style="margin:0 0 16px; color:#CBD5E1; font-size:14px;">
-            Hello ${escapeHtml(clientName || 'Client')}, your ${escapeHtml(eventType.toLowerCase())} has been logged with status <strong>${escapeHtml(meetingStatus)}</strong>.
+          <h2 style="margin:8px 0 12px; color:#1E242B; font-size:20px;">${escapeHtml(eventTitle)}</h2>
+          <p style="margin:0 0 16px; color:#5B6470; font-size:14px;">
+            Hello ${escapeHtml(clientName || 'Client')}, your ${escapeHtml(eventType.toLowerCase())} has been logged with status <strong style="color:#1E242B;">${escapeHtml(meetingStatus)}</strong>.
           </p>
-          <div style="background:#080B12; border:1px solid rgba(191,219,254,0.14); border-radius:10px; padding:14px 16px; margin-bottom:16px; font-size:13px;">
-            <div style="margin-bottom:6px;"><strong style="color:#93C5FD;">When:</strong> ${escapeHtml(scheduledDisplay || 'Scheduled')} (${escapeHtml(durationMinutes)} mins)</div>
-            ${location ? `<div style="margin-bottom:6px;"><strong style="color:#93C5FD;">Location / Link:</strong> ${escapeHtml(location)}</div>` : ''}
-            ${ticketCode ? `<div style="margin-bottom:6px;"><strong style="color:#93C5FD;">Ticket:</strong> ${escapeHtml(ticketCode)}</div>` : ''}
-            ${notes ? `<div style="margin-top:8px; color:#94A3B8; white-space:pre-wrap;">${escapeHtml(notes)}</div>` : ''}
+          <div style="background:#F8F6F2; border:1px solid #C8C2B8; border-radius:10px; padding:14px 16px; margin-bottom:16px; font-size:13px; color:#1E242B;">
+            <div style="margin-bottom:6px;"><strong style="color:#2563EB;">When:</strong> ${escapeHtml(scheduledDisplay || 'Scheduled')} (${escapeHtml(durationMinutes)} mins)</div>
+            ${location ? `<div style="margin-bottom:6px;"><strong style="color:#2563EB;">Location / Link:</strong> ${escapeHtml(location)}</div>` : ''}
+            ${ticketCode ? `<div style="margin-bottom:6px;"><strong style="color:#2563EB;">Ticket:</strong> ${escapeHtml(ticketCode)}</div>` : ''}
+            ${notes ? `<div style="margin-top:8px; color:#5B6470; white-space:pre-wrap;">${escapeHtml(notes)}</div>` : ''}
           </div>
           <div style="margin-top:18px;">
             ${googleCalendarUrl ? `<a href="${escapeHtml(googleCalendarUrl)}" style="display:inline-block; background:#2563EB; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px; margin-right:10px;">Add to Google Calendar</a>` : ''}
-            ${portalUrl ? `<a href="${escapeHtml(portalUrl)}" style="display:inline-block; background:#FF6B00; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px;">Open Client Portal</a>` : ''}
+            ${portalUrl ? `<a href="${escapeHtml(portalUrl)}" style="display:inline-block; background:#1E242B; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px;">Open Client Portal</a>` : ''}
           </div>
-          <p style="margin:18px 0 0; font-size:11px; color:#64748B;">
+          <p style="margin:18px 0 0; font-size:11px; color:#5B6470;">
             An .ics calendar attachment is included with this email when supported by your mail provider.
           </p>
         </div>

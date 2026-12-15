@@ -96,29 +96,29 @@ export default async function handler(req, res) {
       : 'Recorded';
 
     const html = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#080B12; color:#E2E8F0; padding:28px; border-radius:12px;">
-        <div style="max-width:620px; margin:0 auto; background:#0D1320; border:1px solid rgba(191,219,254,0.18); border-radius:12px; padding:24px;">
-          <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.12em; color:#34D399; font-weight:700;">
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', 'Segoe UI', Roboto, sans-serif; background:#F4F2EE; color:#1E242B; padding:28px; border-radius:12px;">
+        <div style="max-width:620px; margin:0 auto; background:#FFFFFF; border:1px solid #C8C2B8; border-top:3px solid #F97316; border-radius:12px; padding:24px;">
+          <div style="font-size:11px; font-family:'IBM Plex Mono', monospace; text-transform:uppercase; letter-spacing:0.1em; color:#047857; font-weight:700;">
             6th Sense Personal · Signed Authorization Copies
           </div>
-          <h2 style="margin:8px 0 12px; color:#FFFFFF; font-size:20px;">
+          <h2 style="margin:8px 0 12px; color:#1E242B; font-size:20px;">
             Your Signed Service Document${documentsSent.length > 1 ? 's' : ''}
           </h2>
-          <p style="margin:0 0 16px; color:#CBD5E1; font-size:14px;">
-            Hello ${escapeHtml(clientName || 'Client')}, attached ${documentsSent.length > 1 ? 'are your signed copies' : 'is your signed copy'} for ${ticketCode ? `ticket <strong>${escapeHtml(ticketCode)}</strong>` : 'your service'}.
+          <p style="margin:0 0 16px; color:#5B6470; font-size:14px;">
+            Hello ${escapeHtml(clientName || 'Client')}, attached ${documentsSent.length > 1 ? 'are your signed copies' : 'is your signed copy'} for ${ticketCode ? `ticket <strong style="color:#1E242B;">${escapeHtml(ticketCode)}</strong>` : 'your service'}.
           </p>
-          <div style="background:#080B12; border:1px solid rgba(52,211,153,0.3); border-radius:10px; padding:14px 16px; margin-bottom:16px; font-size:13px;">
-            <div style="margin-bottom:6px;"><strong style="color:#6EE7B7;">Signed By:</strong> ${escapeHtml(signedBy || clientName || 'Client')}</div>
-            <div style="margin-bottom:6px;"><strong style="color:#6EE7B7;">Signed At:</strong> ${escapeHtml(signedDateText)}</div>
-            ${authorizationId ? `<div style="margin-bottom:6px;"><strong style="color:#6EE7B7;">Authorization Ref:</strong> <span style="font-family:monospace;">${escapeHtml(authorizationId)}</span></div>` : ''}
-            <div><strong style="color:#6EE7B7;">Included:</strong> ${escapeHtml(documentsSent.join(', '))}</div>
+          <div style="background:#F8F6F2; border:1px solid rgba(5,150,105,0.3); border-radius:10px; padding:14px 16px; margin-bottom:16px; font-size:13px; color:#1E242B;">
+            <div style="margin-bottom:6px;"><strong style="color:#047857;">Signed By:</strong> ${escapeHtml(signedBy || clientName || 'Client')}</div>
+            <div style="margin-bottom:6px;"><strong style="color:#047857;">Signed At:</strong> ${escapeHtml(signedDateText)}</div>
+            ${authorizationId ? `<div style="margin-bottom:6px;"><strong style="color:#047857;">Authorization Ref:</strong> <span style="font-family:'IBM Plex Mono', monospace;">${escapeHtml(authorizationId)}</span></div>` : ''}
+            <div><strong style="color:#047857;">Included:</strong> ${escapeHtml(documentsSent.join(', '))}</div>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:16px;">
             ${invoiceFileUrl && sendInvoice ? `<a href="${escapeHtml(invoiceFileUrl)}" style="display:inline-block; background:#2563EB; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px; margin-right:8px;">View Signed Invoice</a>` : ''}
             ${actionPlanFileUrl && sendActionPlan ? `<a href="${escapeHtml(actionPlanFileUrl)}" style="display:inline-block; background:#059669; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px; margin-right:8px;">View Signed Action Plan</a>` : ''}
-            ${portalUrl ? `<a href="${escapeHtml(portalUrl)}" style="display:inline-block; background:#FF6B00; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px;">Open Client Portal</a>` : ''}
+            ${portalUrl ? `<a href="${escapeHtml(portalUrl)}" style="display:inline-block; background:#1E242B; color:#FFFFFF; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600; font-size:13px;">Open Client Portal</a>` : ''}
           </div>
-          <p style="margin:18px 0 0; font-size:11px; color:#64748B;">
+          <p style="margin:18px 0 0; font-size:11px; color:#5B6470;">
             The signed HTML document${attachments.length > 1 ? 's are' : ' is'} attached directly to this email for offline viewing and printing.
           </p>
         </div>

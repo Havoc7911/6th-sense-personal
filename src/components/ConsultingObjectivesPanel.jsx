@@ -698,7 +698,7 @@ export default function ConsultingObjectivesPanel({
         <div className="flex justify-between items-center flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Target size={18} style={{ color: 'var(--primary)' }} />
-            <span style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>
+            <span style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.95rem' }}>
               Objectives &amp; Required Resources Planner
             </span>
             <span className="text-xs text-muted">
@@ -757,7 +757,7 @@ export default function ConsultingObjectivesPanel({
           >
             <div className="obj-card-top">
               <div className="obj-badges-row">
-                {isChild && <CornerDownRight size={14} style={{ color: '#60a5fa' }} />}
+                {isChild && <CornerDownRight size={14} style={{ color: '#60A5FA' }} />}
                 <span className="obj-code-pill">{obj.code}</span>
                 <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>
                   {obj.tier}
@@ -897,7 +897,7 @@ export default function ConsultingObjectivesPanel({
             {objCalCheck && objCalCheck.objId === obj.id && (
               <div className="cal-result-wrap animate-fade-in">
                 {objCalCheck.error ? (
-                  <div className="text-xs" style={{ color: '#fca5a5' }}>{objCalCheck.error}</div>
+                  <div className="text-xs" style={{ color: '#FCA5A5' }}>{objCalCheck.error}</div>
                 ) : (
                   <div className="cal-provider-pills">
                     {Object.entries(objCalCheck.providers || {}).map(([k, info]) => (
@@ -1313,7 +1313,7 @@ export default function ConsultingObjectivesPanel({
 
           {(generatedGuide.suggestedObjectives || []).length > 0 && (
             <div className="mb-3">
-              <div className="text-xs font-bold mb-1" style={{ color: '#fcd34d' }}>
+              <div className="text-xs font-bold mb-1" style={{ color: '#FB923C' }}>
                 Suggested Supporting Objectives:
               </div>
               {generatedGuide.suggestedObjectives.map((so, idx) => (
@@ -1356,7 +1356,7 @@ export default function ConsultingObjectivesPanel({
           <div className="flex flex-col gap-2">
             {(generatedGuide.objectiveSteps || []).map((os) => (
               <div key={os.objectiveId} className="guide-obj-block">
-                <div className="text-xs font-bold mb-1" style={{ color: '#f8fafc' }}>
+                <div className="text-xs font-bold mb-1" style={{ color: '#F8FAFC' }}>
                   {os.objectiveCode}: Proposed Steps
                 </div>
                 {(os.steps || []).map((st, idx) => {

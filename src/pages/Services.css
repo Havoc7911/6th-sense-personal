@@ -1,4 +1,4 @@
-/* Services.css — Scannable Satin Cards + Cobalt Filter Pills */
+/* Services.css — Dark Studio Flat-Rate Menu + Command Blue Filter Pills */
 .services-top-bar {
   display: flex;
   flex-wrap: wrap;
@@ -12,20 +12,23 @@
   display: block;
   font-family: var(--font-mono);
   font-size: 0.72rem;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #93C5FD;
+  color: var(--ice-cyan);
   margin-bottom: 0.35rem;
 }
 
 .services-page-title {
   font-size: 2.2rem;
+  font-weight: 800;
   margin-bottom: 0.35rem;
+  color: var(--crisp-frost);
 }
 
 .services-subtitle {
   font-size: 1rem;
-  color: var(--text-muted);
+  color: var(--muted-slate);
   margin: 0;
 }
 
@@ -40,12 +43,12 @@
   left: 0.9rem;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-muted);
+  color: var(--muted-slate);
   pointer-events: none;
 }
 
-.services-search-input {
-  padding-left: 2.4rem;
+.services-search-wrap .services-search-input {
+  padding-left: 2.65rem;
   font-size: 0.875rem;
 }
 
@@ -61,24 +64,29 @@
   padding: 0.45rem 0.95rem;
   border-radius: 9999px;
   font-size: 0.8rem;
-  font-weight: 500;
-  background: #0E1526;
-  color: var(--text-muted);
-  border: 1px solid rgba(191, 219, 254, 0.16);
+  font-weight: 600;
+  background: rgba(22, 32, 48, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--muted-slate);
+  border: 1px solid rgba(226, 232, 240, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .services-pill:hover {
-  color: var(--text-main);
-  border-color: rgba(191, 219, 254, 0.36);
+  color: var(--crisp-frost);
+  border-color: var(--sky-blue);
+  box-shadow: 0 0 18px -4px rgba(125, 211, 252, 0.48);
+  transform: translateY(-1px);
 }
 
 .services-pill.active {
-  background: var(--cobalt);
-  color: #ffffff;
-  border-color: rgba(147, 197, 253, 0.6);
-  box-shadow: 0 0 18px rgba(37, 99, 235, 0.4);
+  background: var(--command-blue);
+  color: #FFFFFF;
+  border-color: var(--ice-cyan);
+  box-shadow: 0 6px 18px -4px rgba(59, 130, 246, 0.45);
 }
 
 /* Category Sections */
@@ -95,7 +103,7 @@
   justify-content: space-between;
   padding-bottom: 0.65rem;
   margin-bottom: 1rem;
-  border-bottom: 1px solid rgba(191, 219, 254, 0.16);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .services-cat-title {
@@ -106,22 +114,22 @@
 
 .services-cat-title h2 {
   font-family: var(--font-display);
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: #BFDBFE;
+  letter-spacing: 0.08em;
+  color: var(--soft-frost);
   margin: 0;
 }
 
 .category-icon {
-  color: #93C5FD;
+  color: var(--ice-cyan);
 }
 
 .unit-count {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--text-dim);
+  color: var(--muted-slate);
 }
 
 .services-cards-grid {
@@ -136,6 +144,11 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 0.85rem;
+  transition: transform 0.2s ease, box-shadow 0.24s ease, background-image 0.24s ease;
+}
+
+.service-grid-card:hover {
+  transform: translateY(-3px);
 }
 
 .service-grid-card-top {
@@ -149,25 +162,25 @@
   font-size: 1rem;
   font-weight: 700;
   margin: 0;
-  color: var(--text-main);
+  color: var(--crisp-frost);
   transition: color 0.2s ease;
 }
 
 .service-grid-card:hover .service-grid-card-top h3 {
-  color: var(--primary-hover);
+  color: var(--ice-cyan);
 }
 
 .service-price {
   font-family: var(--font-mono);
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   font-weight: 700;
-  color: var(--primary);
+  color: var(--warm-amber-bright);
   white-space: nowrap;
 }
 
 .service-detail {
-  font-size: 0.83rem;
-  color: var(--text-muted);
+  font-size: 0.84rem;
+  color: var(--muted-slate);
   line-height: 1.55;
   margin: 0;
 }
@@ -177,10 +190,11 @@
   align-items: center;
   justify-content: space-between;
   padding-top: 0.75rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.1);
+  border-top: 1px solid rgba(200, 194, 184, 0.14);
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: #93C5FD;
+  font-weight: 500;
+  color: var(--ice-cyan);
 }
 
 .service-arrow {
@@ -203,6 +217,7 @@
 /* Bottom CTA */
 .services-cta {
   padding: 3rem 2rem;
+  border-top: 3px solid var(--warm-amber);
 }
 
 .services-cta h2 {
@@ -211,6 +226,6 @@
 }
 
 .services-cta p {
-  color: var(--text-muted);
+  color: var(--muted-slate);
   margin-bottom: 1.5rem;
 }

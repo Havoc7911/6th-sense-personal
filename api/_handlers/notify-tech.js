@@ -37,20 +37,24 @@ export default async function handler(req, res) {
     if (resendApiKey) {
       try {
         const emailHtml = `
-          <div style="font-family: Arial, sans-serif; background: #0f172a; color: #f8fafc; padding: 24px; border-radius: 8px;">
-            <h2 style="color: #ff6b00; margin-top: 0;">6th Sense Personal - Tech Alert</h2>
-            <div style="background: rgba(255, 107, 0, 0.1); border-left: 4px solid #ff6b00; padding: 12px 16px; margin: 16px 0;">
-              <strong style="font-size: 16px; color: #fff;">${eventTitle} ${displayCode}</strong>
-              <p style="margin: 6px 0 0 0; color: #cbd5e1; font-size: 14px;">${message || 'A new action was submitted on the portal.'}</p>
-            </div>
-            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #cbd5e1; margin-top: 16px;">
-              ${clientName ? `<tr><td style="padding: 6px 0; color: #94a3b8;">Client:</td><td style="color: #fff; font-weight: bold;">${clientName}</td></tr>` : ''}
-              ${clientEmail ? `<tr><td style="padding: 6px 0; color: #94a3b8;">Email:</td><td>${clientEmail}</td></tr>` : ''}
-              ${clientPhone ? `<tr><td style="padding: 6px 0; color: #94a3b8;">Phone:</td><td>${clientPhone}</td></tr>` : ''}
-              ${ticketCode ? `<tr><td style="padding: 6px 0; color: #94a3b8;">Ref Code:</td><td style="font-family: monospace; color: #ff6b00;">${ticketCode}</td></tr>` : ''}
-            </table>
-            <div style="margin-top: 24px;">
-              <a href="https://6th-sense-personal.vercel.app/tech" style="background: #ff6b00; color: #fff; padding: 10px 18px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">Open Tech Portal</a>
+          <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; background: #F4F2EE; color: #1E242B; padding: 28px; border-radius: 12px;">
+            <div style="max-width: 600px; margin: 0 auto; background: #FFFFFF; border: 1px solid #C8C2B8; border-top: 3px solid #F97316; border-radius: 12px; padding: 24px;">
+              <div style="font-size: 11px; font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: 0.1em; color: #2563EB; font-weight: 600;">
+                6th Sense Personal · Tech Alert
+              </div>
+              <h2 style="color: #1E242B; margin: 8px 0 14px 0; font-size: 20px;">${eventTitle} ${displayCode}</h2>
+              <div style="background: #F8F6F2; border-left: 4px solid #F97316; padding: 12px 16px; margin: 16px 0; border-radius: 6px;">
+                <p style="margin: 0; color: #1E242B; font-size: 14px;">${message || 'A new action was submitted on the portal.'}</p>
+              </div>
+              <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #5B6470; margin-top: 16px;">
+                ${clientName ? `<tr><td style="padding: 6px 0; color: #5B6470;">Client:</td><td style="color: #1E242B; font-weight: bold;">${clientName}</td></tr>` : ''}
+                ${clientEmail ? `<tr><td style="padding: 6px 0; color: #5B6470;">Email:</td><td style="color: #2563EB;">${clientEmail}</td></tr>` : ''}
+                ${clientPhone ? `<tr><td style="padding: 6px 0; color: #5B6470;">Phone:</td><td style="color: #1E242B;">${clientPhone}</td></tr>` : ''}
+                ${ticketCode ? `<tr><td style="padding: 6px 0; color: #5B6470;">Ref Code:</td><td style="font-family: 'IBM Plex Mono', monospace; color: #C2410C; font-weight: 600;">${ticketCode}</td></tr>` : ''}
+              </table>
+              <div style="margin-top: 24px;">
+                <a href="https://6th-sense-personal.vercel.app/tech" style="background: #1E242B; color: #FFFFFF; padding: 10px 18px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">Open Tech Portal</a>
+              </div>
             </div>
           </div>
         `;

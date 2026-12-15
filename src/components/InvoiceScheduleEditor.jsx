@@ -134,14 +134,14 @@ export default function InvoiceScheduleEditor({
       {/* 1. Immediate Retainer */}
       <div
         style={{
-          background: 'rgba(255, 107, 0, 0.06)',
+          background: 'rgba(249, 115, 22, 0.06)',
           border: '1px solid rgba(255, 140, 43, 0.28)',
           borderRadius: '10px',
           padding: '0.9rem 1rem',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <label className="checkbox-label" style={{ gap: '0.5rem', fontWeight: 700, color: '#FF9E53', fontSize: '0.84rem' }}>
+          <label className="checkbox-label" style={{ gap: '0.5rem', fontWeight: 700, color: '#FB923C', fontSize: '0.84rem' }}>
             <input
               type="checkbox"
               checked={Boolean(retainer.enabled)}
@@ -155,7 +155,7 @@ export default function InvoiceScheduleEditor({
               <span className="dev-badge orange" style={{ fontWeight: 700 }}>
                 Due Immediately: ${retainerAmount.toFixed(2)}
               </span>
-              <label className="checkbox-label text-xs" style={{ gap: '0.35rem', color: retainer.paid ? '#34D399' : '#CBD5E1' }}>
+              <label className="checkbox-label text-xs" style={{ gap: '0.35rem', color: retainer.paid ? '#34D399' : '#94A3B8' }}>
                 <input
                   type="checkbox"
                   checked={Boolean(retainer.paid)}
@@ -219,7 +219,7 @@ export default function InvoiceScheduleEditor({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, color: '#93C5FD', fontSize: '0.84rem' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, color: '#60A5FA', fontSize: '0.84rem' }}>
               <Layers size={15} /> Milestone Payments
             </span>
             {milestones.length > 0 && (
@@ -331,7 +331,7 @@ export default function InvoiceScheduleEditor({
                     <option key={st} value={st}>{st}</option>
                   ))}
                 </select>
-                <div className="text-xs monospace" style={{ textAlign: 'right', fontWeight: 700, color: '#6EE7B7' }}>
+                <div className="text-xs monospace" style={{ textAlign: 'right', fontWeight: 700, color: '#34D399' }}>
                   ${m.computedAmount.toFixed(2)}
                 </div>
                 <button
@@ -358,7 +358,7 @@ export default function InvoiceScheduleEditor({
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <label className="checkbox-label" style={{ gap: '0.5rem', fontWeight: 700, color: '#93C5FD', fontSize: '0.84rem' }}>
+          <label className="checkbox-label" style={{ gap: '0.5rem', fontWeight: 700, color: '#60A5FA', fontSize: '0.84rem' }}>
             <input
               type="checkbox"
               checked={Boolean(plan.enabled)}
@@ -441,7 +441,7 @@ export default function InvoiceScheduleEditor({
             {Array.isArray(plan.schedule) && plan.schedule.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="text-xs font-bold" style={{ color: '#CBD5E1' }}>
+                  <span className="text-xs font-bold" style={{ color: '#94A3B8' }}>
                     Scheduled Installments ({plan.schedule.length})
                   </span>
                   <button type="button" className="slog-mini-btn" onClick={addInstallment}>
@@ -462,7 +462,7 @@ export default function InvoiceScheduleEditor({
                       padding: '0.4rem 0.55rem',
                     }}
                   >
-                    <span className="text-xs monospace" style={{ color: '#93C5FD', fontWeight: 700 }}>
+                    <span className="text-xs monospace" style={{ color: '#60A5FA', fontWeight: 700 }}>
                       #{row.number || idx + 1}
                     </span>
                     <input

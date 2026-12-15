@@ -138,8 +138,8 @@ export default function SmsConsentModal({
                 {isTechVerbal ? 'In-Person Verbal SMS Consent' : 'Client Portal SMS Authorization'}
               </span>
             </div>
-            <h3 id="sms-consent-title" style={{ margin: 0, fontSize: '1.18rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Smartphone size={19} style={{ color: '#34d399' }} />
+            <h3 id="sms-consent-title" style={{ margin: 0, fontSize: '1.18rem', color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Smartphone size={19} style={{ color: '#34D399' }} />
               {isTechVerbal ? 'Record Verbal SMS/MMS Consent' : 'Authorize SMS & MMS Ticket Updates'}
             </h3>
             <p className="text-xs text-muted" style={{ margin: '0.25rem 0 0 0' }}>
@@ -173,7 +173,7 @@ export default function SmsConsentModal({
                 ? 'rgba(52, 211, 153, 0.3)'
                 : 'rgba(148, 163, 184, 0.25)',
           }}>
-            <span className="text-xs font-bold" style={{ color: existing.optedOut ? '#fca5a5' : existing.authorized ? '#6ee7b7' : '#cbd5e1', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <span className="text-xs font-bold" style={{ color: existing.optedOut ? '#FCA5A5' : existing.authorized ? '#34D399' : '#94A3B8', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               {existing.optedOut ? <Ban size={14} /> : existing.authorized ? <CheckCircle size={14} /> : <AlertTriangle size={14} />}
               Current Status:{' '}
               {existing.optedOut
@@ -209,11 +209,11 @@ export default function SmsConsentModal({
             </div>
           </div>
 
-          <div className="auth-consent-box" style={{ background: 'rgba(15, 23, 42, 0.72)' }}>
-            <div className="text-xs font-bold" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <div className="auth-consent-box" style={{ background: 'var(--warm-stone-soft)' }}>
+            <div className="text-xs font-bold" style={{ color: '#60A5FA', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <ShieldCheck size={14} /> {isTechVerbal ? 'Verbal Disclosure Script & Audit Record' : 'SMS Terms & Disclosure'}
             </div>
-            <p className="text-xs" style={{ margin: 0, color: '#cbd5e1', lineHeight: 1.5 }}>
+            <p className="text-xs" style={{ margin: 0, color: '#94A3B8', lineHeight: 1.5 }}>
               {disclosureText}
             </p>
             <label className="auth-consent-row" style={{ marginTop: '0.25rem' }}>
@@ -258,7 +258,7 @@ export default function SmsConsentModal({
           </label>
 
           {errorMsg && (
-            <div className="text-xs" style={{ color: '#fca5a5', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.12)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.3)' }}>
+            <div className="text-xs" style={{ color: '#FCA5A5', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.12)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.3)' }}>
               {errorMsg}
             </div>
           )}
@@ -268,7 +268,7 @@ export default function SmsConsentModal({
               <button
                 type="button"
                 className="button secondary small-btn"
-                style={{ borderColor: 'rgba(248,113,113,0.4)', color: '#fca5a5' }}
+                style={{ borderColor: 'rgba(248,113,113,0.4)', color: '#FCA5A5' }}
                 disabled={submitting}
                 onClick={handleRevoke}
               >

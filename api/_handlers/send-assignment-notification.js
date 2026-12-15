@@ -82,26 +82,30 @@ export default async function handler(req, res) {
             : 'https://6th-sense-personal.vercel.app/tech';
 
         const html = `
-          <div style="font-family: Arial, sans-serif; background: #0f172a; color: #f8fafc; padding: 24px; border-radius: 8px; max-width: 600px;">
-            <h2 style="color: #ff6b00; margin-top: 0;">6th Sense Personal — Assignment Update</h2>
-            <p style="font-size: 14px; color: #cbd5e1;">Hello <strong>${escapeHtml(recipient.name)}</strong>,</p>
-            <div style="background: rgba(255, 107, 0, 0.1); border-left: 4px solid #ff6b00; padding: 14px 16px; margin: 16px 0; border-radius: 4px;">
-              <div style="font-size: 12px; text-transform: uppercase; color: #fdba74; font-weight: bold;">
-                ${escapeHtml(typeLabel)} ${escapeHtml(itemCode)} ${ticketCode ? `• Ticket ${escapeHtml(ticketCode)}` : ''}
+          <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; background: #F4F2EE; color: #1E242B; padding: 28px; border-radius: 12px;">
+            <div style="max-width: 600px; margin: 0 auto; background: #FFFFFF; border: 1px solid #C8C2B8; border-top: 3px solid #F97316; border-radius: 12px; padding: 24px;">
+              <div style="font-size: 11px; font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: 0.1em; color: #2563EB; font-weight: 600;">
+                6th Sense Personal · Assignment Update
               </div>
-              <div style="font-size: 16px; font-weight: bold; color: #ffffff; margin-top: 4px;">
-                ${escapeHtml(itemTitle)}
+              <p style="font-size: 14px; color: #5B6470; margin: 12px 0;">Hello <strong style="color: #1E242B;">${escapeHtml(recipient.name)}</strong>,</p>
+              <div style="background: #F8F6F2; border-left: 4px solid #F97316; padding: 14px 16px; margin: 16px 0; border-radius: 6px;">
+                <div style="font-size: 11px; font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; color: #C2410C; font-weight: 700;">
+                  ${escapeHtml(typeLabel)} ${escapeHtml(itemCode)} ${ticketCode ? `• Ticket ${escapeHtml(ticketCode)}` : ''}
+                </div>
+                <div style="font-size: 16px; font-weight: bold; color: #1E242B; margin-top: 4px;">
+                  ${escapeHtml(itemTitle)}
+                </div>
+                <div style="font-size: 13px; color: #5B6470; margin-top: 6px;">
+                  Assigned to: <strong style="color: #1E242B;">${escapeHtml(assigneeName)}</strong>
+                  ${dueDate ? ` • Target Date: <strong style="color: #1E242B;">${escapeHtml(dueDate)}</strong>` : ''}
+                </div>
+                ${details ? `<p style="margin: 10px 0 0 0; font-size: 13px; color: #1E242B; white-space: pre-line;">${escapeHtml(details)}</p>` : ''}
               </div>
-              <div style="font-size: 13px; color: #cbd5e1; margin-top: 6px;">
-                Assigned to: <strong>${escapeHtml(assigneeName)}</strong>
-                ${dueDate ? ` • Target Date: <strong>${escapeHtml(dueDate)}</strong>` : ''}
+              <div style="margin-top: 20px;">
+                <a href="${portalUrl}" style="background: #1E242B; color: #FFFFFF; padding: 10px 18px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">
+                  Open ${recipient.role === 'client' ? 'Client Portal' : 'Tech Portal'}
+                </a>
               </div>
-              ${details ? `<p style="margin: 10px 0 0 0; font-size: 13px; color: #e2e8f0; white-space: pre-line;">${escapeHtml(details)}</p>` : ''}
-            </div>
-            <div style="margin-top: 20px;">
-              <a href="${portalUrl}" style="background: #ff6b00; color: #000000; padding: 10px 18px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
-                Open ${recipient.role === 'client' ? 'Client Portal' : 'Tech Portal'}
-              </a>
             </div>
           </div>
         `;

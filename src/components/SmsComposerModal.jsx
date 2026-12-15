@@ -197,8 +197,8 @@ export default function SmsComposerModal({
               )}
               <span className="dev-badge blue">SMS / MMS Client Update</span>
             </div>
-            <h3 id="sms-composer-title" style={{ margin: 0, fontSize: '1.15rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Smartphone size={18} style={{ color: '#34d399' }} />
+            <h3 id="sms-composer-title" style={{ margin: 0, fontSize: '1.15rem', color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Smartphone size={18} style={{ color: '#34D399' }} />
               Send Text &amp; Attachments to {ticket.client || ticket.name || 'Client'}
             </h3>
           </div>
@@ -214,14 +214,14 @@ export default function SmsComposerModal({
               ? 'rgba(239, 68, 68, 0.12)'
               : consent.authorized
                 ? 'rgba(16, 185, 129, 0.1)'
-                : 'rgba(245, 158, 11, 0.12)',
+                : 'rgba(249, 115, 22, 0.12)',
             borderColor: consent.optedOut
               ? 'rgba(248, 113, 113, 0.4)'
               : consent.authorized
                 ? 'rgba(52, 211, 153, 0.35)'
-                : 'rgba(251, 191, 36, 0.4)',
+                : 'rgba(251, 146, 60, 0.4)',
           }}>
-            <div className="text-xs" style={{ color: consent.optedOut ? '#fca5a5' : consent.authorized ? '#6ee7b7' : '#fcd34d' }}>
+            <div className="text-xs" style={{ color: consent.optedOut ? '#FCA5A5' : consent.authorized ? '#34D399' : '#FB923C' }}>
               {consent.optedOut ? (
                 <>
                   <strong>Opted Out (STOP):</strong> Client texted STOP and cannot receive SMS until they reply START.
@@ -251,7 +251,7 @@ export default function SmsComposerModal({
           </div>
 
           {isSensitive && (
-            <div className="text-xs" style={{ padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#fca5a5' }}>
+            <div className="text-xs" style={{ padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(248, 113, 113, 0.35)', color: '#FCA5A5' }}>
               <AlertTriangle size={13} style={{ verticalAlign: 'middle', marginRight: '0.35rem' }} />
               <strong>Secret Protection Active:</strong> Passwords, PINs, card numbers, and bank routing numbers were automatically excluded from this SMS draft. Do not paste sensitive credentials into SMS.
             </div>
@@ -295,7 +295,7 @@ export default function SmsComposerModal({
           {/* File Attachments Selector */}
           {allAttachableFiles.length > 0 && (
             <div className="auth-consent-box" style={{ background: 'rgba(8, 12, 22, 0.7)' }}>
-              <div className="text-xs font-bold" style={{ color: '#c084fc', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <div className="text-xs font-bold" style={{ color: '#C084FC', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <Paperclip size={13} /> Attach Ticket Files / Resources ({selectedAttachments.length} selected)
               </div>
               <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
@@ -335,7 +335,7 @@ export default function SmsComposerModal({
           </label>
 
           {errorMsg && (
-            <div className="text-xs" style={{ color: '#fca5a5', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.12)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.3)' }}>
+            <div className="text-xs" style={{ color: '#FCA5A5', padding: '0.5rem 0.75rem', background: 'rgba(239,68,68,0.12)', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.3)' }}>
               {errorMsg}
             </div>
           )}

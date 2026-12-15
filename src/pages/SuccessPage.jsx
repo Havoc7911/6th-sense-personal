@@ -11,8 +11,8 @@ function LookupResultCard({ lookupResult }) {
   const isTicket = lookupResult.type === 'ticket';
   return (
     <div className="animate-fade-in" style={{
-      background: '#0A0E17',
-      border: '1px solid rgba(191, 219, 254, 0.16)',
+      background: 'var(--warm-stone-soft)',
+      border: '1px solid rgba(200, 194, 184, 0.16)',
       borderRadius: '12px',
       padding: '1.25rem',
       marginTop: '1rem',
@@ -20,7 +20,7 @@ function LookupResultCard({ lookupResult }) {
     }}>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-        <span style={{ fontWeight: 700, color: '#10b981', fontFamily: 'monospace', fontSize: '1.1rem' }}>{d.ticket_code}</span>
+        <span style={{ fontWeight: 700, color: 'var(--status-emerald-ink)', fontFamily: 'var(--font-mono)', fontSize: '1.1rem' }}>{d.ticket_code}</span>
         <span className={`status-badge ${(d.status || 'pending').toLowerCase().replace(/ /g, '-')}`}>{d.status}</span>
       </div>
 
@@ -47,7 +47,7 @@ function LookupResultCard({ lookupResult }) {
 
       {/* Description (for info requests) */}
       {d.description && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', fontSize: '0.85rem' }}>
+        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--surface-white)', border: '1px solid rgba(200, 194, 184, 0.14)', borderRadius: '8px', fontSize: '0.85rem' }}>
           <strong className="text-muted" style={{ display: 'block', marginBottom: '0.25rem' }}>Description:</strong>
           <p style={{ whiteSpace: 'pre-wrap' }}>{d.description}</p>
         </div>
@@ -55,7 +55,7 @@ function LookupResultCard({ lookupResult }) {
 
       {/* Notes (for tickets) */}
       {d.notes && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', fontSize: '0.85rem' }}>
+        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--surface-white)', border: '1px solid rgba(200, 194, 184, 0.14)', borderRadius: '8px', fontSize: '0.85rem' }}>
           <strong className="text-muted" style={{ display: 'block', marginBottom: '0.25rem' }}>Notes:</strong>
           <p style={{ whiteSpace: 'pre-wrap' }}>{d.notes}</p>
         </div>
@@ -63,16 +63,16 @@ function LookupResultCard({ lookupResult }) {
 
       {/* Tech Response */}
       {d.tech_response && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(255, 107, 0, 0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
-          <strong style={{ color: 'var(--primary)' }}>Tech Response:</strong>
+        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(249, 115, 22, 0.1)', border: '1px solid rgba(249, 115, 22, 0.25)', borderRadius: '8px', fontSize: '0.85rem' }}>
+          <strong style={{ color: 'var(--warm-amber-ink)' }}>Tech Response:</strong>
           <p style={{ marginTop: '0.25rem', whiteSpace: 'pre-wrap' }}>{d.tech_response}</p>
         </div>
       )}
 
       {/* Service Summary (if completed) */}
       {d.summary && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(136, 136, 136, 0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
-          <strong style={{ color: '#888888' }}>Service Summary:</strong>
+        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--surface-white)', border: '1px solid rgba(200, 194, 184, 0.14)', borderRadius: '8px', fontSize: '0.85rem' }}>
+          <strong style={{ color: 'var(--muted-slate)' }}>Service Summary:</strong>
           <pre style={{ marginTop: '0.25rem', whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{d.summary}</pre>
         </div>
       )}
@@ -136,8 +136,8 @@ export default function SuccessPage() {
         {/* ── Success Header ── */}
         <div className="flex justify-center mb-6">
           <div style={{ 
-            background: 'rgba(34, 197, 94, 0.1)', 
-            color: '#4ade80',
+            background: 'rgba(5, 150, 105, 0.1)', 
+            color: 'var(--status-emerald-ink)',
             padding: '1.5rem',
             borderRadius: '50%',
             display: 'inline-flex'
@@ -157,8 +157,8 @@ export default function SuccessPage() {
         {/* ── Ticket Code Display ── */}
         {ticketCode && (
           <div style={{
-            background: 'rgba(16, 185, 129, 0.08)',
-            border: '2px solid rgba(16, 185, 129, 0.3)',
+            background: 'rgba(5, 150, 105, 0.07)',
+            border: '2px solid rgba(5, 150, 105, 0.28)',
             borderRadius: '12px',
             padding: '1.5rem',
             marginBottom: '2rem',
@@ -170,8 +170,8 @@ export default function SuccessPage() {
               <span style={{
                 fontSize: '2rem',
                 fontWeight: 800,
-                fontFamily: 'monospace',
-                color: '#10b981',
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--status-emerald-ink)',
                 letterSpacing: '3px',
               }}>
                 {ticketCode}
@@ -179,12 +179,12 @@ export default function SuccessPage() {
               <button
                 onClick={copyCode}
                 style={{
-                  background: copied ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.15)',
+                  background: copied ? 'rgba(5, 150, 105, 0.16)' : 'var(--surface-white)',
+                  border: '1px solid var(--champagne-silver)',
                   borderRadius: '8px',
                   padding: '0.5rem',
                   cursor: 'pointer',
-                  color: copied ? '#10b981' : 'var(--text-muted)',
+                  color: copied ? 'var(--status-emerald-ink)' : 'var(--text-muted)',
                   transition: 'all 0.2s',
                 }}
                 title="Copy code"
@@ -210,19 +210,19 @@ export default function SuccessPage() {
 
         {/* ── Create Account CTA ── */}
         <div style={{
-          background: 'rgba(37, 99, 235, 0.08)',
-          border: '1px solid rgba(191, 219, 254, 0.22)',
+          background: 'rgba(59, 130, 246, 0.06)',
+          border: '1px solid rgba(59, 130, 246, 0.22)',
           borderRadius: '12px',
           padding: '1.5rem',
           marginBottom: '2rem',
           textAlign: 'left',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <UserPlus size={22} style={{ color: '#93C5FD' }} />
+            <UserPlus size={22} style={{ color: 'var(--command-blue-hover)' }} />
             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>Create a Free Account</h3>
             <span style={{
-              background: 'rgba(255, 107, 0, 0.15)',
-              color: 'var(--primary-hover)',
+              background: 'rgba(249, 115, 22, 0.14)',
+              color: 'var(--warm-amber-ink)',
               padding: '2px 8px',
               borderRadius: '6px',
               fontSize: '0.7rem',
@@ -247,7 +247,7 @@ export default function SuccessPage() {
 
         {/* ── Lookup By Code ── */}
         <div style={{
-          borderTop: '1px solid rgba(191, 219, 254, 0.14)',
+          borderTop: '1px solid rgba(200, 194, 184, 0.16)',
           paddingTop: '1.5rem',
           marginBottom: '1.5rem',
         }}>
@@ -261,20 +261,20 @@ export default function SuccessPage() {
               placeholder="e.g. 6S-A3K7"
               value={lookupCode}
               onChange={e => setLookupCode(e.target.value.toUpperCase())}
-              style={{ textAlign: 'center', fontFamily: 'monospace', letterSpacing: '2px', fontWeight: 600 }}
+              style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', letterSpacing: '2px', fontWeight: 600 }}
             />
             <button type="submit" className="button" disabled={lookupLoading || !lookupCode.trim()}>
               {lookupLoading ? '...' : 'Go'}
             </button>
           </form>
-          {lookupError && <p style={{ color: '#fca5a5', fontSize: '0.85rem', marginTop: '0.5rem' }}>{lookupError}</p>}
+          {lookupError && <p style={{ color: 'var(--status-danger-ink)', fontSize: '0.85rem', marginTop: '0.5rem' }}>{lookupError}</p>}
           {lookupResult && <LookupResultCard lookupResult={lookupResult} />}
         </div>
 
-        <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '1.5rem' }}>
+        <div style={{ borderTop: '1px solid rgba(200, 194, 184, 0.16)', paddingTop: '1.5rem' }}>
           <p className="text-muted text-sm">
             Need immediate help? Give us a call at <br/>
-            <strong style={{ color: 'white' }}>(724) 780-3223</strong>
+            <strong style={{ color: 'var(--deep-slate)' }}>(724) 780-3223</strong>
           </p>
         </div>
       </div>

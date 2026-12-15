@@ -22,8 +22,8 @@ export default function EmbeddedScheduler({ user, ticketCode, bookingUrl }) {
     email: user?.email || '',
     notes: `Ticket #${ticketCode || 'NEW'} - Cost-Saving Audit Action Plan`,
     theme: 'dark',
-    primaryColor: 'ff6b00',
-    backgroundColor: '0a0a0a',
+    primaryColor: 'F97316',
+    backgroundColor: '0B0F19',
   });
 
   const fullUrl = defaultUrl ? `${defaultUrl}${defaultUrl.includes('?') ? '&' : '?'}${params.toString()}` : '';
@@ -56,10 +56,10 @@ export default function EmbeddedScheduler({ user, ticketCode, bookingUrl }) {
         />
       ) : (
         /* Fallback Native Fast-Scheduler Card */
-        <div className="glass-panel p-6 text-center" style={{ background: 'rgba(255,255,255,0.02)', borderRadius: '10px' }}>
+        <div className="glass-panel p-6 text-center" style={{ background: 'var(--warm-stone-soft)', borderRadius: '10px' }}>
           <Clock size={36} className="text-primary mx-auto mb-3" />
-          <h4 className="text-base font-bold text-white mb-2">Priority Tech Review Window</h4>
-          <p className="text-sm text-gray-300 max-w-lg mx-auto mb-4">
+          <h4 className="text-base font-bold mb-2" style={{ color: 'var(--deep-slate)' }}>Priority Tech Review Window</h4>
+          <p className="text-sm max-w-lg mx-auto mb-4" style={{ color: 'var(--muted-slate)' }}>
             Our technician team reviews audit submissions within 2 business hours. You can choose your preferred contact window or continue to your secure portal.
           </p>
           <div className="flex flex-wrap justify-center gap-3">

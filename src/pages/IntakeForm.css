@@ -1,4 +1,4 @@
-/* IntakeForm.css — Satin Obsidian + Pale-Blue Metallic */
+/* IntakeForm.css — Midnight Canvas + Deep Slate + Champagne Silver */
 .intake-page {
   display: flex;
   flex-direction: column;
@@ -11,7 +11,7 @@
 }
 
 .subtitle {
-  color: var(--text-muted);
+  color: var(--muted-slate);
   font-size: 1.05rem;
   max-width: 600px;
   margin: 0 auto;
@@ -22,14 +22,15 @@
   max-width: 900px;
   padding: 2.5rem;
   margin-bottom: 4rem;
+  border-top: 3px solid var(--warm-amber);
 }
 
 .form-section-title {
   font-size: 1.2rem;
-  color: #BFDBFE;
+  color: var(--ice-cyan);
   margin-bottom: 1.5rem;
   padding-bottom: 0.55rem;
-  border-bottom: 1px solid rgba(191, 219, 254, 0.16);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .form-grid {
@@ -40,8 +41,8 @@
 }
 
 .credentials-section {
-  background: #0A0E17;
-  border: 1px dashed rgba(191, 219, 254, 0.22);
+  background: var(--studio-inset);
+  border: 1px dashed rgba(226, 232, 240, 0.28);
   border-radius: 12px;
   padding: 1.75rem;
   margin-top: 1rem;
@@ -55,7 +56,7 @@
 }
 
 .helper-text {
-  color: var(--text-muted);
+  color: var(--muted-slate);
   font-size: 0.875rem;
   margin-bottom: 1.5rem;
 }
@@ -89,30 +90,16 @@
 }
 
 .delete-btn {
-  color: #EF4444;
+  color: var(--status-danger-soft);
 }
 
 .delete-btn:hover {
-  background: rgba(239, 68, 68, 0.12);
+  background: rgba(239, 68, 68, 0.14);
 }
 
 .form-textarea {
   resize: vertical;
   min-height: 100px;
-}
-
-select.form-input {
-  appearance: none;
-  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: right 1rem center;
-  background-size: 1em;
-  padding-right: 2.5rem;
-}
-
-select.form-input option {
-  background-color: var(--bg-dark);
-  color: var(--text-main);
 }
 
 @media (max-width: 640px) {
@@ -121,9 +108,10 @@ select.form-input option {
   }
   .credential-row {
     flex-wrap: wrap;
-    background: rgba(8, 11, 18, 0.5);
+    background: var(--studio-inset);
     padding: 1rem;
     border-radius: 8px;
+    border: 1px solid rgba(226, 232, 240, 0.2);
   }
   .credential-row .form-group {
     min-width: 100%;
@@ -143,11 +131,11 @@ select.form-input option {
   gap: 0.5rem;
   cursor: pointer;
   font-weight: 500;
-  color: var(--text-main);
+  color: var(--crisp-frost);
 }
 
 .radio-option input[type="radio"] {
-  accent-color: var(--primary);
+  accent-color: var(--warm-amber);
   width: 18px;
   height: 18px;
   cursor: pointer;
@@ -155,8 +143,8 @@ select.form-input option {
 
 /* Checkbox / Hardship */
 .hardship-group {
-  background: rgba(255, 107, 0, 0.05);
-  border: 1px solid rgba(255, 107, 0, 0.22);
+  background: rgba(249, 115, 22, 0.08);
+  border: 1px solid rgba(249, 115, 22, 0.32);
   border-radius: 12px;
   padding: 1.5rem;
   margin-bottom: 2rem;
@@ -168,11 +156,11 @@ select.form-input option {
   gap: 0.75rem;
   cursor: pointer;
   font-weight: 500;
-  color: var(--text-main);
+  color: var(--crisp-frost);
 }
 
 .checkbox-label input[type="checkbox"] {
-  accent-color: var(--primary);
+  accent-color: var(--warm-amber);
   width: 20px;
   height: 20px;
   cursor: pointer;
@@ -181,7 +169,7 @@ select.form-input option {
 .hardship-details {
   margin-top: 1.25rem;
   padding-top: 1.25rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.14);
+  border-top: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 /* Audit Section Styles */
@@ -190,27 +178,27 @@ select.form-input option {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 1rem;
   margin-top: 1rem;
-  background: rgba(10, 14, 23, 0.75);
+  background: var(--studio-inset);
   padding: 1.25rem;
   border-radius: 12px;
-  border: 1px solid rgba(191, 219, 254, 0.16);
+  border: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .audit-section {
   margin-top: 2.5rem;
   padding-top: 2rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.16);
+  border-top: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .line-card {
   padding: 1.5rem;
-  border: 1px solid rgba(191, 219, 254, 0.16);
-  background: #0A0E17;
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  background: var(--studio-inset);
   transition: border-color 0.25s ease;
 }
 
 .line-card:hover {
-  border-color: rgba(191, 219, 254, 0.34);
+  border-color: var(--ice-cyan);
 }
 
 .full-width {
@@ -220,22 +208,96 @@ select.form-input option {
 .line-details-section {
   margin-top: 2rem;
   margin-bottom: 2rem;
-  background: #0A0E17;
+  background: var(--studio-inset);
   padding: 1.5rem;
   border-radius: 14px;
-  border: 1px solid rgba(191, 219, 254, 0.16);
+  border: 1px solid rgba(226, 232, 240, 0.22);
 }
 
 .text-primary {
-  color: var(--primary);
+  color: var(--warm-amber-bright);
 }
 
 .grid-cols-2 {
   grid-template-columns: repeat(2, 1fr);
 }
 
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.35rem;
+}
+
+.conditional-toggle-card {
+  background: rgba(16, 24, 39, 0.54);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.35rem;
+  transition: border-color 0.2s ease;
+}
+
+.conditional-toggle-card:hover {
+  border-color: rgba(248, 250, 252, 0.46);
+}
+
+.conditional-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 8px;
+  background: rgba(22, 32, 48, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--ice-cyan);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.conditional-inline-toggle:hover {
+  border-color: var(--sky-blue);
+  background: rgba(125, 211, 252, 0.14);
+  color: var(--crisp-frost);
+  box-shadow: 0 0 18px -4px rgba(125, 211, 252, 0.45);
+}
+
+.intake-service-prompt {
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  background: rgba(16, 24, 39, 0.54);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px dashed rgba(226, 232, 240, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: var(--soft-frost);
+  font-size: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+
+.sms-disclosure-box {
+  margin-top: 0.55rem;
+  margin-left: 1.95rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 8px;
+  background: rgba(11, 15, 25, 0.7);
+  border: 1px solid rgba(226, 232, 240, 0.16);
+  color: var(--muted-slate);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
 @media (max-width: 768px) {
-  .grid-cols-2 {
+  .grid-cols-2,
+  .form-grid-3 {
     grid-template-columns: 1fr;
   }
 }

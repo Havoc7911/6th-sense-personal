@@ -1,4 +1,4 @@
-/* Floating Frosted Acrylic Quick-Service Launcher */
+/* Floating Frosted Dark Studio Quick-Service Launcher */
 .qsl-root {
   position: fixed;
   bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
@@ -33,6 +33,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-top: 3px solid var(--warm-amber);
   transform-origin: bottom right;
   transition:
     opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1),
@@ -56,15 +57,6 @@
   pointer-events: auto;
 }
 
-.qsl-flare {
-  top: -1px;
-  right: 28px;
-}
-
-.qsl-flare .lens-flare-streak {
-  width: 140px;
-}
-
 .qsl-drawer-header {
   flex-shrink: 0;
   display: flex;
@@ -72,8 +64,8 @@
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
-  background: rgba(9, 14, 26, 0.72);
-  border-bottom: 1px solid rgba(191, 219, 254, 0.15);
+  background: var(--studio-inset);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .qsl-drawer-brand {
@@ -89,19 +81,19 @@
 }
 
 .qsl-drawer-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  object-fit: cover;
-  border: 1px solid rgba(191, 219, 254, 0.24);
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  background: transparent;
+  border: none;
   flex-shrink: 0;
 }
 
 .qsl-drawer-title {
   font-family: var(--font-display);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 700;
-  color: var(--text-main);
+  color: var(--crisp-frost);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -110,7 +102,7 @@
 .qsl-drawer-sub {
   font-family: var(--font-mono);
   font-size: 0.65rem;
-  color: #93C5FD;
+  color: var(--ice-cyan);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -130,9 +122,9 @@
   gap: 0.25rem;
   padding: 0.25rem 0.5rem;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.75);
-  border: 1px solid rgba(191, 219, 254, 0.2);
-  color: var(--text-muted);
+  background: var(--deep-slate-surface);
+  border: 1px solid rgba(226, 232, 240, 0.26);
+  color: var(--muted-slate);
   font-family: var(--font-mono);
   font-size: 0.65rem;
   cursor: pointer;
@@ -141,22 +133,22 @@
 
 .qsl-pin-btn:hover,
 .qsl-close-btn:hover {
-  color: var(--text-main);
-  border-color: rgba(191, 219, 254, 0.45);
+  color: var(--crisp-frost);
+  border-color: rgba(200, 194, 184, 0.45);
 }
 
 .qsl-pin-btn.pinned {
-  background: rgba(37, 99, 235, 0.28);
-  border-color: rgba(147, 197, 253, 0.55);
-  color: #DBEAFE;
+  background: rgba(59, 130, 246, 0.2);
+  border-color: var(--ice-cyan);
+  color: var(--crisp-frost);
 }
 
 .qsl-search-wrap {
   flex-shrink: 0;
   position: relative;
   padding: 0.65rem 0.85rem;
-  background: rgba(8, 12, 22, 0.45);
-  border-bottom: 1px solid rgba(191, 219, 254, 0.12);
+  background: rgba(11, 15, 25, 0.5);
+  border-bottom: 1px solid rgba(200, 194, 184, 0.14);
 }
 
 .qsl-search-icon {
@@ -164,7 +156,7 @@
   left: 1.45rem;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-muted);
+  color: var(--muted-slate);
   pointer-events: none;
 }
 
@@ -172,16 +164,16 @@
   width: 100%;
   padding: 0.45rem 0.75rem 0.45rem 1.85rem;
   border-radius: 8px;
-  background: rgba(7, 11, 20, 0.88);
-  border: 1px solid rgba(191, 219, 254, 0.18);
-  color: var(--text-main);
+  background: var(--midnight-canvas);
+  border: 1px solid rgba(200, 194, 184, 0.2);
+  color: var(--crisp-frost);
   font-size: 0.78rem;
   font-family: inherit;
 }
 
 .qsl-search-input:focus {
   outline: none;
-  border-color: #60A5FA;
+  border-color: var(--ice-cyan);
 }
 
 .qsl-categories-scroll {
@@ -195,6 +187,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  background: var(--midnight-canvas);
 }
 
 .qsl-categories-scroll::-webkit-scrollbar {
@@ -202,7 +195,7 @@
 }
 
 .qsl-categories-scroll::-webkit-scrollbar-thumb {
-  background: rgba(191, 219, 254, 0.22);
+  background: rgba(200, 194, 184, 0.25);
   border-radius: 9999px;
 }
 
@@ -210,14 +203,14 @@
   text-align: center;
   padding: 1.5rem 0.75rem;
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--muted-slate);
 }
 
 .qsl-cat-card {
   flex-shrink: 0;
   border-radius: 10px;
-  border: 1px solid rgba(191, 219, 254, 0.15);
-  background: rgba(10, 16, 30, 0.72);
+  border: 1px solid rgba(226, 232, 240, 0.2);
+  background: var(--deep-slate-surface);
   overflow: hidden;
 }
 
@@ -231,14 +224,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  color: var(--text-main);
+  color: var(--crisp-frost);
   cursor: pointer;
   text-align: left;
   transition: background 0.15s ease;
 }
 
 .qsl-cat-toggle:hover {
-  background: rgba(191, 219, 254, 0.06);
+  background: rgba(200, 194, 184, 0.06);
 }
 
 .qsl-cat-left {
@@ -252,22 +245,22 @@
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: #93C5FD;
+  background: rgba(200, 194, 184, 0.4);
   flex-shrink: 0;
 }
 
 .qsl-cat-dot.active {
-  background: var(--primary);
+  background: var(--warm-amber);
 }
 
 .qsl-cat-icon {
-  color: #93C5FD;
+  color: var(--ice-cyan);
   flex-shrink: 0;
 }
 
 .qsl-cat-name {
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -283,22 +276,22 @@
 .qsl-cat-count {
   font-family: var(--font-mono);
   font-size: 0.65rem;
-  color: var(--text-muted);
+  color: var(--muted-slate);
 }
 
 .qsl-cat-chevron {
-  color: var(--text-muted);
+  color: var(--muted-slate);
   transition: transform 0.2s ease, color 0.2s ease;
 }
 
 .qsl-cat-chevron.open {
   transform: rotate(180deg);
-  color: var(--primary-hover);
+  color: var(--warm-amber-bright);
 }
 
 .qsl-items-list {
-  border-top: 1px solid rgba(191, 219, 254, 0.12);
-  background: rgba(7, 11, 20, 0.65);
+  border-top: 1px solid rgba(200, 194, 184, 0.12);
+  background: var(--studio-inset);
   display: flex;
   flex-direction: column;
 }
@@ -310,7 +303,7 @@
   gap: 0.75rem;
   min-height: 36px;
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid rgba(191, 219, 254, 0.08);
+  border-bottom: 1px solid rgba(200, 194, 184, 0.08);
   transition: background 0.15s ease;
 }
 
@@ -326,14 +319,15 @@
   min-width: 0;
   flex: 1;
   font-size: 0.74rem;
-  color: #CBD5E1;
+  font-weight: 500;
+  color: var(--soft-frost);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .qsl-service-item:hover .qsl-service-title {
-  color: var(--text-main);
+  color: var(--crisp-frost);
 }
 
 .qsl-service-price {
@@ -342,8 +336,8 @@
   gap: 0.2rem;
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--primary-hover);
+  font-weight: 600;
+  color: var(--warm-amber-bright);
   flex-shrink: 0;
 }
 
@@ -352,24 +346,24 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.6rem 0.9rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.15);
-  background: rgba(8, 12, 22, 0.8);
-  font-size: 0.72rem;
+  padding: 0.65rem 0.9rem;
+  border-top: 1px solid rgba(226, 232, 240, 0.2);
+  background: var(--studio-inset);
+  font-size: 0.74rem;
 }
 
 .qsl-footer-link {
-  color: #93C5FD;
+  color: var(--ice-cyan);
   font-weight: 600;
 }
 
 .qsl-footer-audit {
   font-family: var(--font-mono);
-  color: var(--primary-hover);
+  color: var(--warm-amber-bright);
   font-weight: 600;
 }
 
-/* Collapsed Dock Trigger */
+/* Collapsed Dark Studio Trigger Pill */
 .qsl-dock.acrylic-panel {
   display: inline-flex;
   align-items: center;
@@ -378,20 +372,30 @@
   max-width: calc(100vw - 1.5rem);
   border-radius: 14px;
   cursor: pointer;
-  color: var(--text-main);
+  color: var(--crisp-frost);
   text-align: left;
+  border: 1px solid rgba(241, 245, 249, 0.34);
+  border-left: 3px solid var(--signal-orange);
+  box-shadow:
+    0 16px 36px -10px rgba(0, 0, 0, 0.84),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
 .qsl-dock.acrylic-panel:hover {
-  border-color: rgba(191, 219, 254, 0.42);
+  border-color: var(--sky-blue);
+  border-left-color: var(--signal-orange);
+  box-shadow:
+    0 0 26px -6px rgba(125, 211, 252, 0.45),
+    0 16px 36px -10px rgba(0, 0, 0, 0.88),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transform: translateY(-2px);
 }
 
 .qsl-dock-beacon {
   width: 9px;
   height: 9px;
   border-radius: 9999px;
-  background: var(--primary);
-  box-shadow: 0 0 10px var(--primary);
+  background: var(--warm-amber);
   flex-shrink: 0;
 }
 
@@ -400,9 +404,9 @@
   align-items: center;
   gap: 0.45rem;
   font-family: var(--font-display);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 700;
-  color: var(--text-main);
+  color: var(--crisp-frost);
 }
 
 .qsl-dock-badge {
@@ -410,15 +414,15 @@
   font-size: 0.62rem;
   padding: 0.1rem 0.4rem;
   border-radius: 5px;
-  background: rgba(37, 99, 235, 0.18);
-  color: #BFDBFE;
-  border: 1px solid rgba(191, 219, 254, 0.25);
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--ice-cyan);
+  border: 1px solid rgba(96, 165, 250, 0.3);
 }
 
 .qsl-dock-hint {
   font-family: var(--font-mono);
   font-size: 0.64rem;
-  color: var(--text-muted);
+  color: var(--muted-slate);
 }
 
 @media (hover: none) {
@@ -444,8 +448,12 @@
   }
 
   .qsl-dock.acrylic-panel {
-    padding: 0.55rem 0.85rem;
-    gap: 0.6rem;
+    padding: 0.48rem 0.8rem;
+    gap: 0.55rem;
+  }
+
+  .qsl-dock-hint {
+    display: none;
   }
 }
 

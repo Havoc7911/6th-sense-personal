@@ -36,7 +36,7 @@ export default function Services() {
         return {
           id: promoId,
           title: p.title,
-          detail: parts[0].trim(),
+          detail: parts[0].replace(/\*\*/g, '').trim(),
           price: parts.length > 1 ? parts[1].trim() : 'Promo',
         };
       }),
@@ -73,7 +73,7 @@ export default function Services() {
           <span className="services-eyebrow">Transparent Flat-Rate Menu</span>
           <h1 className="services-page-title">Our Services</h1>
           <p className="services-subtitle">
-            Professional tech support delivered right to you in Confluence, PA.
+            Calm, transparent home tech support right here in Confluence, PA — no gimmicks or upsells.
           </p>
         </div>
 

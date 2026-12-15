@@ -1,4 +1,5 @@
-import { Plus, Trash2, Smartphone, Tablet, Laptop, Monitor, Cpu, User } from 'lucide-react';
+import { useState } from 'react';
+import { Plus, Trash2, Smartphone, Tablet, Laptop, Monitor, Cpu, User, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   DEVICE_TYPES,
   CARRIER_OPTIONS,
@@ -22,10 +23,14 @@ export default function DeviceLineEditor({
   lines = [],
   onChange,
   singleMode = false,
+  compactMode = false,
+  showCellularFields = null,
   title = 'Device & Line Inventory',
   subtitle = 'Please provide details for each device involved in this request.',
 }) {
   const safeLines = Array.isArray(lines) && lines.length > 0 ? lines : [createInitialDeviceLine()];
+  const [expandedAdvanced, setExpandedAdvanced] = useState({});
+  const [expandedCellular, setExpandedCellular] = useState({});
 
   const addLine = () => {
     onChange([...safeLines, createInitialDeviceLine()]);
@@ -38,6 +43,14 @@ export default function DeviceLineEditor({
   const removeLine = (id) => {
     if (safeLines.length <= 1) return;
     onChange(safeLines.filter((l) => l.id !== id));
+  };
+
+  const toggleAdvanced = (key) => {
+    setExpandedAdvanced((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleCellular = (key) => {
+    setExpandedCellular((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   return (
@@ -55,13 +68,36 @@ export default function DeviceLineEditor({
       </div>
 
       {safeLines.map((line, idx) => {
+        const key = line.id || idx;
         const Icon = pickDeviceIcon(line.type);
         const isMobile = isMobileDeviceType(line.type);
         const isComputer = isComputerDeviceType(line.type);
         const childAge = calculateAgeFromDob(line.childDob);
 
+        const hasHardwareData = Boolean(
+          line.serialNumber || line.cpu || line.gpu || line.ram || line.storage || line.ports || line.networking || line.hardwareNotes
+        );
+        const showAdvancedHardware = !compactMode || expandedAdvanced[key] || hasHardwareData;
+
+        const hasCellularData = Boolean(
+          line.provider || line.otherProvider || line.simType || line.imei || line.imei2 ||
+          line.iccid || line.iccid2 || line.lockStatus || line.amountOwed || line.upgradeEligible ||
+          line.planName || line.dataAllowance || line.planPrice || line.phoneNumber ||
+          line.hasServicePin || line.hasSimKit
+        );
+        const cellularVisible =
+          !compactMode
+            ? true
+            : showCellularFields === true
+              ? true
+              : Boolean(expandedCellular[key] || hasCellularData);
+        const showSecondaryDualSim =
+          !compactMode ||
+          line.simType === 'Dual (pSIM + eSIM)' ||
+          Boolean(line.imei2 || line.iccid2);
+
         return (
-          <div key={line.id || idx} className="dev-card">
+          <div key={key} className="dev-card">
             <div className="dev-card-header">
               <span className="dev-card-title">
                 <Icon size={16} />
@@ -115,33 +151,37 @@ export default function DeviceLineEditor({
                   <input
                     type="text"
                     className="form-input text-sm"
-                    placeholder={isComputer ? 'e.g. MacBook Pro 14, XPS 15, Custom Desktop' : 'e.g. iPhone 15 Pro, Galaxy S24'}
+                    placeholder={isComputer ? 'e.g. MacBook Pro 14, XPS 15' : 'e.g. iPhone 15 Pro, Galaxy S24'}
                     value={line.model || ''}
                     onChange={(e) => updateLine(line.id, 'model', e.target.value)}
                   />
                 </div>
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label text-xs">Operating System</label>
-                  <input
-                    type="text"
-                    className="form-input text-sm"
-                    placeholder={isComputer ? 'e.g. Windows 11 Pro, macOS Sequoia, Ubuntu' : 'e.g. iOS 18, Android 15'}
-                    value={line.os || ''}
-                    onChange={(e) => updateLine(line.id, 'os', e.target.value)}
-                  />
-                </div>
+                {(!compactMode || isComputer || !isMobile || Boolean(line.os)) && (
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label text-xs">Operating System</label>
+                    <input
+                      type="text"
+                      className="form-input text-sm"
+                      placeholder={isComputer ? 'e.g. Windows 11, macOS' : 'e.g. iOS 18, Android 15'}
+                      value={line.os || ''}
+                      onChange={(e) => updateLine(line.id, 'os', e.target.value)}
+                    />
+                  </div>
+                )}
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label text-xs">Serial Number / Service Tag</label>
-                  <input
-                    type="text"
-                    className="form-input text-sm monospace"
-                    placeholder="Optional serial / service tag"
-                    value={line.serialNumber || ''}
-                    onChange={(e) => updateLine(line.id, 'serialNumber', e.target.value)}
-                  />
-                </div>
+                {!compactMode && (
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label text-xs">Serial Number / Service Tag</label>
+                    <input
+                      type="text"
+                      className="form-input text-sm monospace"
+                      placeholder="Optional serial / service tag"
+                      value={line.serialNumber || ''}
+                      onChange={(e) => updateLine(line.id, 'serialNumber', e.target.value)}
+                    />
+                  </div>
+                )}
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label text-xs">Managed Device?</label>
@@ -199,19 +239,49 @@ export default function DeviceLineEditor({
                 </div>
               )}
 
+              {/* ─── Compact Toggle for Computer/Other Hardware Specs ─── */}
+              {compactMode && !isMobile && (
+                <div style={{ marginTop: '0.85rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => toggleAdvanced(key)}
+                    className="conditional-inline-toggle"
+                  >
+                    {showAdvancedHardware ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    <span>
+                      {showAdvancedHardware
+                        ? 'Hide Hardware Specs & Serial'
+                        : '+ Add Hardware Specs & Serial (Optional)'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {/* ─── Laptop / Desktop Hardware & Connectivity ─── */}
-              {isComputer && (
+              {isComputer && showAdvancedHardware && (
                 <div className="dev-subsection animate-fade-in">
                   <h4 className="dev-subsection-title">
                     <Cpu size={13} /> Hardware, Storage, Ports &amp; Networking
                   </h4>
                   <div className="dev-spec-grid">
+                    {compactMode && (
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Serial Number / Service Tag</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm monospace"
+                          placeholder="Optional serial / service tag"
+                          value={line.serialNumber || ''}
+                          onChange={(e) => updateLine(line.id, 'serialNumber', e.target.value)}
+                        />
+                      </div>
+                    )}
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Processor (CPU)</label>
                       <input
                         type="text"
                         className="form-input text-sm"
-                        placeholder="e.g. Intel Core i7-13700H, Apple M3 Pro, Ryzen 7"
+                        placeholder="e.g. Intel Core i7, Apple M3, Ryzen 7"
                         value={line.cpu || ''}
                         onChange={(e) => updateLine(line.id, 'cpu', e.target.value)}
                       />
@@ -221,7 +291,7 @@ export default function DeviceLineEditor({
                       <input
                         type="text"
                         className="form-input text-sm"
-                        placeholder="e.g. NVIDIA RTX 4060, Integrated Iris Xe, 10-core GPU"
+                        placeholder="e.g. NVIDIA RTX 4060, Integrated"
                         value={line.gpu || ''}
                         onChange={(e) => updateLine(line.id, 'gpu', e.target.value)}
                       />
@@ -241,7 +311,7 @@ export default function DeviceLineEditor({
                       <input
                         type="text"
                         className="form-input text-sm"
-                        placeholder="e.g. 1TB NVMe SSD + 2TB HDD"
+                        placeholder="e.g. 1TB NVMe SSD"
                         value={line.storage || ''}
                         onChange={(e) => updateLine(line.id, 'storage', e.target.value)}
                       />
@@ -251,7 +321,7 @@ export default function DeviceLineEditor({
                       <input
                         type="text"
                         className="form-input text-sm"
-                        placeholder="e.g. 2x USB-C/Thunderbolt, 2x USB-A, HDMI, SD slot"
+                        placeholder="e.g. 2x USB-C, HDMI, SD slot"
                         value={line.ports || ''}
                         onChange={(e) => updateLine(line.id, 'ports', e.target.value)}
                       />
@@ -261,7 +331,7 @@ export default function DeviceLineEditor({
                       <input
                         type="text"
                         className="form-input text-sm"
-                        placeholder="e.g. Wi-Fi 6E, Bluetooth 5.3, Gigabit Ethernet"
+                        placeholder="e.g. Wi-Fi 6E, Ethernet"
                         value={line.networking || ''}
                         onChange={(e) => updateLine(line.id, 'networking', e.target.value)}
                       />
@@ -271,12 +341,24 @@ export default function DeviceLineEditor({
               )}
 
               {/* ─── Other Device Specs ─── */}
-              {!isMobile && !isComputer && (
+              {!isMobile && !isComputer && showAdvancedHardware && (
                 <div className="dev-subsection animate-fade-in">
                   <h4 className="dev-subsection-title">
                     <Cpu size={13} /> Connectivity &amp; Hardware Specifications
                   </h4>
                   <div className="dev-spec-grid-3">
+                    {compactMode && (
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label text-xs">Serial Number / Service Tag</label>
+                        <input
+                          type="text"
+                          className="form-input text-sm monospace"
+                          placeholder="Optional serial"
+                          value={line.serialNumber || ''}
+                          onChange={(e) => updateLine(line.id, 'serialNumber', e.target.value)}
+                        />
+                      </div>
+                    )}
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Ports / Interfaces</label>
                       <input
@@ -292,7 +374,7 @@ export default function DeviceLineEditor({
                       <input
                         type="text"
                         className="form-input text-sm"
-                        placeholder="e.g. Wi-Fi 6, Zigbee, Bluetooth, Ethernet"
+                        placeholder="e.g. Wi-Fi 6, Zigbee, Bluetooth"
                         value={line.networking || ''}
                         onChange={(e) => updateLine(line.id, 'networking', e.target.value)}
                       />
@@ -311,8 +393,26 @@ export default function DeviceLineEditor({
                 </div>
               )}
 
+              {/* ─── Compact Toggle for Mobile Cellular Details when not a carrier service ─── */}
+              {compactMode && isMobile && showCellularFields !== true && (
+                <div style={{ marginTop: '0.85rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => toggleCellular(key)}
+                    className="conditional-inline-toggle"
+                  >
+                    {cellularVisible ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    <span>
+                      {cellularVisible
+                        ? 'Hide Carrier, SIM & IMEI Details'
+                        : '+ Add Carrier, SIM & IMEI Details (Optional)'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {/* ─── Smartphone / Tablet Cellular Identifiers & Plan Details ─── */}
-              {isMobile && (
+              {isMobile && cellularVisible && (
                 <>
                   <div className="dev-subsection animate-fade-in">
                     <h4 className="dev-subsection-title">
@@ -369,16 +469,18 @@ export default function DeviceLineEditor({
                         />
                       </div>
 
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label text-xs">IMEI 2 (Secondary / eSIM)</label>
-                        <input
-                          type="text"
-                          className="form-input text-sm monospace"
-                          placeholder="Secondary IMEI 2 (optional)"
-                          value={line.imei2 || ''}
-                          onChange={(e) => updateLine(line.id, 'imei2', e.target.value)}
-                        />
-                      </div>
+                      {showSecondaryDualSim && (
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label text-xs">IMEI 2 (Secondary / eSIM)</label>
+                          <input
+                            type="text"
+                            className="form-input text-sm monospace"
+                            placeholder="Secondary IMEI 2 (optional)"
+                            value={line.imei2 || ''}
+                            onChange={(e) => updateLine(line.id, 'imei2', e.target.value)}
+                          />
+                        </div>
+                      )}
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label text-xs">ICCID 1 (Primary SIM Number)</label>
@@ -391,16 +493,18 @@ export default function DeviceLineEditor({
                         />
                       </div>
 
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label text-xs">ICCID 2 (Secondary SIM Number)</label>
-                        <input
-                          type="text"
-                          className="form-input text-sm monospace"
-                          placeholder="Secondary ICCID 2 (optional)"
-                          value={line.iccid2 || ''}
-                          onChange={(e) => updateLine(line.id, 'iccid2', e.target.value)}
-                        />
-                      </div>
+                      {showSecondaryDualSim && (
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label text-xs">ICCID 2 (Secondary SIM Number)</label>
+                          <input
+                            type="text"
+                            className="form-input text-sm monospace"
+                            placeholder="Secondary ICCID 2 (optional)"
+                            value={line.iccid2 || ''}
+                            onChange={(e) => updateLine(line.id, 'iccid2', e.target.value)}
+                          />
+                        </div>
+                      )}
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label text-xs">Lock Status</label>
@@ -441,7 +545,7 @@ export default function DeviceLineEditor({
                     </div>
                   </div>
 
-                  <div className="dev-subsection">
+                  <div className="dev-subsection animate-fade-in">
                     <h4 className="dev-subsection-title">Service Plan &amp; Line Details</h4>
                     <div className="dev-spec-grid-3">
                       <div className="form-group" style={{ marginBottom: 0 }}>

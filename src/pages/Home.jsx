@@ -44,7 +44,7 @@ export default function Home() {
     {
       icon: Zap,
       title: 'Custom Consulting & AI',
-      desc: 'Workflow automation, prompt engineering & bespoke app projects.',
+      desc: 'Workflow automation, everyday AI help & tailored home projects.',
       price: 'Custom',
     },
   ];
@@ -53,40 +53,34 @@ export default function Home() {
     <div className="home-page animate-fade-in">
       <div className="page-container home-stack">
 
-        {/* ═══ UNIFIED SINGLE OBSIDIAN HERO CARD (TRUE 2/3 + 1/3 SPLIT) ═══ */}
+        {/* ═══ SEAMLESS ILLUMINATED CIRCUIT HORIZON HERO (OPTION A + OPTION D) ═══ */}
         <section className="hero-wrapper">
-          {/* Foreground Frosted Acrylic Pop-Out Badge */}
-          <div className="hero-pop-badge acrylic-panel" aria-hidden="true">
-            <span className="hero-pop-dot pulse-beacon" />
-            <span className="hero-pop-label">AVG SAVINGS</span>
-            <span className="hero-pop-value">$80/MO</span>
-          </div>
+          <div className="home-hero-card">
+            <img
+              src="/hero-circuit-horizon.jpg"
+              alt="6th Sense Personal 3D Home mark grounded over an illuminated circuit board horizon"
+              className="hero-backdrop-img"
+            />
+            <div className="hero-backdrop-scrim" aria-hidden="true" />
+            <div className="hero-top-accent" aria-hidden="true" />
 
-          <div className="home-hero-card glass-panel">
-            {/* Restrained Pale-Blue / Silver Anamorphic Lens Flare on Top Specular Seam */}
-            <div className="lens-flare hero-top-flare" aria-hidden="true">
-              <div className="lens-flare-streak" />
-              <div className="lens-flare-core" />
-              <div className="lens-flare-bokeh" />
-            </div>
-
-            {/* LEFT 2/3: Dot-Matrix Command Copy */}
-            <div className="hero-left">
-              <div className="hero-left-body">
+            <div className="hero-main-grid">
+              {/* LEFT: Editorial Copy */}
+              <div className="hero-left">
                 <div className="hero-status-chip">
                   <span className="hero-status-dot pulse-beacon" />
-                  <span>SYS.ONLINE // CONFLUENCE, PA · LOCAL TECH SPECIALIST</span>
+                  <span>CONFLUENCE, PA · LOCAL HOME TECH CONSULTING</span>
                 </div>
 
                 <h1 className="hero-headline">
-                  Your Personal Tech
+                  Simple Tech for
                   <br />
-                  <span className="hero-accent-blue">Command</span>{' '}
-                  <span className="hero-accent-orange">Center.</span>
+                  <span className="hero-accent-blue">Everyday</span>{' '}
+                  <span className="hero-accent-orange">Homes.</span>
                 </h1>
 
                 <p className="hero-subtitle">
-                  Device setup, carrier switching, cost-saving bill audits, and custom digital consulting—delivered with calm paramedic-grade care.
+                  Calm, practical help for neighbors in Confluence, PA — device setup, carrier switching, cost-saving bill audits, and home technology consulting.
                 </p>
 
                 <div className="hero-actions">
@@ -114,67 +108,50 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="hero-telemetry-strip">
-                <span>
-                  <Check size={13} className="telemetry-ok" /> Avg Savings $80/mo
-                </span>
-                <span>
-                  <Check size={13} className="telemetry-blue" /> Hardship Pricing Support
-                </span>
-                <span>
-                  <Check size={13} className="telemetry-orange" /> Same-Day 911 Triage
-                </span>
+              {/* RIGHT: Balanced Stage for Desktop Grounded Emblem + Framed Mobile Window */}
+              <div className="hero-right-spacer">
+                <div className="hero-mobile-circuit-window">
+                  <img
+                    src="/hero-circuit-horizon.jpg"
+                    alt="6th Sense Personal 3D Home mark over illuminated circuits"
+                    className="hero-mobile-circuit-img"
+                  />
+                </div>
               </div>
             </div>
 
-            {/* RIGHT 1/3: Satin Obsidian Emblem Recess */}
-            <div className="hero-right corner-brackets">
-              <span className="cb cb-tl" />
-              <span className="cb cb-tr" />
-              <span className="cb cb-bl" />
-              <span className="cb cb-br" />
-
-              {/* Warm Anamorphic Lens Flare Behind Emblem */}
-              <div className="lens-flare lens-flare-warm hero-emblem-flare" aria-hidden="true">
-                <div className="lens-flare-streak" />
-                <div className="lens-flare-core" />
-              </div>
-
-              <div className="hero-reticle-stage">
-                <svg className="reticle-cw" viewBox="0 0 220 220" fill="none" aria-hidden="true">
-                  <circle cx="110" cy="110" r="102" stroke="#93C5FD" strokeWidth="1" strokeDasharray="6 8" />
-                  <circle cx="110" cy="110" r="88" stroke="#3B82F6" strokeWidth="1" strokeDasharray="28 16" />
-                </svg>
-                <svg className="reticle-ccw" viewBox="0 0 200 200" fill="none" aria-hidden="true">
-                  <circle cx="100" cy="100" r="76" stroke="#CBD5E1" strokeWidth="1" strokeDasharray="16 22" />
-                </svg>
-                <div className="hero-emblem-halo" aria-hidden="true" />
-                <img
-                  src="/logo.png"
-                  alt="6th Sense Personal"
-                  className="hero-logo-emblem"
-                />
-              </div>
-
-              <div className="hero-right-caption">
-                <strong>6TH SENSE PERSONAL</strong>
-                <span>Confluence, PA · Local Care</span>
-              </div>
+            {/* FULL-WIDTH FROSTED CHROME-EDGED BOTTOM TRUST BAR */}
+            <div className="hero-bottom-trust-bar">
+              <span>
+                <Check size={13} className="telemetry-ok" /> Avg Savings $80/mo
+              </span>
+              <span className="hero-trust-dot" aria-hidden="true">·</span>
+              <span>
+                <Check size={13} className="telemetry-blue" /> Hardship Pricing Support
+              </span>
+              <span className="hero-trust-dot" aria-hidden="true">·</span>
+              <span>
+                <Check size={13} className="telemetry-orange" /> No Gimmicks or Upsells
+              </span>
+              <span className="hero-trust-dot" aria-hidden="true">·</span>
+              <span>
+                <Check size={13} className="telemetry-ok" /> Same-Day Urgent Help
+              </span>
             </div>
           </div>
         </section>
 
-        {/* ═══ MIDDLE BENTO ROW: 3 GROUNDED SATIN TILES ═══ */}
+        {/* ═══ MIDDLE BENTO ROW: 3 CALM DAYLIGHT TILES ═══ */}
         <section className="home-bento-row">
-          {/* Tile 1: Live Audit Meter */}
+          {/* Tile 1: Audit Meter */}
           <div className="glass-panel bento-audit-card">
             <div className="bento-audit-copy">
-              <span className="bento-eyebrow">Audit Meter</span>
+              <span className="bento-eyebrow">Bill Audit Meter</span>
               <h3>Cut Monthly Bills</h3>
               <p>
-                Identify unused plans, carrier promos &amp; hidden fees in 2 minutes.
+                Spot unused plans, carrier credits &amp; hidden fees in 2 minutes.
               </p>
-              <Link to="/intake?service=cost-saving-audit" className="bento-link-orange">
+              <Link to="/intake?service=cost-saving-audit" className="bento-link-amber">
                 Launch 2-Min Audit →
               </Link>
             </div>
@@ -182,11 +159,11 @@ export default function Home() {
               <svg className="audit-gauge-svg" viewBox="0 0 120 120">
                 <defs>
                   <linearGradient id="homeAuditGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#2563EB" />
-                    <stop offset="100%" stopColor="#93C5FD" />
+                    <stop offset="0%" stopColor="#7DD3FC" />
+                    <stop offset="100%" stopColor="#F8FAFC" />
                   </linearGradient>
                 </defs>
-                <circle cx="60" cy="60" r="46" stroke="rgba(191,219,254,0.14)" strokeWidth="8" fill="none" />
+                <circle cx="60" cy="60" r="46" stroke="rgba(200, 194, 184, 0.16)" strokeWidth="8" fill="none" />
                 <circle
                   cx="60"
                   cy="60"
@@ -206,12 +183,12 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Tile 2: Urgent 911 & Hardship (Floating Foreground Pill) */}
+          {/* Tile 2: Urgent Help & Hardship (Floating Warm Amber Pill) */}
           <div className="bento-priority-wrap">
-            <span className="priority-pop-pill">⚡ 911 Priority</span>
+            <span className="priority-pop-pill">Same-Day Priority</span>
             <div className="glass-panel bento-priority-card">
               <div>
-                <h3>Urgent Triage &amp; Hardship</h3>
+                <h3>Urgent Help &amp; Hardship</h3>
                 <p>
                   Rapid same-day response for critical lockouts, plus sliding-scale hardship plans with special consideration for children&apos;s devices.
                 </p>
@@ -227,13 +204,13 @@ export default function Home() {
 
           {/* Tile 3: Paramedic-Grade Care Summary */}
           <div className="glass-panel bento-trust-card">
-            <div className="bento-metallic-bar" aria-hidden="true" />
+            <div className="bento-amber-bar" aria-hidden="true" />
             <div className="bento-trust-body">
               <div>
                 <span className="bento-eyebrow-muted">Local Trust</span>
                 <h3>Paramedic-Grade Care</h3>
                 <p>
-                  Built on years serving Confluence in EMS—calm troubleshooting, clear communication, and transparent flat rates.
+                  Built on years serving Confluence in EMS—calm troubleshooting, plain-spoken guidance, and transparent flat rates.
                 </p>
               </div>
               <div className="bento-trust-footer">
@@ -241,13 +218,13 @@ export default function Home() {
                 <span>·</span>
                 <span>TRANSPARENT</span>
                 <span>·</span>
-                <span className="bento-tag-green">VERIFIED</span>
+                <span className="bento-tag-green">NO UPSELLS</span>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ═══ BOTTOM 4 COMPACT SATIN HIGHLIGHTS ═══ */}
+        {/* ═══ BOTTOM 4 COMPACT SERVICE HIGHLIGHTS ═══ */}
         <section className="home-highlights-grid">
           {highlights.map((item) => {
             const Icon = item.icon;
@@ -288,13 +265,13 @@ export default function Home() {
         </section>
       </div>
 
-      {/* ─── Frosted Acrylic Promo Flyout ─── */}
+      {/* ─── Frosted Daylight Promo Flyout ─── */}
       {promoOpen && (
         <div className="promo-flyout-overlay" onClick={() => setPromoOpen(false)}>
           <div className="promo-flyout acrylic-panel" onClick={(e) => e.stopPropagation()}>
             <div className="promo-flyout-header">
               <h2>
-                <Tag size={20} style={{ color: 'var(--primary)' }} /> Current Promotions
+                <Tag size={20} style={{ color: 'var(--warm-amber-ink)' }} /> Current Promotions
               </h2>
               <button
                 type="button"
@@ -308,7 +285,7 @@ export default function Home() {
             <div className="promo-flyout-list">
               {promotions.map((p) => {
                 const parts = (p.description || '').split('|||');
-                const desc = parts[0].trim();
+                const desc = parts[0].replace(/\*\*/g, '').trim();
                 const price = parts.length > 1 ? parts[1].trim() : null;
                 return (
                   <div key={p.id} className="promo-flyout-card">

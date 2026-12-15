@@ -1990,23 +1990,23 @@ export function buildInvoicePrintHtml(
   <title>Invoice ${invoiceNumber}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 48px; }
-    .invoice-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 48px; border-bottom: 3px solid #ff6b00; padding-bottom: 24px; }
-    .brand { font-size: 26px; font-weight: 800; color: #ff6b00; letter-spacing: -0.5px; }
-    .brand span { color: #1e293b; }
+    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 48px; }
+    .invoice-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 48px; border-bottom: 3px solid #F97316; padding-bottom: 24px; }
+    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 26px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
+    .brand span { color: #C2410C; }
     .invoice-meta { text-align: right; }
-    .invoice-meta h2 { font-size: 22px; font-weight: 700; color: #1e293b; }
-    .invoice-meta p { font-size: 13px; color: #64748b; margin-top: 4px; }
+    .invoice-meta h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; color: #1E242B; }
+    .invoice-meta p { font-size: 13px; color: #5B6470; margin-top: 4px; }
     .section { margin-bottom: 32px; }
-    .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #64748b; margin-bottom: 10px; font-weight: 600; }
+    .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #5B6470; margin-bottom: 10px; font-weight: 600; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-    .field-label { font-size: 12px; color: #94a3b8; margin-bottom: 2px; }
-    .field-value { font-size: 15px; font-weight: 500; color: #1e293b; }
+    .field-label { font-size: 12px; color: #5B6470; margin-bottom: 2px; }
+    .field-value { font-size: 15px; font-weight: 600; color: #1E242B; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    thead th { background: #f1f5f9; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; font-weight: 600; }
-    tbody td { padding: 16px; border-bottom: 1px solid #e2e8f0; }
-    .total-row { background: #f8fafc; }
-    .total-row td { font-weight: 700; font-size: 16px; color: #1e293b; }
+    thead th { background: #F4F2EE; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #5B6470; font-weight: 600; }
+    tbody td { padding: 16px; border-bottom: 1px solid #E5E0D8; }
+    .total-row { background: #F8F6F2; }
+    .total-row td { font-weight: 700; font-size: 16px; color: #1E242B; }
     .amount-col { text-align: right; }
     .payment-box { margin-top: 28px; padding: 18px 22px; background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 8px; }
     .payment-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px dashed #bbf7d0; padding-bottom: 8px; }
@@ -2028,7 +2028,7 @@ export function buildInvoicePrintHtml(
       <h2>Invoice</h2>
       <p>${invoiceNumber}</p>
       <p>Date: ${today}</p>
-      <p style="margin-top: 8px; font-weight: 600; color: #ff6b00;">Status: ${safeInvoiceStatus}</p>
+      <p style="margin-top: 8px; font-weight: 600; color: #C2410C;">Status: ${safeInvoiceStatus}</p>
     </div>
   </div>
 
@@ -2046,7 +2046,7 @@ export function buildInvoicePrintHtml(
       <div class="field-value">${deviceInfo || '-'}</div>
       <div class="field-label" style="margin-top:4px;">${ticket.service || ticket.job_type || 'General Support'}</div>
       ${ticket.intake?.os ? `<div class="field-label">${ticket.intake.os}</div>` : ''}
-      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family: monospace; font-weight: 600; color: #ff6b00;">Ticket Code: ${ticket.ticket_code}</div>` : ''}
+      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family: 'IBM Plex Mono', monospace; font-weight: 600; color: #2563EB;">Ticket Code: ${ticket.ticket_code}</div>` : ''}
     </div>
   </div>
 
@@ -2432,14 +2432,14 @@ export function buildServiceSummaryPrintHtml(
   <title>Service Summary - ${escapeHtmlPrint(summaryRef)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 40px; line-height: 1.55; }
-    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; border-bottom: 3px solid #ff6b00; padding-bottom: 20px; }
-    .brand { font-size: 26px; font-weight: 800; color: #ff6b00; letter-spacing: -0.5px; }
-    .brand span { color: #1e293b; }
+    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 40px; line-height: 1.55; }
+    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; border-bottom: 3px solid #F97316; padding-bottom: 20px; }
+    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 26px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
+    .brand span { color: #C2410C; }
     .report-meta { text-align: right; }
-    .report-meta h2 { font-size: 22px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; }
-    .report-meta p { font-size: 13px; color: #64748b; margin-top: 4px; }
-    .badge { display: inline-block; background: rgba(255, 107, 0, 0.1); color: #ff6b00; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
+    .report-meta h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; color: #1E242B; text-transform: uppercase; letter-spacing: 0.5px; }
+    .report-meta p { font-size: 13px; color: #5B6470; margin-top: 4px; }
+    .badge { display: inline-block; background: rgba(249, 115, 22, 0.14); color: #C2410C; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 26px; }
     .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #64748b; margin-bottom: 8px; font-weight: 700; }
     .field-label { font-size: 12px; color: #94a3b8; }
@@ -2486,18 +2486,18 @@ export function buildServiceSummaryPrintHtml(
     .summary-transcript-box { margin-top: 6px; padding: 7px 9px; background: rgba(255,255,255,0.8); border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 11.5px; color: #475569; white-space: pre-wrap; }
     /* Appended Attached Documents Appendix */
     .appendix-section { margin-top: 36px; page-break-before: always; break-before: page; }
-    .appendix-heading-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 2px solid #ff6b00; padding-bottom: 8px; margin-bottom: 14px; }
-    .appendix-heading { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #0f172a; }
-    .appendix-zip-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; background: #ff6b00; color: #ffffff; font-size: 12px; font-weight: 700; text-decoration: none; }
-    .appendix-index-box { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+    .appendix-heading-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 2px solid #F97316; padding-bottom: 8px; margin-bottom: 14px; }
+    .appendix-heading { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #1E242B; }
+    .appendix-zip-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; background: #1E242B; color: #ffffff; font-size: 12px; font-weight: 700; text-decoration: none; }
+    .appendix-index-box { background: #F8F6F2; border: 1px solid #C8C2B8; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
     .appendix-index-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-    .appendix-index-item { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; padding: 5px 8px; background: #ffffff; border: 1px solid #fde68a; border-radius: 6px; }
-    .appendix-doc-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; background: #f8fafc; break-inside: avoid; }
-    .appendix-doc-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
-    .appendix-doc-title-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #0f172a; }
-    .appendix-doc-badge { font-family: monospace; font-size: 10.5px; font-weight: 700; background: #0f172a; color: #fff; padding: 2px 7px; border-radius: 4px; }
-    .appendix-doc-title-link { color: #0f172a; text-decoration: underline; }
-    .appendix-doc-link { font-size: 12px; color: #ea580c; text-decoration: none; font-weight: 600; }
+    .appendix-index-item { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; padding: 5px 8px; background: #ffffff; border: 1px solid #E5E0D8; border-radius: 6px; }
+    .appendix-doc-card { border: 1px solid #C8C2B8; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; background: #F8F6F2; break-inside: avoid; }
+    .appendix-doc-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #E5E0D8; }
+    .appendix-doc-title-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #1E242B; }
+    .appendix-doc-badge { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; font-weight: 700; background: #1E242B; color: #fff; padding: 2px 7px; border-radius: 4px; }
+    .appendix-doc-title-link { color: #1E242B; text-decoration: underline; }
+    .appendix-doc-link { font-size: 12px; color: #2563EB; text-decoration: none; font-weight: 600; }
     .appendix-doc-prose { background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 14px; font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1e293b; white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
     .appendix-doc-note { font-size: 12px; color: #475569; padding: 6px 0; }
     .appendix-html-frame { width: 100%; height: 540px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; margin-top: 6px; }
@@ -2519,7 +2519,7 @@ export function buildServiceSummaryPrintHtml(
   <div class="report-header">
     <div>
       <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#64748b; margin-top:6px;">Technical Support &amp; IT Consulting</p>
+      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Local Home Tech Consulting</p>
       <p style="font-size:13px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
     </div>
     <div class="report-meta">
@@ -2545,7 +2545,7 @@ export function buildServiceSummaryPrintHtml(
       <div class="field-label" style="margin-top:4px;">${escapeHtmlPrint(deviceInfo)}</div>
       ${!isComputer && ticket.intake?.imei ? `<div class="field-label" style="font-family:monospace;">IMEI: ${escapeHtmlPrint(ticket.intake.imei)}</div>` : ''}
       ${isComputer && (primaryLine.cpu || primaryLine.ram) ? `<div class="field-label">${escapeHtmlPrint([primaryLine.cpu, primaryLine.ram, primaryLine.storage].filter(Boolean).join(' • '))}</div>` : ''}
-      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family:monospace; color:#ff6b00; font-weight:600;">Ticket Code: ${escapeHtmlPrint(ticket.ticket_code)}</div>` : ''}
+      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family:'IBM Plex Mono', monospace; color:#2563EB; font-weight:600;">Ticket Code: ${escapeHtmlPrint(ticket.ticket_code)}</div>` : ''}
     </div>
   </div>
 
@@ -2607,7 +2607,7 @@ export function buildServiceSummaryPrintHtml(
   </div>
 
   <div class="footer">
-    6th Sense Personal • Premium Tech Support, Device Repairs, and IT Consulting • Confluence, PA<br/>
+    6th Sense Personal • Local Home Tech Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
     For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
   </div>
 
@@ -2776,18 +2776,18 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   <title>Cost-Saving Audit Report - ${auditRef}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #fff; padding: 48px; line-height: 1.6; }
-    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; border-bottom: 3px solid #ff6b00; padding-bottom: 24px; }
-    .brand { font-size: 26px; font-weight: 800; color: #ff6b00; letter-spacing: -0.5px; }
-    .brand span { color: #1e293b; }
+    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 48px; line-height: 1.6; }
+    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; border-bottom: 3px solid #F97316; padding-bottom: 24px; }
+    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 26px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
+    .brand span { color: #C2410C; }
     .report-meta { text-align: right; }
-    .report-meta h2 { font-size: 22px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; }
-    .report-meta p { font-size: 13px; color: #64748b; margin-top: 4px; }
-    .badge { display: inline-block; background: rgba(16, 185, 129, 0.1); color: #059669; border: 1px solid rgba(16, 185, 129, 0.3); padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
-    .hero-banner { background: linear-gradient(135deg, #fff7ed 0%, #ecfdf5 100%); border: 1.5px solid #fed7aa; border-radius: 12px; padding: 24px 28px; margin-bottom: 32px; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px; align-items: center; }
-    .hero-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #64748b; font-weight: 700; margin-bottom: 4px; }
-    .hero-stat-value { font-size: 32px; font-weight: 800; color: #059669; font-family: monospace; }
-    .hero-stat-value.primary { color: #ea580c; }
+    .report-meta h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; color: #1E242B; text-transform: uppercase; letter-spacing: 0.5px; }
+    .report-meta p { font-size: 13px; color: #5B6470; margin-top: 4px; }
+    .badge { display: inline-block; background: rgba(5, 150, 105, 0.1); color: #047857; border: 1px solid rgba(5, 150, 105, 0.3); padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
+    .hero-banner { background: linear-gradient(135deg, #F8F6F2 0%, #ECFDF5 100%); border: 1.5px solid #C8C2B8; border-top: 3px solid #F97316; border-radius: 12px; padding: 24px 28px; margin-bottom: 32px; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px; align-items: center; }
+    .hero-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #5B6470; font-weight: 700; margin-bottom: 4px; }
+    .hero-stat-value { font-size: 32px; font-weight: 800; color: #047857; font-family: 'IBM Plex Mono', monospace; }
+    .hero-stat-value.primary { color: #C2410C; }
     .hero-stat-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-bottom: 32px; }
     .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: #475569; margin-bottom: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
@@ -2810,7 +2810,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   <div class="report-header">
     <div>
       <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#64748b; margin-top:6px;">Technology Advisory &amp; Digital Concierge</p>
+      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Local Home Technology Consulting &amp; Bill Audit</p>
       <p style="font-size:13px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
     </div>
     <div class="report-meta">
@@ -2957,7 +2957,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   </div>
 
   <div class="footer">
-    6th Sense Personal • Premium Tech Support, Device Repairs, and IT Consulting • Confluence, PA<br/>
+    6th Sense Personal • Local Home Tech Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
     For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
   </div>
 

@@ -26,7 +26,7 @@ function CopyPill({ value, copyId, copiedFieldId, onCopy }) {
           className="copy-mini-btn"
           title="Copy value"
         >
-          {copiedFieldId === copyId ? <Check size={12} style={{ color: '#34d399' }} /> : <Copy size={12} />}
+          {copiedFieldId === copyId ? <Check size={12} style={{ color: '#34D399' }} /> : <Copy size={12} />}
           {copiedFieldId === copyId ? 'Copied' : 'Copy'}
         </button>
       )}
@@ -111,7 +111,7 @@ export default function DeviceLineDisplay({
                   {(line.managed === 'Parental' || line.childName || line.childDob || line.childEmail) && (
                     <>
                       <tr>
-                        <th colSpan={4} style={{ color: '#c084fc', background: 'rgba(168, 85, 247, 0.08)' }}>
+                        <th colSpan={4} style={{ color: '#C084FC', background: 'rgba(168, 85, 247, 0.08)' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                             <User size={12} /> Parental-Managed Child Information
                           </span>
@@ -218,7 +218,7 @@ export default function DeviceLineDisplay({
                       </tr>
                       <tr>
                         <td className="dev-lbl">Carrier / Provider</td>
-                        <td className="dev-val" style={{ color: '#34d399', fontWeight: 600 }}>{providerName || '—'}</td>
+                        <td className="dev-val" style={{ color: '#34D399', fontWeight: 600 }}>{providerName || '—'}</td>
                         <td className="dev-lbl">Line Phone Number</td>
                         <td className="dev-val monospace">{line.phoneNumber || '—'}</td>
                       </tr>
@@ -251,7 +251,7 @@ export default function DeviceLineDisplay({
                       {(line.hasServicePin || line.hasSimKit) && (
                         <>
                           <tr>
-                            <th colSpan={4} style={{ color: 'var(--primary)', background: 'rgba(255, 107, 0, 0.08)' }}>
+                            <th colSpan={4} style={{ color: 'var(--primary)', background: 'rgba(245, 158, 11, 0.08)' }}>
                               Redemption &amp; SIM Kit Information {line.hasSimKit ? '• [SIM Kit on Hand]' : ''}
                             </th>
                           </tr>

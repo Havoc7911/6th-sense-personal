@@ -1,4 +1,4 @@
-/* ClientPortal.css — Satin Obsidian + Frosted Acrylic Messaging + Pale-Blue Metallic */
+/* ClientPortal.css — Refined Dark Studio (Midnight Canvas + Deep Slate + Champagne Silver + Warm Amber & Ice Cyan) */
 .portal-container {
   display: flex;
   gap: 2rem;
@@ -11,6 +11,7 @@
   padding: 1.75rem;
   position: sticky;
   top: 90px;
+  border-top: 3px solid var(--warm-amber);
 }
 
 .client-info {
@@ -19,21 +20,21 @@
   gap: 1rem;
   margin-bottom: 1.75rem;
   padding-bottom: 1.25rem;
-  border-bottom: 1px solid rgba(191, 219, 254, 0.14);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .avatar {
   width: 46px;
   height: 46px;
-  background: linear-gradient(135deg, var(--cobalt), #1D4ED8);
-  border: 1px solid rgba(191, 219, 254, 0.3);
+  background: linear-gradient(135deg, #3B82F6, #2563EB);
+  border: 1px solid rgba(226, 232, 240, 0.32);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
   font-size: 1.15rem;
-  color: #ffffff;
+  color: #FFFFFF;
   flex-shrink: 0;
 }
 
@@ -51,8 +52,9 @@
   padding: 0.72rem 0.95rem;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--muted-slate);
   font-size: 0.94rem;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
   border-radius: 10px;
@@ -60,20 +62,20 @@
 }
 
 .portal-nav-btn:hover {
-  background: rgba(191, 219, 254, 0.06);
-  color: var(--text-main);
+  background: rgba(200, 194, 184, 0.08);
+  color: var(--crisp-frost);
 }
 
 .portal-nav-btn.active {
-  background: rgba(37, 99, 235, 0.16);
-  color: var(--text-main);
-  font-weight: 600;
-  border-left: 3px solid var(--primary);
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--crisp-frost);
+  font-weight: 700;
+  border-left: 3px solid var(--warm-amber);
 }
 
 .badge {
-  background: var(--primary);
-  color: #090B0E;
+  background: var(--warm-amber);
+  color: #0B0F19;
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 0.7rem;
@@ -90,6 +92,7 @@
 .portal-title {
   font-size: 1.9rem;
   margin-bottom: 1.75rem;
+  color: var(--crisp-frost);
 }
 
 .dashboard-stats {
@@ -106,15 +109,16 @@
 }
 
 .stat-icon {
-  background: rgba(37, 99, 235, 0.14);
-  border: 1px solid rgba(191, 219, 254, 0.2);
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  color: var(--ice-cyan);
   padding: 0.75rem;
   border-radius: 12px;
   box-sizing: content-box;
 }
 
-.text-warning { color: #F59E0B; }
-.text-success { color: #10B981; }
+.text-warning { color: var(--warm-amber-bright); }
+.text-success { color: var(--status-emerald); }
 
 .stat-details h4 {
   margin: 0 0 0.25rem 0;
@@ -122,7 +126,7 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-muted);
+  color: var(--muted-slate);
   font-weight: 600;
 }
 
@@ -130,6 +134,7 @@
   font-family: var(--font-mono);
   font-size: 1.75rem;
   font-weight: 700;
+  color: var(--crisp-frost);
 }
 
 .mt-8 { margin-top: 2rem; margin-bottom: 1rem; }
@@ -149,7 +154,7 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 1rem;
-  border-bottom: 1px solid rgba(191, 219, 254, 0.12);
+  border-bottom: 1px solid rgba(200, 194, 184, 0.14);
   padding-bottom: 0.75rem;
 }
 
@@ -159,48 +164,46 @@
   gap: 0.5rem;
   font-family: var(--font-mono);
   font-weight: 600;
-  color: #93C5FD;
+  color: var(--ice-cyan);
 }
 
 .status-badge {
   padding: 0.25rem 0.75rem;
   border-radius: 9999px;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
-.status-badge.pending    { background: rgba(148, 163, 184, 0.18); color: #E2E8F0; }
-.status-badge.in-progress { background: rgba(245, 158, 11, 0.2); color: #FCD34D; }
-.status-badge.completed   { background: rgba(16, 185, 129, 0.2); color: #6EE7B7; }
-.status-badge.cancelled   { background: rgba(100, 116, 139, 0.3); color: #CBD5E1; }
-.status-badge.estimated   { background: rgba(250, 204, 21, 0.2); color: #FDE68A; }
-.status-badge.needs-authorization { background: rgba(255, 107, 0, 0.16); color: #FFB84D; }
-.status-badge.replied     { background: rgba(37, 99, 235, 0.18); color: #93C5FD; }
-.status-badge.converted   { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; }
-.status-badge.authorized  { background: rgba(16, 185, 129, 0.22); color: #6EE7B7; }
+.status-badge.pending           { background: rgba(148, 163, 184, 0.18); color: #E2E8F0; }
+.status-badge.in-progress       { background: rgba(249, 115, 22, 0.2); color: #FB923C; }
+.status-badge.completed         { background: rgba(52, 211, 153, 0.18); color: #34D399; }
+.status-badge.cancelled         { background: rgba(100, 116, 139, 0.26); color: #94A3B8; }
+.status-badge.estimated         { background: rgba(249, 115, 22, 0.22); color: #FDE68A; }
+.status-badge.needs-authorization { background: rgba(249, 115, 22, 0.24); color: #FB923C; border: 1px solid rgba(249, 115, 22, 0.45); }
+.status-badge.replied           { background: rgba(59, 130, 246, 0.2); color: #60A5FA; }
+.status-badge.converted         { background: rgba(52, 211, 153, 0.18); color: #34D399; }
+.status-badge.authorized        { background: rgba(52, 211, 153, 0.22); color: #34D399; }
 
-.request-body h4 { margin-bottom: 0.25rem; }
-.request-date { font-size: 0.875rem; color: var(--text-muted); margin-top: 0.5rem; }
+.request-body h4 { margin-bottom: 0.25rem; color: var(--crisp-frost); }
+.request-date { font-size: 0.875rem; color: var(--muted-slate); margin-top: 0.5rem; }
 
-/* Frosted Acrylic Messaging Panel */
+/* Frosted Dark Studio Messaging Panel */
 .messaging-tab {
   display: flex;
   flex-direction: column;
   height: calc(100vh - 12rem);
   padding: 0;
   overflow: hidden;
-  background: linear-gradient(145deg, rgba(24, 34, 54, 0.68) 0%, rgba(11, 16, 28, 0.78) 100%);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  border: 1px solid rgba(191, 219, 254, 0.22);
+  background: var(--deep-slate-surface);
+  border: 1px solid rgba(200, 194, 184, 0.2);
 }
 
 .messaging-header {
   padding: 1.35rem 1.5rem;
-  border-bottom: 1px solid rgba(191, 219, 254, 0.15);
-  background: rgba(8, 12, 22, 0.55);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.2);
+  background: var(--studio-inset);
 }
-.messaging-header h3 { margin: 0; }
+.messaging-header h3 { margin: 0; color: var(--crisp-frost); }
 
 .message-list {
   flex-grow: 1;
@@ -209,6 +212,7 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  background: var(--midnight-canvas);
 }
 
 .message-bubble {
@@ -228,24 +232,24 @@
 
 .message-bubble.tech {
   align-self: flex-start;
-  background: #0A0E17;
-  border: 1px solid rgba(191, 219, 254, 0.18);
-  color: var(--text-main);
+  background: var(--deep-slate-surface);
+  border: 1px solid rgba(200, 194, 184, 0.2);
+  color: var(--crisp-frost);
   border-bottom-left-radius: 4px;
 }
 
 .message-bubble.client {
   align-self: flex-end;
-  background: linear-gradient(135deg, #FF6B00, #FF8C2B);
-  color: #090B0E;
-  font-weight: 500;
+  background: linear-gradient(135deg, #F97316, #FB923C);
+  color: #0B0F19;
+  font-weight: 600;
   border-bottom-right-radius: 4px;
 }
 
 .message-input-area {
   padding: 1.25rem 1.5rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.15);
-  background: rgba(8, 12, 22, 0.55);
+  border-top: 1px solid rgba(226, 232, 240, 0.2);
+  background: var(--studio-inset);
   display: flex;
   gap: 0.85rem;
 }
@@ -277,7 +281,7 @@
 .accept-quote-section {
   margin-top: 1rem;
   padding-top: 1rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.12);
+  border-top: 1px solid rgba(200, 194, 184, 0.14);
 }
 
 .button.accept-btn {
@@ -285,8 +289,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  background: linear-gradient(135deg, var(--primary), var(--primary-hover));
-  color: #090B0E;
+  background: linear-gradient(135deg, #F97316, #FB923C);
+  color: #0B0F19;
   padding: 0.875rem 1.5rem;
   border-radius: 10px;
   font-weight: 700;
@@ -306,19 +310,19 @@
   gap: 0.5rem;
   margin-top: 1rem;
   padding: 0.75rem 1rem;
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.32);
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.34);
   border-radius: 10px;
-  color: #6EE7B7;
+  color: var(--status-emerald);
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* ── Service Summary ── */
 .summary-section {
   margin-top: 1rem;
   padding-top: 1rem;
-  border-top: 1px solid rgba(191, 219, 254, 0.12);
+  border-top: 1px solid rgba(200, 194, 184, 0.14);
 }
 .summary-header {
   display: flex;
@@ -327,7 +331,7 @@
   font-family: var(--font-mono);
   font-size: 0.8rem;
   font-weight: 600;
-  color: #10B981;
+  color: var(--status-emerald);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: 0.75rem;
@@ -335,28 +339,28 @@
 .summary-text {
   font-family: var(--font-body);
   font-size: 0.875rem;
-  color: #CBD5E1;
+  color: var(--soft-frost);
   white-space: pre-wrap;
-  background: #0A0E17;
+  background: var(--studio-inset);
   padding: 1rem;
   border-radius: 10px;
-  border: 1px solid rgba(191, 219, 254, 0.14);
+  border: 1px solid rgba(226, 232, 240, 0.2);
   margin: 0;
   line-height: 1.6;
 }
 
 @keyframes pulseGlow {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(255, 107, 0, 0.35);
-    border-color: rgba(255, 107, 0, 0.55);
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.25);
+    border-color: rgba(249, 115, 22, 0.55);
   }
   50% {
-    box-shadow: 0 0 16px 2px rgba(255, 107, 0, 0.22);
-    border-color: rgba(255, 107, 0, 0.85);
+    box-shadow: 0 0 14px 2px rgba(249, 115, 22, 0.18);
+    border-color: var(--warm-amber);
   }
 }
 
-/* ── Satin Obsidian Client Portal Tabs & Filter Bar ── */
+/* ── Dark Studio Client Portal Tabs & Filter Bar ── */
 .client-filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -364,9 +368,8 @@
   padding: 0.75rem 1rem;
   margin-bottom: 1.25rem;
   border-radius: 12px;
-  background: rgba(13, 19, 32, 0.78);
-  backdrop-filter: blur(22px);
-  border: 1px solid rgba(191, 219, 254, 0.16);
+  background: var(--deep-slate-surface);
+  border: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .client-filter-pill {
@@ -375,9 +378,9 @@
   gap: 0.4rem;
   padding: 0.36rem 0.78rem;
   border-radius: 999px;
-  border: 1px solid rgba(191, 219, 254, 0.16);
-  background: rgba(8, 11, 18, 0.72);
-  color: #CBD5E1;
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  background: var(--studio-inset);
+  color: var(--muted-slate);
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
@@ -385,23 +388,28 @@
 }
 
 .client-filter-pill:hover {
-  border-color: rgba(147, 197, 253, 0.42);
-  color: #FFFFFF;
+  border-color: rgba(200, 194, 184, 0.42);
+  color: var(--crisp-frost);
 }
 
 .client-filter-pill.active {
-  background: rgba(37, 99, 235, 0.24);
-  border-color: rgba(147, 197, 253, 0.55);
-  color: #FFFFFF;
+  background: rgba(59, 130, 246, 0.24);
+  border-color: var(--ice-cyan);
+  color: var(--crisp-frost);
 }
 
 .client-pill-cnt {
-  background: rgba(191, 219, 254, 0.14);
-  color: #93C5FD;
+  background: rgba(96, 165, 250, 0.16);
+  color: var(--ice-cyan);
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 0.68rem;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
+}
+
+.client-filter-pill.active .client-pill-cnt {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
 }
 
 .client-workspace-tabs {
@@ -410,9 +418,8 @@
   gap: 0.45rem;
   padding: 0.5rem;
   border-radius: 12px;
-  background: rgba(10, 14, 23, 0.85);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(191, 219, 254, 0.16);
+  background: var(--studio-inset);
+  border: 1px solid rgba(226, 232, 240, 0.2);
 }
 
 .client-tab-btn {
@@ -423,7 +430,7 @@
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
-  color: #94A3B8;
+  color: var(--muted-slate);
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
@@ -431,25 +438,25 @@
 }
 
 .client-tab-btn:hover {
-  background: rgba(191, 219, 254, 0.06);
-  color: #E2E8F0;
+  background: rgba(200, 194, 184, 0.06);
+  color: var(--crisp-frost);
 }
 
 .client-tab-btn.active {
-  background: rgba(37, 99, 235, 0.18);
-  border-color: rgba(147, 197, 253, 0.35);
-  border-bottom: 2px solid var(--primary);
-  color: #FFFFFF;
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.35);
+  border-bottom: 2px solid var(--warm-amber);
+  color: var(--crisp-frost);
 }
 
 .client-tab-btn.active .client-pill-cnt {
-  background: rgba(255, 107, 0, 0.2);
-  color: #FF9E53;
+  background: rgba(249, 115, 22, 0.22);
+  color: var(--warm-amber-bright);
 }
 
 .client-meeting-card {
-  background: linear-gradient(155deg, rgba(19, 25, 38, 0.92), rgba(10, 14, 23, 0.98));
-  border: 1px solid rgba(191, 219, 254, 0.18);
+  background: var(--studio-inset);
+  border: 1px solid rgba(226, 232, 240, 0.22);
   border-radius: 10px;
   padding: 0.95rem 1.05rem;
 }
@@ -458,13 +465,13 @@
   margin-top: 1rem;
   padding: 0.9rem 1rem;
   border-radius: 10px;
-  background: rgba(13, 19, 32, 0.72);
-  border: 1px solid rgba(191, 219, 254, 0.16);
+  background: var(--studio-inset);
+  border: 1px solid rgba(226, 232, 240, 0.22);
 }
 
 .client-schedule-box.retainer {
-  background: rgba(255, 107, 0, 0.08);
-  border-color: rgba(255, 140, 43, 0.32);
+  background: rgba(249, 115, 22, 0.09);
+  border-color: rgba(249, 115, 22, 0.35);
 }
 
 /* ── Client Portal Authorization Banners & Digital Signature Modal ── */
@@ -477,8 +484,8 @@
   padding: 1rem 1.25rem;
   margin-bottom: 1rem;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(255, 107, 0, 0.16), rgba(255, 107, 0, 0.05));
-  border: 1.5px solid rgba(255, 140, 43, 0.5);
+  background: rgba(249, 115, 22, 0.12);
+  border: 1.5px solid rgba(249, 115, 22, 0.45);
 }
 
 .client-signed-banner {
@@ -487,7 +494,7 @@
   gap: 0.75rem;
   padding: 0.85rem 1.15rem;
   border-radius: 12px;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(52, 211, 153, 0.38);
-  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: var(--status-emerald);
 }

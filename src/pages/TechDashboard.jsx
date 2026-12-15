@@ -252,7 +252,7 @@ function PromotionsPanel() {
         <button onClick={handleAddNew} className="button small-btn flex items-center gap-2"><Plus size={16}/> New Promo</button>
       </div>
       
-      {error && <p style={{color: '#fca5a5'}}>{error}</p>}
+      {error && <p style={{color: '#FCA5A5'}}>{error}</p>}
       {loading ? <p className="text-muted">Loading...</p> : (
         <div className="ticket-detail-grid">
           {promotions.map(p => (
@@ -273,8 +273,8 @@ function PromotionsPanel() {
                 </div>
                 <p className="text-muted mb-4">{(p.description || '').split('|||')[0].trim()}</p>
                 <div className="flex gap-2 items-center">
-                  {p.price && <span className="home-promo-code inline-block" style={{background: 'rgba(255,107,0,0.1)', color: 'var(--primary)', border: '1px solid var(--primary)'}}>{p.price}</span>}
-                  {!p.price && p.description && p.description.includes('|||') && <span className="home-promo-code inline-block" style={{background: 'rgba(255,107,0,0.1)', color: 'var(--primary)', border: '1px solid var(--primary)'}}>{p.description.split('|||')[1].trim()}</span>}
+                  {p.price && <span className="home-promo-code inline-block" style={{background: 'rgba(249, 115, 22,0.1)', color: 'var(--primary)', border: '1px solid var(--primary)'}}>{p.price}</span>}
+                  {!p.price && p.description && p.description.includes('|||') && <span className="home-promo-code inline-block" style={{background: 'rgba(249, 115, 22,0.1)', color: 'var(--primary)', border: '1px solid var(--primary)'}}>{p.description.split('|||')[1].trim()}</span>}
                   {p.code && <span className="home-promo-code inline-block">{p.code}</span>}
                 </div>
               </div>
@@ -1218,7 +1218,7 @@ function SettingsPanel() {
         )}
 
         {sigStatusMsg && <div className="text-emerald-400 text-sm mt-3">✓ {sigStatusMsg}</div>}
-        {sigErrorMsg && <div className="text-xs mt-3" style={{ color: '#fca5a5' }}>{sigErrorMsg}</div>}
+        {sigErrorMsg && <div className="text-xs mt-3" style={{ color: '#FCA5A5' }}>{sigErrorMsg}</div>}
       </div>
 
       {/* 3. Digital Signing Certificate Section */}
@@ -1276,7 +1276,7 @@ function SettingsPanel() {
         </div>
 
         {certError && (
-          <div className="text-xs mb-3" style={{ color: '#fca5a5' }}>{certError}</div>
+          <div className="text-xs mb-3" style={{ color: '#FCA5A5' }}>{certError}</div>
         )}
 
         {certConfigured && (
@@ -1438,7 +1438,7 @@ function SettingsPanel() {
 
         <div className="flex flex-col gap-4">
           {/* Google Workspace */}
-          <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(200, 194, 184, 0.12)', border: '1px solid rgba(200, 194, 184, 0.12)' }}>
             <label className="checkbox-label text-sm mb-2">
               <input
                 type="checkbox"
@@ -1467,7 +1467,7 @@ function SettingsPanel() {
           </div>
 
           {/* Samsung Calendar */}
-          <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(200, 194, 184, 0.12)', border: '1px solid rgba(200, 194, 184, 0.12)' }}>
             <label className="checkbox-label text-sm mb-2">
               <input
                 type="checkbox"
@@ -1496,7 +1496,7 @@ function SettingsPanel() {
           </div>
 
           {/* Nextcloud */}
-          <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(200, 194, 184, 0.12)', border: '1px solid rgba(200, 194, 184, 0.12)' }}>
             <label className="checkbox-label text-sm mb-2">
               <input
                 type="checkbox"
@@ -1591,7 +1591,7 @@ function SettingsPanel() {
         {calTestResult && (
           <div className="cal-provider-pills mt-3">
             {calTestResult.error ? (
-              <span className="text-xs" style={{ color: '#fca5a5' }}>{calTestResult.error}</span>
+              <span className="text-xs" style={{ color: '#FCA5A5' }}>{calTestResult.error}</span>
             ) : (
               Object.entries(calTestResult.providers || {}).map(([k, info]) => (
                 <span key={k} className={`cal-provider-pill cal-status-${info.status || 'unconfigured'}`}>
@@ -1618,7 +1618,7 @@ function SettingsPanel() {
           Configure <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, and <code>TWILIO_FROM_NUMBER</code> in Vercel environment variables for live SMS/MMS delivery, or test end-to-end in Logged Fallback Mode right now.
         </p>
 
-        {smsHealthErr && <p className="text-xs" style={{ color: '#fca5a5' }}>{smsHealthErr}</p>}
+        {smsHealthErr && <p className="text-xs" style={{ color: '#FCA5A5' }}>{smsHealthErr}</p>}
 
         {smsHealth && (
           <div className="flex flex-col gap-3 mb-4">
@@ -1636,14 +1636,14 @@ function SettingsPanel() {
 
             <div className="text-xs" style={{ background: 'rgba(8,12,22,0.75)', border: '1px solid rgba(147,197,253,0.18)', borderRadius: '8px', padding: '0.7rem 0.85rem' }}>
               <div style={{ marginBottom: '0.45rem' }}>
-                <strong style={{ color: '#93c5fd' }}>Twilio Inbound Webhook URL (HTTP POST):</strong>
-                <div style={{ fontFamily: 'monospace', color: '#e2e8f0', wordBreak: 'break-all', marginTop: '0.15rem' }}>
+                <strong style={{ color: '#60A5FA' }}>Twilio Inbound Webhook URL (HTTP POST):</strong>
+                <div style={{ fontFamily: 'monospace', color: '#F8FAFC', wordBreak: 'break-all', marginTop: '0.15rem' }}>
                   {smsHealth.inboundWebhookUrl}
                 </div>
               </div>
               <div>
-                <strong style={{ color: '#93c5fd' }}>Twilio StatusCallback URL (HTTP POST):</strong>
-                <div style={{ fontFamily: 'monospace', color: '#e2e8f0', wordBreak: 'break-all', marginTop: '0.15rem' }}>
+                <strong style={{ color: '#60A5FA' }}>Twilio StatusCallback URL (HTTP POST):</strong>
+                <div style={{ fontFamily: 'monospace', color: '#F8FAFC', wordBreak: 'break-all', marginTop: '0.15rem' }}>
                   {smsHealth.statusWebhookUrl}
                 </div>
               </div>
@@ -1689,7 +1689,7 @@ function SettingsPanel() {
           </button>
         </div>
         {testSmsResult && (
-          <div className="text-xs mt-2" style={{ color: testSmsResult.startsWith('✓') ? '#6ee7b7' : '#fca5a5' }}>
+          <div className="text-xs mt-2" style={{ color: testSmsResult.startsWith('✓') ? '#34D399' : '#FCA5A5' }}>
             {testSmsResult}
           </div>
         )}
@@ -2718,11 +2718,11 @@ export default function TechDashboard() {
         <div className="tech-profile">
           <img src="/logo.png" alt="6th Sense Personal" className="tech-brand-emblem" />
           <div>
-            <h3 style={{ margin: 0, fontSize: '0.95rem' }}>
-              6th <span style={{ color: 'var(--primary)' }}>SENSE</span>
+            <h3 style={{ margin: 0, fontSize: '0.98rem', color: 'var(--deep-slate)' }}>
+              6th Sense
             </h3>
-            <p className="text-muted text-sm" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.1em' }}>
-              TECH COMMAND
+            <p className="text-muted text-sm" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.12em', color: 'var(--command-blue-hover)' }}>
+              TECH PORTAL
             </p>
           </div>
         </div>
@@ -2754,7 +2754,7 @@ export default function TechDashboard() {
           </button>
           <button type="button" className={`tech-nav-btn ${activeView === 'gemini' ? 'active' : ''}`}
             onClick={() => setActiveView('gemini')}>
-            <Sparkles size={18} style={{ color: '#60a5fa' }} /> Gemini AI &amp; MCP
+            <Sparkles size={18} style={{ color: '#60A5FA' }} /> Gemini AI &amp; MCP
           </button>
           <button type="button" className={`tech-nav-btn ${activeView === 'settings' ? 'active' : ''}`}
             onClick={() => { setActiveView('settings'); setSelectedTicket(null); }}>
@@ -2786,7 +2786,7 @@ export default function TechDashboard() {
           <SettingsPanel />
         ) : (
           <>
-            {loadError && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{loadError}</p>}
+            {loadError && <p style={{ color: '#FCA5A5', marginBottom: '1rem' }}>{loadError}</p>}
 
             {!selectedTicket ? (
               /* ── Ticket List + KPI Command Strip + Tag Filter Bar ── */
@@ -2828,7 +2828,7 @@ export default function TechDashboard() {
                       {unmatchedSmsList.length > 0 && (
                         <div className="sms-unmatched-banner animate-fade-in">
                           <div className="flex justify-between items-center flex-wrap gap-2">
-                            <strong className="text-xs" style={{ color: '#fcd34d', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <strong className="text-xs" style={{ color: '#FB923C', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                               <Smartphone size={14} /> Unmatched Inbound SMS / MMS ({unmatchedSmsList.length})
                             </strong>
                             <span className="text-xs text-muted">Assign incoming texts from unrecognized numbers to a ticket:</span>
@@ -2836,7 +2836,7 @@ export default function TechDashboard() {
                           {unmatchedSmsList.map((u) => (
                             <div key={u.id} className="sms-unmatched-row">
                               <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-                                <div className="text-xs font-bold" style={{ color: '#f8fafc' }}>
+                                <div className="text-xs font-bold" style={{ color: '#F8FAFC' }}>
                                   {formatPhone(u.from_phone) || u.from_phone}
                                   {Array.isArray(u.media_items) && u.media_items.length > 0 && (
                                     <span className="dev-badge blue" style={{ marginLeft: '0.4rem', fontSize: '0.64rem' }}>
@@ -3009,8 +3009,8 @@ export default function TechDashboard() {
 
                   return (
                     <div className="ticket-groups">
-                      <TicketGroup title="Needs Action" items={needsAction} onSelect={setSelectedTicket} accent="#f87171" />
-                      <TicketGroup title="In Progress" items={inProgress} onSelect={setSelectedTicket} accent="#fbbf24" />
+                      <TicketGroup title="Needs Action" items={needsAction} onSelect={setSelectedTicket} accent="#FCA5A5" />
+                      <TicketGroup title="In Progress" items={inProgress} onSelect={setSelectedTicket} accent="#FB923C" />
                       <TicketGroup title="Closed" items={closed} onSelect={setSelectedTicket} defaultOpen={false} accent="#9ca3af" />
                     </div>
                   );
@@ -3111,7 +3111,7 @@ export default function TechDashboard() {
                       borderRadius: '10px',
                       background: 'rgba(16, 185, 129, 0.12)',
                       border: '1px solid rgba(52, 211, 153, 0.4)',
-                      color: '#6ee7b7',
+                      color: '#34D399',
                       fontSize: '0.85rem',
                     }}
                   >
@@ -3337,7 +3337,7 @@ export default function TechDashboard() {
                               const magicUrl = portalAccess.magicLinkUrl || defaultMagic;
 
                               return (
-                                <div className="client-child-card" style={{ borderColor: 'rgba(255,107,0,0.35)', background: 'rgba(255,107,0,0.06)' }}>
+                                <div className="client-child-card" style={{ borderColor: 'rgba(249, 115, 22,0.35)', background: 'rgba(249, 115, 22,0.06)' }}>
                                   <div className="flex justify-between items-center mb-1">
                                     <span className="client-child-card-title" style={{ color: 'var(--primary)' }}>
                                       Client Portal Access {portalAccess.includeOnReports ? '(Included on Reports)' : ''}
@@ -3396,14 +3396,14 @@ export default function TechDashboard() {
                                   const age = calculateAgeFromDob(c.dob);
                                   return (
                                     <div key={ci} style={{ marginBottom: ci < parsed.childInfo.length - 1 ? '0.5rem' : 0 }}>
-                                      <div style={{ fontWeight: 700, color: '#f8fafc' }}>
+                                      <div style={{ fontWeight: 700, color: '#F8FAFC' }}>
                                         {c.name || 'Child'}{c.deviceLabel ? ` — ${c.deviceLabel}` : ''}
                                       </div>
                                       <div className="text-xs text-muted">
                                         {c.dob ? `DOB: ${c.dob}${age !== null ? ` (Age ${age})` : ''}` : 'DOB: —'}
                                       </div>
                                       {c.email && (
-                                        <div className="text-xs" style={{ color: '#e2e8f0' }}>ID/Email: {c.email}</div>
+                                        <div className="text-xs" style={{ color: '#F8FAFC' }}>ID/Email: {c.email}</div>
                                       )}
                                     </div>
                                   );
@@ -3487,7 +3487,7 @@ export default function TechDashboard() {
                           </label>
 
                           {/* Client Portal Access / Magic Link vs Email & Password for Reports */}
-                          <div style={{ borderTop: '1px dashed rgba(255,255,255,0.1)', paddingTop: '0.6rem' }}>
+                          <div style={{ borderTop: '1px dashed rgba(200, 194, 184, 0.14)', paddingTop: '0.6rem' }}>
                             <label className="checkbox-label text-xs" style={{ gap: '0.45rem', marginBottom: '0.45rem' }}>
                               <input
                                 type="checkbox"
@@ -3589,9 +3589,9 @@ export default function TechDashboard() {
                           )}
 
                           {/* Child Info Editor */}
-                          <div style={{ borderTop: '1px dashed rgba(255,255,255,0.1)', paddingTop: '0.6rem' }}>
+                          <div style={{ borderTop: '1px dashed rgba(200, 194, 184, 0.14)', paddingTop: '0.6rem' }}>
                             <div className="flex justify-between items-center mb-2">
-                              <span className="text-xs font-bold" style={{ color: '#c084fc' }}>Child Info (Parental Managed)</span>
+                              <span className="text-xs font-bold" style={{ color: '#C084FC' }}>Child Info (Parental Managed)</span>
                               <button
                                 type="button"
                                 className="slog-mini-btn"
@@ -3817,7 +3817,7 @@ export default function TechDashboard() {
                                 ))}
                               </select>
                               {clientAuth ? (
-                                <div className="text-xs" style={{ marginTop: '0.35rem', color: '#6ee7b7' }}>
+                                <div className="text-xs" style={{ marginTop: '0.35rem', color: '#34D399' }}>
                                   <div>
                                     ✔ Digitally Signed by <strong>{clientAuth.signedBy}</strong>
                                   </div>
@@ -4060,7 +4060,7 @@ export default function TechDashboard() {
                           {/* Porting Details Card if present */}
                           {parsed.portingDetails && (
                             <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(59, 130, 246, 0.3)', background: 'rgba(59, 130, 246, 0.05)' }}>
-                              <div className="intake-group-title" style={{ color: '#60a5fa' }}>Number Porting Information</div>
+                              <div className="intake-group-title" style={{ color: '#60A5FA' }}>Number Porting Information</div>
                               <div className="text-xs leading-relaxed text-gray-300 font-mono whitespace-pre-wrap">{parsed.portingDetails}</div>
                             </div>
                           )}
@@ -4069,7 +4069,7 @@ export default function TechDashboard() {
                           {parsed.auditDetails && (
                             <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(168, 85, 247, 0.3)', background: 'rgba(168, 85, 247, 0.05)' }}>
                               <div className="flex justify-between items-center mb-2">
-                                <div className="intake-group-title" style={{ color: '#c084fc', margin: 0 }}>Cost-Saving Audit Questionnaire</div>
+                                <div className="intake-group-title" style={{ color: '#C084FC', margin: 0 }}>Cost-Saving Audit Questionnaire</div>
                                 <button
                                   type="button"
                                   className="button small-btn flex items-center gap-1 text-xs"
@@ -4195,7 +4195,7 @@ export default function TechDashboard() {
 
                     {/* Quick Add Credential Card */}
                     {showAddCredModal && (
-                      <form onSubmit={handleAddNewCred} className="mb-4 p-3 glass-panel animate-fade-in" style={{ background: 'rgba(255,107,0,0.06)', border: '1px solid rgba(255,107,0,0.25)', borderRadius: '8px' }}>
+                      <form onSubmit={handleAddNewCred} className="mb-4 p-3 glass-panel animate-fade-in" style={{ background: 'rgba(249, 115, 22,0.06)', border: '1px solid rgba(249, 115, 22,0.25)', borderRadius: '8px' }}>
                         <div className="flex justify-between items-center mb-2">
                           <span className="text-xs font-bold text-primary">Add New Credential</span>
                           <button type="button" onClick={() => setShowAddCredModal(false)} className="text-muted hover:text-white"><X size={14}/></button>
@@ -4844,7 +4844,7 @@ export default function TechDashboard() {
                               <button
                                 type="button"
                                 className="button secondary small-btn"
-                                style={{ color: '#f87171', borderColor: 'rgba(248,113,113,0.4)' }}
+                                style={{ color: '#FCA5A5', borderColor: 'rgba(248,113,113,0.4)' }}
                                 onClick={handleDeleteSingleCred}
                                 disabled={savingSingleCred}
                               >
@@ -5054,7 +5054,7 @@ export default function TechDashboard() {
                       </div>
                     </div>
                     {invoiceSavedNotice && (
-                      <div className="text-xs mb-4" style={{ padding: '0.55rem 0.85rem', borderRadius: '8px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', color: '#6EE7B7' }}>
+                      <div className="text-xs mb-4" style={{ padding: '0.55rem 0.85rem', borderRadius: '8px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', color: '#34D399' }}>
                         ✓ {invoiceSavedNotice}
                       </div>
                     )}
@@ -5281,7 +5281,7 @@ export default function TechDashboard() {
                     )}
                   </div>
                   <div className="flex items-center justify-between flex-wrap gap-2 mt-4">
-                    <label className="checkbox-label text-xs" style={{ marginBottom: 0, gap: '0.4rem', color: '#6ee7b7' }}>
+                    <label className="checkbox-label text-xs" style={{ marginBottom: 0, gap: '0.4rem', color: '#34D399' }}>
                       <input
                         type="checkbox"
                         checked={alsoSendChatViaSms}

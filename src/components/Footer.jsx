@@ -10,14 +10,12 @@ export default function Footer() {
           <Link to="/" className="footer-brand-link">
             <img src="/logo.png" alt="6th Sense Personal Emblem" className="footer-emblem" />
             <div className="footer-brand-text">
-              <strong>
-                6th <span>SENSE</span> PERSONAL
-              </strong>
-              <small>CONFLUENCE, PA · LOCAL TECH SPECIALIST</small>
+              <strong>6th Sense Personal</strong>
+              <small>CONFLUENCE, PA · HOME TECHNOLOGY CONSULTING</small>
             </div>
           </Link>
           <p className="footer-tagline">
-            Precision tech support, benefit navigation, and custom digital consulting delivered with paramedic-grade care.
+            Calm, practical tech support, benefit navigation, and home consulting — plain-spoken local help with no gimmicks or upsells.
           </p>
         </div>
 

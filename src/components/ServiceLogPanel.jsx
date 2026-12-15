@@ -571,7 +571,7 @@ function DynamicFieldsForm({
 
       {/* Cross-link Existing Ticket Attachments or Upload Document/PDF/Image */}
       <div className="slog-attachments-box slog-span-full">
-        <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#c084fc', fontWeight: 700, marginBottom: '0.45rem' }}>
+        <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#C084FC', fontWeight: 700, marginBottom: '0.45rem' }}>
           <Paperclip size={13} /> Attachments — Cross-link Ticket Files or Upload (Document, PDF, Image)
         </label>
         <div className="slog-attachments-controls">
@@ -690,7 +690,7 @@ function DynamicFieldsForm({
 
         return (
           <div className="slog-crosslink-box slog-span-full">
-            <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#93C5FD', fontWeight: 700, marginBottom: '0.45rem' }}>
+            <label className="form-label text-xs" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#60A5FA', fontWeight: 700, marginBottom: '0.45rem' }}>
               <Link2 size={13} /> Cross-Link Related Events, Credentials, Objectives, Resources &amp; Devices
             </label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.45rem' }}>
@@ -743,7 +743,7 @@ function DynamicFieldsForm({
                 {allChips.map((lk, idx) => (
                   <span key={`${lk.kind}-${lk.id}-${idx}`} className="slog-attachment-chip" style={{ borderColor: 'rgba(147,197,253,0.35)', background: 'rgba(37,99,235,0.14)' }}>
                     <Link2 size={11} />
-                    <strong style={{ color: '#93C5FD', fontSize: '0.68rem', textTransform: 'uppercase' }}>{lk.tag}:</strong>
+                    <strong style={{ color: '#60A5FA', fontSize: '0.68rem', textTransform: 'uppercase' }}>{lk.tag}:</strong>
                     <span>{lk.label}</span>
                     <button
                       type="button"
@@ -871,7 +871,7 @@ function DynamicFieldsForm({
             )}
 
             {calError && (
-              <div className="text-xs" style={{ color: '#fca5a5', marginTop: '0.4rem' }}>{calError}</div>
+              <div className="text-xs" style={{ color: '#FCA5A5', marginTop: '0.4rem' }}>{calError}</div>
             )}
 
             {calResult && (
@@ -897,7 +897,7 @@ function DynamicFieldsForm({
 
                 {calResult.conflicts && calResult.conflicts.length > 0 && (
                   <div className="cal-conflicts-list">
-                    <div className="text-xs font-bold" style={{ color: '#fca5a5', marginBottom: '0.25rem' }}>
+                    <div className="text-xs font-bold" style={{ color: '#FCA5A5', marginBottom: '0.25rem' }}>
                       Schedule Conflicts Found:
                     </div>
                     {calResult.conflicts.map((c, idx) => (
@@ -972,7 +972,7 @@ function SmsPreviewTray({
   return (
     <div className="slog-sms-tray animate-fade-in">
       <div className="slog-sms-tray-header">
-        <div className="text-xs font-bold" style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+        <div className="text-xs font-bold" style={{ color: '#34D399', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
           <Smartphone size={13} /> SMS/MMS Update Preview
           {consent.optedOut ? (
             <span className="sms-badge-failed">Opted Out (STOP)</span>
@@ -1000,14 +1000,14 @@ function SmsPreviewTray({
       </div>
 
       {isSensitive && (
-        <div className="text-xs" style={{ color: '#fca5a5', padding: '0.35rem 0.55rem', borderRadius: '6px', background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(248,113,113,0.3)' }}>
+        <div className="text-xs" style={{ color: '#FCA5A5', padding: '0.35rem 0.55rem', borderRadius: '6px', background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(248,113,113,0.3)' }}>
           <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: '0.3rem' }} />
           Passwords, PINs, card numbers, and routing numbers are automatically excluded from SMS drafts.
         </div>
       )}
 
       {!consent.authorized && !consent.optedOut && (
-        <div className="text-xs" style={{ color: '#fcd34d' }}>
+        <div className="text-xs" style={{ color: '#FB923C' }}>
           Note: Client has not authorized SMS updates yet. Record verbal consent above before saving to dispatch SMS.
         </div>
       )}
@@ -1020,7 +1020,7 @@ function SmsPreviewTray({
         placeholder="SMS message to send when this log entry is saved..."
       />
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', fontSize: '0.72rem', color: '#cbd5e1' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', fontSize: '0.72rem', color: '#94A3B8' }}>
         {isScheduled && (
           <label className="checkbox-label text-xs" style={{ gap: '0.35rem', marginBottom: 0 }}>
             <input
@@ -1531,7 +1531,7 @@ export default function ServiceLogPanel({
                 borderRadius: '8px',
                 background: 'rgba(16, 185, 129, 0.12)',
                 border: '1px solid rgba(16, 185, 129, 0.32)',
-                color: '#6EE7B7',
+                color: '#34D399',
               }}
             >
               <span><CalendarCheck size={13} style={{ verticalAlign: 'middle', marginRight: '0.4rem' }} />{calendarNotice}</span>
@@ -1639,7 +1639,7 @@ export default function ServiceLogPanel({
                             />
                             <span>Include in Summary</span>
                           </label>
-                          <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#6ee7b7' }}>
+                          <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#34D399' }}>
                             <input
                               type="checkbox"
                               checked={Boolean(sendSmsOnEdit || (isScheduledEventType(editType) && editMeta.sendToClientSms))}
@@ -2115,7 +2115,7 @@ export default function ServiceLogPanel({
                 />
                 <span>Include in Summary</span>
               </label>
-              <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#6ee7b7' }}>
+              <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#34D399' }}>
                 <input
                   type="checkbox"
                   checked={Boolean(sendSmsOnAdd || (isScheduledEventType(eventType) && meta.sendToClientSms))}

@@ -169,7 +169,7 @@ export default function FilePreviewModal({
                 </div>
               ) : textError ? (
                 <div className="file-preview-fallback">
-                  <p style={{ color: '#fca5a5', marginBottom: '0.75rem' }}>{textError}</p>
+                  <p style={{ color: '#FCA5A5', marginBottom: '0.75rem' }}>{textError}</p>
                   <a href={file.url} target="_blank" rel="noreferrer" className="button small-btn">
                     <ExternalLink size={14} /> Open Document Directly
                   </a>
@@ -196,7 +196,7 @@ export default function FilePreviewModal({
           {info.category === 'other' && (
             <div className="file-preview-fallback">
               <Paperclip size={36} style={{ color: 'var(--primary)', marginBottom: '0.75rem' }} />
-              <div style={{ fontWeight: 700, color: '#f8fafc', marginBottom: '0.35rem' }}>
+              <div style={{ fontWeight: 700, color: '#F8FAFC', marginBottom: '0.35rem' }}>
                 Inline preview is not available for .{info.ext || 'this'} files
               </div>
               <p className="text-muted text-sm" style={{ marginBottom: '1rem' }}>

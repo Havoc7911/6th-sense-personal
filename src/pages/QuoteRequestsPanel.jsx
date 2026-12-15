@@ -37,9 +37,9 @@ const REQUEST_TYPE_LABELS = {
   status_update: 'Status Check Requests',
 };
 const REQUEST_TYPE_ACCENTS = {
-  price_quote: '#ff6b00',
+  price_quote: '#F97316',
   general_info: '#888888',
-  status_update: '#f59e0b',
+  status_update: '#F97316',
 };
 
 function StatusGroup({ title, quotes, onSelect, defaultOpen = false, accent }) {
@@ -143,7 +143,7 @@ function RequestTypeGroup({ requestType, quotes, onSelect }) {
         onClick={() => setOpen(o => !o)}
         style={{
           borderLeft: `4px solid ${accent}`,
-          background: 'rgba(255,255,255,0.03)',
+          background: 'rgba(200, 194, 184, 0.12)',
           marginBottom: open ? '0.75rem' : 0,
           padding: '0.85rem 1.25rem',
         }}
@@ -158,13 +158,13 @@ function RequestTypeGroup({ requestType, quotes, onSelect }) {
 
       {open && (
         <div style={{ paddingLeft: '0.5rem' }}>
-          <StatusGroup title="Needs Action" quotes={actionQuotes} onSelect={onSelect} defaultOpen={true} accent="#ff6b00" />
+          <StatusGroup title="Needs Action" quotes={actionQuotes} onSelect={onSelect} defaultOpen={true} accent="#F97316" />
           <StatusGroup title="Replied" quotes={repliedQuotes} onSelect={onSelect} defaultOpen={false} accent="#888888" />
           <StatusGroup title="Converted" quotes={convertedQuotes} onSelect={onSelect} defaultOpen={false} accent="#10b981" />
-          <StatusGroup title="On Hold" quotes={onHoldQuotes} onSelect={onSelect} defaultOpen={false} accent="#fbbf24" />
-          <StatusGroup title="Cancelled" quotes={cancelledQuotes} onSelect={onSelect} defaultOpen={false} accent="#f87171" />
+          <StatusGroup title="On Hold" quotes={onHoldQuotes} onSelect={onSelect} defaultOpen={false} accent="#FB923C" />
+          <StatusGroup title="Cancelled" quotes={cancelledQuotes} onSelect={onSelect} defaultOpen={false} accent="#FCA5A5" />
           {otherQuotes.length > 0 && (
-            <StatusGroup title="Other" quotes={otherQuotes} onSelect={onSelect} defaultOpen={false} accent="#cbd5e1" />
+            <StatusGroup title="Other" quotes={otherQuotes} onSelect={onSelect} defaultOpen={false} accent="#94A3B8" />
           )}
         </div>
       )}
@@ -446,7 +446,7 @@ export default function QuoteRequestsPanel() {
             </div>
           </div>
 
-          {error && <p style={{ color: '#fca5a5', marginBottom: '1rem' }}>{error}</p>}
+          {error && <p style={{ color: '#FCA5A5', marginBottom: '1rem' }}>{error}</p>}
           {loading && <p className="text-muted">Loading requests…</p>}
           {!loading && !filtered.length && (
             <p className="text-muted">No requests yet. Submissions from /request-info appear here.</p>
@@ -534,7 +534,7 @@ export default function QuoteRequestsPanel() {
                   borderRadius: '10px',
                   background: 'rgba(16, 185, 129, 0.12)',
                   border: '1px solid rgba(52, 211, 153, 0.4)',
-                  color: '#6ee7b7',
+                  color: '#34D399',
                   fontSize: '0.85rem',
                 }}
               >
@@ -730,7 +730,7 @@ export default function QuoteRequestsPanel() {
                             <span className={`obj-tier-badge obj-tier-${(obj.tier || 'Primary').toLowerCase()}`}>{obj.tier}</span>
                             <span className={`obj-origin-badge ${obj.origin === 'Client-Specified' ? 'obj-origin-client' : 'obj-origin-tech'}`}>{obj.origin}</span>
                           </div>
-                          <div style={{ fontWeight: 600, color: '#f8fafc', fontSize: '0.92rem' }}>{obj.title}</div>
+                          <div style={{ fontWeight: 600, color: '#F8FAFC', fontSize: '0.92rem' }}>{obj.title}</div>
                           {obj.description && (
                             <div className="text-xs text-muted mt-1" style={{ whiteSpace: 'pre-wrap' }}>{obj.description}</div>
                           )}

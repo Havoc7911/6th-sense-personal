@@ -36,13 +36,13 @@ export default async function handler(req, res) {
 
     const breakdownHtml = Array.isArray(breakdown) && breakdown.length > 0
       ? breakdown.map(item => `
-          <tr style="border-bottom: 1px solid #222;">
-            <td style="padding: 12px 8px; color: #fff; font-weight: 600;">${item.category}</td>
-            <td style="padding: 12px 8px; color: #10b981; font-family: monospace; font-weight: bold; text-align: right;">+$${Number(item.annual).toLocaleString()}/yr</td>
-            <td style="padding: 12px 8px; color: #94a3b8; font-size: 12px;">${item.insight}</td>
+          <tr style="border-bottom: 1px solid #E5E0D8;">
+            <td style="padding: 12px 8px; color: #1E242B; font-weight: 600;">${item.category}</td>
+            <td style="padding: 12px 8px; color: #047857; font-family: 'IBM Plex Mono', monospace; font-weight: bold; text-align: right;">+$${Number(item.annual).toLocaleString()}/yr</td>
+            <td style="padding: 12px 8px; color: #5B6470; font-size: 12px;">${item.insight}</td>
           </tr>
         `).join('')
-      : '<tr><td colspan="3" style="padding: 12px; color: #888;">Optimized baseline stack identified.</td></tr>';
+      : '<tr><td colspan="3" style="padding: 12px; color: #5B6470;">Optimized baseline stack identified.</td></tr>';
 
     const emailHtml = `
       <!DOCTYPE html>
@@ -51,23 +51,23 @@ export default async function handler(req, res) {
         <meta charset="utf-8">
         <title>6th Sense Personal - Cost-Saving Audit Action Plan</title>
       </head>
-      <body style="background-color: #0a0a0a; color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 32px 16px;">
-        <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px; background-color: #121212; border: 1px solid #ff6b0044; border-radius: 12px; overflow: hidden; padding: 24px;">
+      <body style="background-color: #F4F2EE; color: #1E242B; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 32px 16px;">
+        <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px; background-color: #FFFFFF; border: 1px solid #C8C2B8; border-top: 3px solid #F97316; border-radius: 12px; overflow: hidden; padding: 24px;">
           <!-- Header -->
           <tr>
             <td>
-              <h1 style="color: #ff6b00; margin: 0 0 6px 0; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">6TH SENSE PERSONAL</h1>
-              <p style="color: #94a3b8; margin: 0 0 20px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;">Cost-Saving Audit & Digital Concierge</p>
+              <h1 style="color: #1E242B; margin: 0 0 4px 0; font-size: 22px; font-weight: 800; letter-spacing: -0.4px;">6th Sense Personal</h1>
+              <p style="color: #2563EB; margin: 0 0 20px 0; font-size: 12px; font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: 0.8px;">Cost-Saving Audit · Confluence, PA</p>
             </td>
           </tr>
 
           <!-- Summary Hero Banner -->
           <tr>
             <td>
-              <div style="background: linear-gradient(135deg, rgba(255,107,0,0.15), rgba(16,185,129,0.15)); border: 1px solid #ff6b0055; border-radius: 8px; padding: 20px; text-align: center; margin-bottom: 24px;">
-                <span style="color: #ff6b00; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;">Identified Annual Savings</span>
-                <div style="font-size: 38px; font-weight: 800; color: #10b981; font-family: monospace; margin: 4px 0;">$${annualStr} / yr</div>
-                <span style="color: #94a3b8; font-size: 13px;">Estimated ~$${monthlyStr}/month in recoverable recurring expenses</span>
+              <div style="background: #F8F6F2; border: 1px solid #C8C2B8; border-left: 4px solid #F97316; border-radius: 8px; padding: 20px; text-align: center; margin-bottom: 24px;">
+                <span style="color: #C2410C; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;">Identified Annual Savings</span>
+                <div style="font-size: 36px; font-weight: 800; color: #047857; font-family: 'IBM Plex Mono', monospace; margin: 4px 0;">$${annualStr} / yr</div>
+                <span style="color: #5B6470; font-size: 13px;">Estimated ~$${monthlyStr}/month in recoverable recurring expenses</span>
               </div>
             </td>
           </tr>
@@ -75,14 +75,14 @@ export default async function handler(req, res) {
           <!-- Ticket & Credentials Info -->
           <tr>
             <td>
-              <div style="background-color: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-                <p style="margin: 0 0 8px 0; font-size: 14px;">Hello <strong>${recipientName}</strong>,</p>
-                <p style="margin: 0 0 12px 0; font-size: 13px; color: #cbd5e1; line-height: 1.5;">
+              <div style="background-color: #F8F6F2; border: 1px solid #E5E0D8; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
+                <p style="margin: 0 0 8px 0; font-size: 14px; color: #1E242B;">Hello <strong>${recipientName}</strong>,</p>
+                <p style="margin: 0 0 12px 0; font-size: 13px; color: #5B6470; line-height: 1.5;">
                   Your audit results have been compiled into service ticket 
-                  <strong style="color: #ff6b00; font-family: monospace; font-size: 15px;">${ticketCode}</strong>.
+                  <strong style="color: #2563EB; font-family: 'IBM Plex Mono', monospace; font-size: 14px;">${ticketCode}</strong>.
                 </p>
-                <div style="background: #0a0a0a; border-left: 3px solid #ff6b00; padding: 10px 12px; font-size: 12px; color: #94a3b8;">
-                  <strong>Client Portal Access:</strong> Use your registered email (${email}) or your ticket code <code style="color: #fff;">${ticketCode}</code> to sign in without passwords.
+                <div style="background: #FFFFFF; border-left: 3px solid #F97316; padding: 10px 12px; font-size: 12px; color: #5B6470;">
+                  <strong style="color: #1E242B;">Client Portal Access:</strong> Use your registered email (${email}) or your ticket code <code style="color: #2563EB; font-weight: 700;">${ticketCode}</code> to sign in without passwords.
                 </div>
               </div>
             </td>
@@ -91,10 +91,10 @@ export default async function handler(req, res) {
           <!-- Itemized Savings Table -->
           <tr>
             <td>
-              <h3 style="color: #fff; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 12px 0;">Estimated Savings by Service Category</h3>
+              <h3 style="color: #1E242B; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 12px 0;">Estimated Savings by Service Category</h3>
               <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px; margin-bottom: 24px; border-collapse: collapse;">
                 <thead>
-                  <tr style="border-bottom: 2px solid #333; text-align: left; color: #94a3b8; font-size: 11px; text-transform: uppercase;">
+                  <tr style="border-bottom: 2px solid #C8C2B8; text-align: left; color: #5B6470; font-size: 11px; text-transform: uppercase;">
                     <th style="padding: 8px;">Service Category</th>
                     <th style="padding: 8px; text-align: right;">Est. Savings</th>
                     <th style="padding: 8px;">Action Insight</th>
@@ -111,7 +111,7 @@ export default async function handler(req, res) {
           <tr>
             <td align="center" style="padding-top: 12px; padding-bottom: 24px;">
               <a href="https://6th-sense-personal.vercel.app/portal?email=${encodeURIComponent(email)}" 
-                 style="background-color: #ff6b00; color: #000000; text-decoration: none; padding: 14px 28px; font-weight: 700; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; border-radius: 4px; display: inline-block; box-shadow: 0 0 15px rgba(255,107,0,0.4);">
+                 style="background-color: #1E242B; color: #FFFFFF; text-decoration: none; padding: 13px 26px; font-weight: 700; font-size: 14px; border-radius: 8px; display: inline-block;">
                 Open Secure Client Portal
               </a>
             </td>
@@ -119,8 +119,8 @@ export default async function handler(req, res) {
 
           <!-- Footer -->
           <tr>
-            <td style="border-top: 1px solid rgba(255,255,255,0.08); padding-top: 16px; font-size: 11px; color: #64748b; text-align: center;">
-              6th Sense Personal Concierge & Tech Solutions<br>
+            <td style="border-top: 1px solid #E5E0D8; padding-top: 16px; font-size: 11px; color: #5B6470; text-align: center;">
+              6th Sense Personal · Local Home Tech Consulting · Confluence, PA<br>
               Direct questions or need help? Reply directly to this email or access your ticket online.
             </td>
           </tr>
