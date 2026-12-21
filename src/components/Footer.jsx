@@ -5,6 +5,7 @@ import './Footer.css';
 export default function Footer() {
   return (
     <footer className="footer">
+      <div className="footer-bg-graphic" aria-hidden="true" />
       <div className="footer-content">
         <div className="footer-brand-col">
           <Link to="/" className="footer-brand-link">

@@ -1,94 +1,179 @@
 import React, { useState, useEffect, useCallback, useId } from 'react';
-import { 
-  BadgePercent, 
-  Plus, 
-  UploadCloud, 
-  Globe, 
-  FileSpreadsheet, 
-  FileText, 
-  FileCheck, 
-  Search, 
-  Trash2, 
-  Edit3, 
-  ToggleLeft, 
-  ToggleRight, 
-  ExternalLink, 
-  Download, 
-  Paperclip, 
-  X, 
-  AlertCircle, 
-  CheckCircle2, 
+import {
+  BadgePercent,
+  Plus,
+  UploadCloud,
+  Globe,
+  FileSpreadsheet,
+  FileText,
+  Search,
+  Trash2,
+  Edit3,
+  ToggleLeft,
+  ToggleRight,
+  Download,
+  Paperclip,
+  X,
+  AlertCircle,
+  CheckCircle2,
   RefreshCw,
   Clock,
   DollarSign,
   Layers,
-  Sparkles
+  Sparkles,
+  Settings,
+  Video,
+  CreditCard,
+  Gift,
+  Play,
+  Unlock,
+  Lock,
 } from 'lucide-react';
-import { 
-  fetchAuditPrograms, 
-  saveAuditProgram, 
-  deleteAuditProgram, 
-  bulkImportAuditPrograms, 
-  parseTabularData, 
+import {
+  fetchAuditPrograms,
+  saveAuditProgram,
+  deleteAuditProgram,
+  bulkImportAuditPrograms,
+  resetToCuratedSeedCatalog,
+  exportProgramsToCsv,
+  buildMasterCsvTemplate,
+  parseTabularData,
   parseWebOrTextContent,
-  BENEFIT_TYPES, 
-  PROGRAM_CATEGORIES,
-  DEFAULT_PROGRAMS
+  BENEFIT_TYPES,
+  AUDIT_PILLARS,
+  VALUE_BUCKETS,
+  CALC_MODES,
+  EXCLUSIVITY_GROUPS,
+  ASSISTANCE_TAGS,
+  AFFINITY_TAGS,
+  CARRIER_OPTIONS,
+  SUBSCRIPTION_CATALOG,
+  REFERRAL_APP_CATALOG,
 } from '../../lib/auditPrograms';
-import { extractTextFromPdf, readFileAsDataUrl } from '../../lib/pdfTextExtractor';
+import {
+  loadAuditPortalSettings,
+  saveAuditPortalSettings,
+} from '../../lib/auditCatalogSeed';
+import { runAuditScreening } from '../../lib/auditScreeningEngine';
+import {
+  extractTextFromAnyDocument,
+  readFileAsDataUrl,
+} from '../../lib/pdfTextExtractor';
 import './AuditProgramsConfig.css';
 
-export default function AuditProgramsConfig() {
+const EMPTY_RULES = {
+  qualifying_assistance_any: [],
+  max_fpl_percent: '',
+  requires_student: false,
+  qualifying_affinities_any: [],
+  required_providers_any: [],
+  excluded_providers: [],
+  excluded_existing_fintechs: [],
+  requires_direct_deposit: false,
+  requires_device_balance: false,
+  requires_upgrade_intent: false,
+  requires_home_internet: false,
+  requires_carrier_insurance: false,
+  included_service_keys: [],
+  bundle_cost_monthly: '',
+};
+
+function createEmptyProgramForm() {
+  return {
+    program_code: '',
+    pillar: 'GOV_SUBSIDY',
+    name: '',
+    public_teaser_title: '',
+    provider: '',
+    value_bucket: 'recurring_monthly',
+    calc_mode: 'flat_monthly',
+    amount: 20,
+    max_units: 1,
+    agreement_months: 0,
+    allowed_states: ['PA', 'WV', 'MD'],
+    exclusivity_group: 'NONE',
+    unlock_immediately: false,
+    referral_url: '',
+    promo_code: '',
+    benefit_type: 'Monthly Discount',
+    benefit_amount: '',
+    timeframe: 'Ongoing Monthly',
+    verification_channel: '',
+    inclusion_criteria: '',
+    description: '',
+    tc_notes: '',
+    active: true,
+    document: null,
+    eligibility_rules: { ...EMPTY_RULES },
+  };
+}
+
+export default function AuditProgramsConfig({ defaultOpenSettingsPanel = false }) {
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'active', 'inactive'
+  const [selectedPillar, setSelectedPillar] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('all');
 
-  // Modal states
+  // Conversion, Google Meet, Direct-Pay & Referral Links Settings
+  const [showPortalSettings, setShowPortalSettings] = useState(defaultOpenSettingsPanel);
+  const [portalSettings, setPortalSettings] = useState(() => loadAuditPortalSettings());
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
+
+  // Live Rule Simulator state
+  const [showSimulator, setShowSimulator] = useState(false);
+  const [simAnswers, setSimAnswers] = useState({
+    state: 'PA',
+    assistance_programs: ['snap'],
+    affinity_badges: ['first_responder'],
+    lines_count: 2,
+    device_ecosystem: 'samsung_android',
+    current_carrier: 'verizon',
+    wireless_spend_bracket: '150_to_220',
+    device_status: 'owing_balance',
+    device_payoff_bracket: '250_to_650',
+    has_carrier_insurance: true,
+    has_home_internet: true,
+    active_subscriptions: ['walmart_plus', 'paramount_plus', 'netflix', 'max'],
+    existing_fintechs: ['paypal'],
+    has_direct_deposit: true,
+    bill_payment_method: 'card_missing_autopay',
+  });
+
+  // Modals
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState(null);
   const [tcViewerFile, setTcViewerFile] = useState(null);
 
-  // Form state
-  const [formData, setFormData] = useState({
-    name: '',
-    category: 'TELECOM',
-    inclusion_criteria: '',
-    benefit_type: 'Monthly Discount',
-    benefit_amount: '',
-    timeframe: 'Ongoing Monthly',
-    description: '',
-    tc_notes: '',
-    active: true,
-    document: null
-  });
+  // Add/Edit Program Form
+  const [formData, setFormData] = useState(createEmptyProgramForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
   // Ingestion Modal State
-  const [ingestTab, setIngestTab] = useState('web'); // 'web', 'table', 'pdf'
+  const [ingestTab, setIngestTab] = useState('web'); // 'web' | 'doc' | 'table'
   const [webUrl, setWebUrl] = useState('');
   const [rawWebContent, setRawWebContent] = useState('');
   const [tabularText, setTabularText] = useState('');
   const [parsedCandidates, setParsedCandidates] = useState([]);
+  const [extractionModeLabel, setExtractionModeLabel] = useState('');
   const [selectedCandidateIdxs, setSelectedCandidateIdxs] = useState(new Set());
   const [ingesting, setIngesting] = useState(false);
   const [ingestError, setIngestError] = useState('');
   const [ingestSuccessMsg, setIngestSuccessMsg] = useState('');
+
   const singleTcInputId = useId();
-  const pdfInputId = useId();
+  const docInputId = useId();
   const tabularInputId = useId();
 
-  // Load programs
   const loadPrograms = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchAuditPrograms();
       setPrograms(data);
     } catch (err) {
-      console.error('Failed to load programs:', err);
+      console.error('Failed to load audit programs:', err);
     } finally {
       setLoading(false);
     }
@@ -98,88 +183,166 @@ export default function AuditProgramsConfig() {
     loadPrograms();
   }, [loadPrograms]);
 
-  // Open Add Modal
+  const handleSavePortalSettings = (e) => {
+    e.preventDefault();
+    const saved = saveAuditPortalSettings(portalSettings);
+    setPortalSettings(saved);
+    setSettingsSavedMsg('Audit fee, Google Meet, Direct-Pay & Referral Links saved!');
+    loadPrograms();
+    setTimeout(() => setSettingsSavedMsg(''), 3200);
+  };
+
+  const updateReferralOverride = (appKey, field, val) => {
+    setPortalSettings((prev) => ({
+      ...prev,
+      referralOverrides: {
+        ...(prev.referralOverrides || {}),
+        [appKey]: {
+          ...(prev.referralOverrides?.[appKey] || {}),
+          [field]: val,
+        },
+      },
+    }));
+  };
+
   const handleOpenAddModal = () => {
     setEditingProgram(null);
-    setFormData({
-      name: '',
-      category: 'TELECOM',
-      inclusion_criteria: '',
-      benefit_type: 'Monthly Discount',
-      benefit_amount: '',
-      timeframe: 'Ongoing Monthly',
-      description: '',
-      tc_notes: '',
-      active: true,
-      document: null
-    });
+    setFormData(createEmptyProgramForm());
     setFormError('');
     setIsEditModalOpen(true);
   };
 
-  // Open Edit Modal
   const handleOpenEditModal = (prog) => {
+    const r = prog.eligibility_rules || {};
     setEditingProgram(prog);
     setFormData({
       id: prog.id,
+      program_code: prog.program_code || '',
+      pillar: prog.pillar || 'BILL_OPTIMIZATION',
       name: prog.name || '',
-      category: prog.category || 'TELECOM',
-      inclusion_criteria: prog.inclusion_criteria || '',
+      public_teaser_title: prog.public_teaser_title || '',
+      provider: prog.provider || '',
+      value_bucket: prog.value_bucket || 'recurring_monthly',
+      calc_mode: prog.calc_mode || 'flat_monthly',
+      amount: prog.amount ?? 15,
+      max_units: prog.max_units ?? 1,
+      agreement_months: prog.agreement_months ?? 0,
+      allowed_states:
+        Array.isArray(prog.allowed_states) && prog.allowed_states.length > 0
+          ? prog.allowed_states
+          : ['ALL'],
+      exclusivity_group: prog.exclusivity_group || 'NONE',
+      unlock_immediately: Boolean(prog.unlock_immediately),
+      referral_url: prog.referral_url || '',
+      promo_code: prog.promo_code || '',
       benefit_type: prog.benefit_type || 'Monthly Discount',
       benefit_amount: prog.benefit_amount || '',
       timeframe: prog.timeframe || 'Ongoing Monthly',
+      verification_channel: prog.verification_channel || '',
+      inclusion_criteria: prog.inclusion_criteria || '',
       description: prog.description || '',
       tc_notes: prog.tc_notes || '',
       active: prog.active !== false,
-      document: prog.document || null,
-      created_at: prog.created_at
+      document: prog.document?.fileName ? prog.document : null,
+      created_at: prog.created_at,
+      eligibility_rules: {
+        ...EMPTY_RULES,
+        ...r,
+        max_fpl_percent: r.max_fpl_percent ?? '',
+        bundle_cost_monthly: r.bundle_cost_monthly ?? '',
+      },
     });
     setFormError('');
     setIsEditModalOpen(true);
   };
 
-  // Toggle active status
+  const toggleRuleArrayItem = (ruleKey, itemVal) => {
+    setFormData((prev) => {
+      const cur = Array.isArray(prev.eligibility_rules?.[ruleKey])
+        ? prev.eligibility_rules[ruleKey]
+        : [];
+      const next = cur.includes(itemVal)
+        ? cur.filter((x) => x !== itemVal)
+        : [...cur, itemVal];
+      return {
+        ...prev,
+        eligibility_rules: {
+          ...prev.eligibility_rules,
+          [ruleKey]: next,
+        },
+      };
+    });
+  };
+
+  const toggleAllowedState = (st) => {
+    setFormData((prev) => {
+      if (st === 'ALL') {
+        return { ...prev, allowed_states: ['ALL'] };
+      }
+      const withoutAll = (prev.allowed_states || []).filter((x) => x !== 'ALL');
+      const next = withoutAll.includes(st)
+        ? withoutAll.filter((x) => x !== st)
+        : [...withoutAll, st];
+      return { ...prev, allowed_states: next.length === 0 ? ['ALL'] : next };
+    });
+  };
+
   const handleToggleActive = async (prog) => {
     try {
       const updated = { ...prog, active: !prog.active };
       await saveAuditProgram(updated);
-      setPrograms(prev => prev.map(p => p.id === prog.id ? updated : p));
+      setPrograms((prev) => prev.map((p) => (p.id === prog.id ? updated : p)));
     } catch (e) {
       alert('Failed to toggle status: ' + e.message);
     }
   };
 
-  // Delete program
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete "${name}"?`)) return;
+    if (!window.confirm(`Delete screening program "${name}"?`)) return;
     try {
       await deleteAuditProgram(id);
-      setPrograms(prev => prev.filter(p => p.id !== id));
+      setPrograms((prev) => prev.filter((p) => p.id !== id));
     } catch (e) {
       alert('Failed to delete program: ' + e.message);
     }
   };
 
-  // Save Program (Create or Update)
   const handleSaveProgram = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setFormError('Program Name is required.');
       return;
     }
-    if (!formData.inclusion_criteria.trim()) {
-      setFormError('Inclusion Criteria is required.');
-      return;
-    }
-    if (!formData.benefit_amount.trim()) {
-      setFormError('Benefit Amount is required (e.g. $10/line/mo, $30/mo, 15% off).');
-      return;
-    }
 
     setSaving(true);
     setFormError('');
     try {
-      const saved = await saveAuditProgram(formData);
+      // Clean empty rule fields before saving so empty values don't act as constraints
+      const rawR = formData.eligibility_rules || {};
+      const cleanRules = {};
+      Object.entries(rawR).forEach(([k, v]) => {
+        if (v === '' || v === null || v === undefined || v === false) return;
+        if (Array.isArray(v) && v.length === 0) return;
+        if (k === 'max_fpl_percent' || k === 'bundle_cost_monthly') {
+          const n = Number(v);
+          if (!Number.isNaN(n) && n >= 0) cleanRules[k] = n;
+          return;
+        }
+        cleanRules[k] = v;
+      });
+      if (cleanRules.included_service_keys?.length >= 2 && !cleanRules.min_overlap_count) {
+        cleanRules.min_overlap_count = 2;
+      }
+
+      await saveAuditProgram({
+        ...formData,
+        amount: Number(formData.amount) || 0,
+        max_units: Number(formData.max_units) || 1,
+        agreement_months: Number(formData.agreement_months) || 0,
+        inclusion_criteria:
+          formData.inclusion_criteria.trim() || 'Configured via structured v2 eligibility rules.',
+        eligibility_rules: cleanRules,
+      });
       setIsEditModalOpen(false);
       await loadPrograms();
     } catch (err) {
@@ -189,87 +352,105 @@ export default function AuditProgramsConfig() {
     }
   };
 
-  // Handle file attachment for T&C in the Add/Edit form
   const handleTcFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     try {
       const dataUrl = await readFileAsDataUrl(file);
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
         document: {
           fileName: file.name,
           fileSize: file.size,
           fileType: file.type || 'application/pdf',
           uploadedAt: new Date().toISOString(),
-          dataUrl
-        }
+          dataUrl,
+        },
       }));
     } catch (err) {
       alert('Could not attach file: ' + err.message);
     }
   };
 
-  // Remove attached T&C document
-  const handleRemoveTcFile = () => {
-    setFormData(prev => ({ ...prev, document: null }));
+  // Export Master Lookup Table CSV
+  const handleDownloadCsv = (templateOnly = false) => {
+    const csv = templateOnly ? buildMasterCsvTemplate() : exportProgramsToCsv(programs);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = templateOnly
+      ? '6th-sense-audit-lookup-template.csv'
+      : `6th-sense-audit-programs-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Ingestion: Web URL or Pasted Text
+  // Ingestion 1: Web Address (URL) or Pasted Text via Server Structured Extractor
   const handleRunWebIngestion = async () => {
     setIngestError('');
     setIngestSuccessMsg('');
     setIngesting(true);
     setParsedCandidates([]);
+    setExtractionModeLabel('');
 
     try {
-      let contentToParse = rawWebContent.trim();
+      const cleanUrl = webUrl.trim();
+      const manualText = rawWebContent.trim();
 
-      // If URL is provided and content is empty, attempt to fetch
-      if (webUrl.trim() && !contentToParse) {
-        let fetchedText = '';
-        try {
-          const apiRes = await fetch('/api/ingest-url', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: webUrl.trim() })
-          });
-          if (apiRes.ok) {
-            const data = await apiRes.json();
-            fetchedText = data.html || '';
-          }
-        } catch {}
-
-        if (!fetchedText) {
-          try {
-            const directRes = await fetch(webUrl.trim());
-            if (directRes.ok) fetchedText = await directRes.text();
-          } catch {}
-        }
-
-        if (fetchedText) {
-          contentToParse = fetchedText;
-        } else {
-          setIngestError(
-            'Direct browser cross-origin fetch was blocked by the remote website. Please copy/paste the article or webpage text directly into the "Raw Web Content / Text" box below.'
-          );
-          setIngesting(false);
-          return;
-        }
-      }
-
-      if (!contentToParse) {
-        setIngestError('Please enter a URL or paste web page text/HTML to ingest.');
+      if (!cleanUrl && !manualText) {
+        setIngestError('Enter a webpage URL or paste promo text below to auto-extract programs.');
         setIngesting(false);
         return;
       }
 
-      const extracted = parseWebOrTextContent(contentToParse, webUrl);
+      let extracted = [];
+      let modeUsed = '';
+
+      try {
+        const apiRes = await fetch('/api/ingest-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: cleanUrl || undefined,
+            rawText: manualText || undefined,
+            sourceName: cleanUrl || 'Pasted Web Content',
+          }),
+        });
+        if (apiRes.ok) {
+          const data = await apiRes.json();
+          if (Array.isArray(data.programs) && data.programs.length > 0) {
+            extracted = data.programs;
+            modeUsed = data.extractionMode || 'server-structured';
+          } else if (data.html || data.cleanText) {
+            extracted = parseWebOrTextContent(data.cleanText || data.html, cleanUrl);
+            modeUsed = 'deterministic-rule-compiler';
+          }
+        } else {
+          const errPayload = await apiRes.json().catch(() => ({}));
+          if (!manualText) {
+            throw new Error(
+              errPayload.error ||
+                `Remote site returned HTTP ${apiRes.status}. Paste the webpage text into the fallback box below.`
+            );
+          }
+        }
+      } catch (fetchErr) {
+        if (manualText) {
+          extracted = parseWebOrTextContent(manualText, cleanUrl);
+          modeUsed = 'local-rule-compiler';
+        } else {
+          throw fetchErr;
+        }
+      }
+
       if (extracted.length === 0) {
-        setIngestError('No clear program or benefit offers could be extracted. Try pasting more descriptive text.');
+        setIngestError('No clear discount, benefit, or referral offers were detected.');
       } else {
         setParsedCandidates(extracted);
+        setExtractionModeLabel(modeUsed);
         setSelectedCandidateIdxs(new Set(extracted.map((_, i) => i)));
       }
     } catch (err) {
@@ -279,22 +460,121 @@ export default function AuditProgramsConfig() {
     }
   };
 
-  // Ingestion: Tabular Data (CSV / TSV / JSON)
+  // Ingestion 2: Document Upload (PDF, DOCX, TXT, HTML, CSV, TSV, JSON)
+  const handleDocumentUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIngesting(true);
+    setIngestError('');
+    setIngestSuccessMsg('');
+    setParsedCandidates([]);
+    setExtractionModeLabel('');
+
+    try {
+      const lowerName = file.name.toLowerCase();
+      const extractedText = await extractTextFromAnyDocument(file);
+
+      if (!extractedText || extractedText.trim().length < 15) {
+        setIngestError(
+          'Could not extract readable text from this file. If it is a scanned image PDF, copy/paste its text or use CSV.'
+        );
+        setIngesting(false);
+        return;
+      }
+
+      // If tabular spreadsheet / JSON file, use lossless tabular parser directly
+      if (
+        lowerName.endsWith('.csv') ||
+        lowerName.endsWith('.tsv') ||
+        lowerName.endsWith('.json')
+      ) {
+        const rows = parseTabularData(extractedText);
+        if (rows.length === 0) {
+          setIngestError('No valid program rows found in spreadsheet/JSON file.');
+        } else {
+          setParsedCandidates(rows);
+          setExtractionModeLabel('lossless-tabular-schema');
+          setSelectedCandidateIdxs(new Set(rows.map((_, i) => i)));
+        }
+        setIngesting(false);
+        return;
+      }
+
+      // Otherwise route document text through /api/ingest-url for Gemini/deterministic v2 rule compilation
+      let extracted = [];
+      let modeUsed = 'deterministic-rule-compiler';
+      try {
+        const apiRes = await fetch('/api/ingest-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rawText: extractedText,
+            sourceName: file.name,
+          }),
+        });
+        if (apiRes.ok) {
+          const data = await apiRes.json();
+          if (Array.isArray(data.programs) && data.programs.length > 0) {
+            extracted = data.programs;
+            modeUsed = data.extractionMode || 'server-structured';
+          }
+        }
+      } catch {
+        // local fallback
+      }
+
+      if (extracted.length === 0) {
+        extracted = parseWebOrTextContent(extractedText, file.name);
+      }
+
+      if (extracted.length === 0) {
+        setIngestError('Document text did not contain recognizable discount or benefit rules.');
+      } else {
+        const dataUrl =
+          file.size <= 3 * 1024 * 1024 ? await readFileAsDataUrl(file).catch(() => null) : null;
+        const withDoc = extracted.map((p) => ({
+          ...p,
+          ...(dataUrl
+            ? {
+                document: {
+                  fileName: file.name,
+                  fileSize: file.size,
+                  fileType: file.type || 'application/octet-stream',
+                  uploadedAt: new Date().toISOString(),
+                  dataUrl,
+                },
+              }
+            : {}),
+        }));
+        setParsedCandidates(withDoc);
+        setExtractionModeLabel(modeUsed);
+        setSelectedCandidateIdxs(new Set(withDoc.map((_, i) => i)));
+      }
+    } catch (err) {
+      setIngestError('Failed to process document: ' + err.message);
+    } finally {
+      setIngesting(false);
+      e.target.value = '';
+    }
+  };
+
+  // Ingestion 3: Master Spreadsheet CSV / TSV / JSON Paste or Upload
   const handleRunTabularIngestion = (text) => {
     setIngestError('');
     setIngestSuccessMsg('');
     const content = text || tabularText;
     if (!content.trim()) {
-      setIngestError('Please paste or upload tabular CSV, TSV, or JSON data.');
+      setIngestError('Paste or upload CSV, TSV, or JSON rows.');
       return;
     }
-
     try {
       const parsed = parseTabularData(content);
       if (parsed.length === 0) {
-        setIngestError('Could not identify valid tabular program rows. Check header format (Name, Inclusion Criteria, Benefit Type, Amount, Timeframe).');
+        setIngestError('Could not parse rows. Download the Master CSV Template above for exact headers.');
       } else {
         setParsedCandidates(parsed);
+        setExtractionModeLabel('lossless-tabular-schema');
         setSelectedCandidateIdxs(new Set(parsed.map((_, i) => i)));
       }
     } catch (err) {
@@ -302,77 +582,24 @@ export default function AuditProgramsConfig() {
     }
   };
 
-  // Ingestion: Tabular File Upload
-  const handleTabularFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result || '';
-      setTabularText(text);
-      handleRunTabularIngestion(text);
-    };
-    reader.readAsText(file);
-  };
-
-  // Ingestion: PDF File Upload & Extraction
-  const handlePdfUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIngesting(true);
-    setIngestError('');
-    setIngestSuccessMsg('');
-    try {
-      const extractedText = await extractTextFromPdf(file);
-      if (!extractedText || extractedText.trim().length < 20) {
-        setIngestError('Could not extract sufficient text from this PDF. It may be scanned or image-based.');
-      } else {
-        const parsed = parseWebOrTextContent(extractedText, file.name);
-        if (parsed.length === 0) {
-          setIngestError('Extracted PDF text did not match discount/benefit heuristics. Check file content.');
-        } else {
-          // Attach PDF as default document to all extracted items
-          const dataUrl = await readFileAsDataUrl(file);
-          const withDoc = parsed.map(p => ({
-            ...p,
-            document: {
-              fileName: file.name,
-              fileSize: file.size,
-              fileType: file.type || 'application/pdf',
-              uploadedAt: new Date().toISOString(),
-              dataUrl
-            }
-          }));
-          setParsedCandidates(withDoc);
-          setSelectedCandidateIdxs(new Set(withDoc.map((_, i) => i)));
-        }
-      }
-    } catch (err) {
-      setIngestError('Failed to process PDF: ' + err.message);
-    } finally {
-      setIngesting(false);
-    }
-  };
-
-  // Import Selected Candidates into the system
   const handleImportSelected = async () => {
     const toImport = parsedCandidates.filter((_, idx) => selectedCandidateIdxs.has(idx));
     if (toImport.length === 0) {
-      alert('Please select at least one program to import.');
+      alert('Select at least one program row to import.');
       return;
     }
-
     setIngesting(true);
     try {
       await bulkImportAuditPrograms(toImport);
-      setIngestSuccessMsg(`Successfully imported ${toImport.length} program(s) into your screening database!`);
+      setIngestSuccessMsg(
+        `Imported ${toImport.length} structured program(s) into the live screening lookup table!`
+      );
       await loadPrograms();
       setTimeout(() => {
         setIsIngestModalOpen(false);
         setParsedCandidates([]);
         setIngestSuccessMsg('');
-      }, 1400);
+      }, 1200);
     } catch (err) {
       setIngestError('Failed to import programs: ' + err.message);
     } finally {
@@ -380,64 +607,90 @@ export default function AuditProgramsConfig() {
     }
   };
 
-  // Reset to default curated programs
-  const handleResetDefaults = async () => {
-    if (window.confirm('Reset the programs database back to the factory-curated screening list? Custom items will be replaced.')) {
+  const handleResetSeedCatalog = async () => {
+    if (
+      window.confirm(
+        'Sync / restore all 30 curated PA, WV, MD & referral screening programs into your lookup table?'
+      )
+    ) {
+      setLoading(true);
       try {
-        localStorage.removeItem('6th_sense_audit_programs_v1');
+        await resetToCuratedSeedCatalog();
         await loadPrograms();
       } catch (e) {
-        alert('Reset failed: ' + e.message);
+        alert('Catalog sync failed: ' + e.message);
+      } finally {
+        setLoading(false);
       }
     }
   };
 
-  // Filtered programs calculation
-  const filteredPrograms = programs.filter(p => {
-    const matchesSearch = !search || 
-      p.name?.toLowerCase().includes(search.toLowerCase()) ||
-      p.inclusion_criteria?.toLowerCase().includes(search.toLowerCase()) ||
-      p.benefit_amount?.toLowerCase().includes(search.toLowerCase()) ||
-      p.description?.toLowerCase().includes(search.toLowerCase());
+  const filteredPrograms = programs.filter((p) => {
+    const q = search.toLowerCase();
+    const matchesSearch =
+      !q ||
+      p.name?.toLowerCase().includes(q) ||
+      p.program_code?.toLowerCase().includes(q) ||
+      p.provider?.toLowerCase().includes(q) ||
+      p.inclusion_criteria?.toLowerCase().includes(q) ||
+      p.benefit_amount?.toLowerCase().includes(q);
 
-    const matchesCategory = selectedCategory === 'ALL' || p.category === selectedCategory;
-    const matchesStatus = statusFilter === 'all' || 
-      (statusFilter === 'active' && p.active !== false) || 
+    const matchesPillar = selectedPillar === 'ALL' || p.pillar === selectedPillar;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'active' && p.active !== false) ||
       (statusFilter === 'inactive' && p.active === false);
 
-    return matchesSearch && matchesCategory && matchesStatus;
+    return matchesSearch && matchesPillar && matchesStatus;
   });
 
-  const activeCount = programs.filter(p => p.active !== false).length;
-  const totalScreenableAnnualValue = programs
-    .filter(p => p.active !== false)
-    .reduce((acc, curr) => acc + (Number(curr.benefit_numeric) || 0), 0);
+  const activeCount = programs.filter((p) => p.active !== false).length;
+  const referralCount = programs.filter(
+    (p) => p.active !== false && (p.pillar === 'FINTECH_REFERRAL' || p.unlock_immediately)
+  ).length;
+  const simResult = showSimulator
+    ? runAuditScreening(simAnswers, programs, portalSettings)
+    : null;
 
   return (
     <div className="audit-config-container animate-fade-in">
-      {/* ── Top Header & Stats ── */}
+      {/* ── Top Header & Toolbar ── */}
       <div className="audit-config-header">
         <div>
           <h2 className="flex items-center gap-2 m-0 text-white font-bold">
-            <BadgePercent size={26} className="text-primary" /> Cost-Saving Programs &amp; Credits Configuration
+            <BadgePercent size={26} className="text-primary" /> Cost-Saving Audit Lookup Table &amp; Settings
           </h2>
           <p className="text-muted text-sm mt-1 max-w-2xl">
-            Configure specific programs, subsidies, carrier credits, and discounts to automatically screen clients for during Cost-Saving Audits.
+            Manage structured PA/WV/MD &amp; national eligibility rules, immediate-unlock referral links, Google Meet booking, direct-pay report unlocks, and automated document/web ingestion.
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button 
-            type="button" 
-            className="button secondary small-btn flex items-center gap-2"
-            onClick={handleResetDefaults}
-            title="Reset to factory defaults"
+          <button
+            type="button"
+            className={`button ${showPortalSettings ? '' : 'secondary'} small-btn flex items-center gap-1.5`}
+            onClick={() => setShowPortalSettings((v) => !v)}
           >
-            <RefreshCw size={15} /> Defaults
+            <Settings size={15} /> Booking, Direct-Pay &amp; Referral Links
           </button>
-          <button 
-            type="button" 
-            className="button secondary small-btn flex items-center gap-2"
+          <button
+            type="button"
+            className={`button ${showSimulator ? '' : 'secondary'} small-btn flex items-center gap-1.5`}
+            onClick={() => setShowSimulator((v) => !v)}
+          >
+            <Play size={14} /> Test Screener
+          </button>
+          <button
+            type="button"
+            className="button secondary small-btn flex items-center gap-1.5"
+            onClick={() => handleDownloadCsv(false)}
+            title="Export entire lookup table to CSV spreadsheet"
+          >
+            <Download size={15} /> Export CSV
+          </button>
+          <button
+            type="button"
+            className="button secondary small-btn flex items-center gap-1.5"
             onClick={() => {
               setParsedCandidates([]);
               setIngestError('');
@@ -445,101 +698,411 @@ export default function AuditProgramsConfig() {
               setIsIngestModalOpen(true);
             }}
           >
-            <UploadCloud size={16} /> Ingest &amp; Import
+            <UploadCloud size={16} /> Ingest Web / Document
           </button>
-          <button 
-            type="button" 
-            className="button small-btn flex items-center gap-2"
+          <button
+            type="button"
+            className="button small-btn flex items-center gap-1.5"
             onClick={handleOpenAddModal}
           >
-            <Plus size={16} /> New Program
+            <Plus size={16} /> Add Program
           </button>
         </div>
       </div>
 
-      {/* ── Overview Statistics Cards ── */}
+      {/* ── Collapsible Audit Checkout, Google Meet & 8 Referral Links Settings Panel ── */}
+      {showPortalSettings && (
+        <form
+          onSubmit={handleSavePortalSettings}
+          className="glass-panel p-6 animate-fade-in"
+          style={{ borderTop: '3px solid var(--primary)' }}
+        >
+          <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
+            <div>
+              <h3 className="text-base font-bold text-white m-0 flex items-center gap-2">
+                <Settings size={18} className="text-primary" /> Audit Conversion, Google Meet, Direct-Pay &amp; Referral Links
+              </h3>
+              <p className="text-xs text-muted m-0 mt-1">
+                Configure your flat audit price, Google Meet calendar/room link, direct no-meeting payment links, and your personal referral URLs/codes (unlocked immediately on every client report).
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon-button text-muted hover:text-white"
+              onClick={() => setShowPortalSettings(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
+            <div className="form-group mb-0">
+              <label className="form-label text-xs">Flat Audit Fee ($ USD)</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="form-input text-xs"
+                value={portalSettings.auditServicePrice}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, auditServicePrice: Number(e.target.value) || 0 })
+                }
+              />
+            </div>
+            <div className="form-group mb-0">
+              <label className="form-label text-xs flex items-center gap-1">
+                <Video size={13} className="text-emerald-400" /> Google Meet Room Link
+              </label>
+              <input
+                type="url"
+                className="form-input text-xs"
+                placeholder="https://meet.google.com/xxx-xxxx-xxx"
+                value={portalSettings.googleMeetRoomUrl || ''}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, googleMeetRoomUrl: e.target.value })
+                }
+              />
+            </div>
+            <div className="form-group mb-0">
+              <label className="form-label text-xs">
+                Optional Embedded Google Appointment Calendar URL
+              </label>
+              <input
+                type="url"
+                className="form-input text-xs"
+                placeholder="https://calendar.google.com/calendar/appointments/schedules/..."
+                value={portalSettings.googleMeetBookingUrl || ''}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, googleMeetBookingUrl: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-5">
+            <div className="form-group mb-0">
+              <label className="form-label text-xs flex items-center gap-1">
+                <CreditCard size={13} className="text-sky-400" /> Direct-Pay Card / Stripe Link
+              </label>
+              <input
+                type="url"
+                className="form-input text-xs"
+                placeholder="https://buy.stripe.com/..."
+                value={portalSettings.directPayCheckoutUrl || ''}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, directPayCheckoutUrl: e.target.value })
+                }
+              />
+            </div>
+            <div className="form-group mb-0">
+              <label className="form-label text-xs">PayPal.Me Link</label>
+              <input
+                type="url"
+                className="form-input text-xs"
+                placeholder="https://paypal.me/6thsense/35"
+                value={portalSettings.paypalMeUrl || ''}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, paypalMeUrl: e.target.value })
+                }
+              />
+            </div>
+            <div className="form-group mb-0">
+              <label className="form-label text-xs">Cash App $Cashtag</label>
+              <input
+                type="text"
+                className="form-input text-xs"
+                placeholder="$6thSensePersonal"
+                value={portalSettings.cashAppHandle || ''}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, cashAppHandle: e.target.value })
+                }
+              />
+            </div>
+            <div className="form-group mb-0">
+              <label className="form-label text-xs">Venmo @Handle</label>
+              <input
+                type="text"
+                className="form-input text-xs"
+                placeholder="@6thSensePersonal"
+                value={portalSettings.venmoHandle || ''}
+                onChange={(e) =>
+                  setPortalSettings({ ...portalSettings, venmoHandle: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="mb-4">
+            <label className="form-label text-xs uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 mb-2">
+              <Gift size={14} /> Immediate-Unlock Referral Links &amp; Promo Codes (SoFi, Cash App, PayPal, Chime, Venmo, Instacart, Uber, Samsung Wallet)
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {REFERRAL_APP_CATALOG.map((app) => {
+                const cur = portalSettings.referralOverrides?.[app.key] || { url: '', code: '' };
+                return (
+                  <div
+                    key={app.key}
+                    className="flex items-center gap-2 p-2.5 rounded-lg"
+                    style={{
+                      background: 'rgba(14, 20, 32, 0.7)',
+                      border: '1px solid rgba(226, 232, 240, 0.14)',
+                    }}
+                  >
+                    <strong className="text-xs text-white" style={{ minWidth: '108px' }}>
+                      {app.label}
+                    </strong>
+                    <input
+                      type="url"
+                      className="form-input text-xs flex-1"
+                      style={{ padding: '0.35rem 0.55rem' }}
+                      placeholder={app.defaultUrl}
+                      value={cur.url || ''}
+                      onChange={(e) => updateReferralOverride(app.key, 'url', e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="form-input text-xs"
+                      style={{ width: '110px', padding: '0.35rem 0.5rem', fontFamily: 'monospace' }}
+                      placeholder="Code (opt)"
+                      value={cur.code || ''}
+                      onChange={(e) => updateReferralOverride(app.key, 'code', e.target.value)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <button type="submit" className="button small-btn">
+              Save Audit &amp; Referral Settings
+            </button>
+            <button
+              type="button"
+              className="button secondary small-btn flex items-center gap-1.5"
+              onClick={handleResetSeedCatalog}
+            >
+              <RefreshCw size={14} /> Sync / Restore 30 Curated Seed Programs
+            </button>
+            {settingsSavedMsg && (
+              <span className="text-emerald-400 text-xs font-semibold">✓ {settingsSavedMsg}</span>
+            )}
+          </div>
+        </form>
+      )}
+
+      {/* ── Live Rule Simulator Panel ── */}
+      {showSimulator && simResult && (
+        <div
+          className="glass-panel p-5 animate-fade-in"
+          style={{ borderTop: '3px solid #60A5FA' }}
+        >
+          <div className="flex justify-between items-center flex-wrap gap-2 mb-3">
+            <div>
+              <h3 className="text-sm font-bold text-sky-400 uppercase tracking-wider m-0 flex items-center gap-1.5">
+                <Play size={14} /> Live Deterministic Rule Tester
+              </h3>
+              <p className="text-xs text-muted m-0 mt-0.5">
+                Toggle sample client traits below to verify newly added or ingested programs trigger and stack accurately.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs font-mono">
+              <span className="text-emerald-400 font-bold">
+                Monthly: ${Math.round(simResult.totalMonthlyRecurring)}/mo
+              </span>
+              <span className="text-amber-400 font-bold">
+                Upfront/Hardware: +${simResult.totalUpfrontAndHardware}
+              </span>
+              <span className="text-white">
+                ({simResult.matchedPrograms.length} winners, {simResult.runnerUpAlternatives.length} deduplicated runner-ups)
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-2 mb-3 text-xs">
+            <select
+              className="form-input text-xs"
+              value={simAnswers.state}
+              onChange={(e) => setSimAnswers({ ...simAnswers, state: e.target.value })}
+            >
+              <option value="PA">State: PA</option>
+              <option value="WV">State: WV</option>
+              <option value="MD">State: MD</option>
+              <option value="OTHER">State: Other</option>
+            </select>
+            <select
+              className="form-input text-xs"
+              value={simAnswers.assistance_programs?.[0] || 'none'}
+              onChange={(e) =>
+                setSimAnswers({
+                  ...simAnswers,
+                  assistance_programs: e.target.value === 'none' ? [] : [e.target.value],
+                })
+              }
+            >
+              <option value="snap">SNAP / Medicaid</option>
+              <option value="liheap">LIHEAP</option>
+              <option value="none">No Assistance</option>
+            </select>
+            <select
+              className="form-input text-xs"
+              value={simAnswers.affinity_badges?.[0] || 'none'}
+              onChange={(e) =>
+                setSimAnswers({
+                  ...simAnswers,
+                  affinity_badges: e.target.value === 'none' ? [] : [e.target.value],
+                })
+              }
+            >
+              <option value="first_responder">First Responder</option>
+              <option value="military_veteran">Military / Veteran</option>
+              <option value="nurse_physician">Nurse / Physician</option>
+              <option value="student">College Student</option>
+              <option value="educator">Teacher / Educator</option>
+              <option value="none">No Affinity</option>
+            </select>
+            <select
+              className="form-input text-xs"
+              value={simAnswers.current_carrier}
+              onChange={(e) => setSimAnswers({ ...simAnswers, current_carrier: e.target.value })}
+            >
+              {CARRIER_OPTIONS.map((c) => (
+                <option key={c.key} value={c.key}>
+                  Carrier: {c.label.split('/')[0].trim()}
+                </option>
+              ))}
+            </select>
+            <select
+              className="form-input text-xs"
+              value={simAnswers.device_status}
+              onChange={(e) => setSimAnswers({ ...simAnswers, device_status: e.target.value })}
+            >
+              <option value="paid_off">Phones Paid Off</option>
+              <option value="owing_balance">Owes Carrier Balance</option>
+              <option value="want_upgrade">Wants New Phone Upgrade</option>
+            </select>
+            <select
+              className="form-input text-xs"
+              value={simAnswers.has_direct_deposit ? 'yes' : 'no'}
+              onChange={(e) =>
+                setSimAnswers({ ...simAnswers, has_direct_deposit: e.target.value === 'yes' })
+              }
+            >
+              <option value="yes">Has Direct Deposit</option>
+              <option value="no">No Direct Deposit</option>
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {simResult.matchedPrograms.map((m) => (
+              <span
+                key={m.id}
+                className="cat-pill active"
+                style={{ fontSize: '0.72rem' }}
+                title={m.matchReason}
+              >
+                ✓ {m.name} ({m.benefit_amount})
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── KPI Summary Cards ── */}
       <div className="audit-stats-grid">
         <div className="audit-stat-card">
           <div className="audit-stat-icon">
             <BadgePercent size={20} />
           </div>
           <div>
-            <span className="text-xs text-muted block uppercase tracking-wider font-semibold">Active Programs</span>
-            <span className="text-xl font-bold font-mono text-white">{activeCount} / {programs.length}</span>
-          </div>
-        </div>
-
-        <div className="audit-stat-card">
-          <div className="audit-stat-icon" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10b981' }}>
-            <DollarSign size={20} />
-          </div>
-          <div>
-            <span className="text-xs text-muted block uppercase tracking-wider font-semibold">Max Screened Yield</span>
-            <span className="text-xl font-bold font-mono text-emerald-400">
-              ${totalScreenableAnnualValue.toLocaleString()} / yr
+            <span className="text-xs text-muted block uppercase tracking-wider font-semibold">
+              Active Lookup Programs
+            </span>
+            <span className="text-xl font-bold font-mono text-white">
+              {activeCount} / {programs.length}
             </span>
           </div>
         </div>
 
         <div className="audit-stat-card">
-          <div className="audit-stat-icon" style={{ background: 'rgba(14, 165, 233, 0.12)', color: '#0ea5e9' }}>
+          <div
+            className="audit-stat-icon"
+            style={{ background: 'rgba(16, 185, 129, 0.14)', color: '#34D399' }}
+          >
+            <Gift size={20} />
+          </div>
+          <div>
+            <span className="text-xs text-muted block uppercase tracking-wider font-semibold">
+              Unlocked Referral Programs
+            </span>
+            <span className="text-xl font-bold font-mono text-emerald-400">
+              {referralCount} Active
+            </span>
+          </div>
+        </div>
+
+        <div className="audit-stat-card">
+          <div
+            className="audit-stat-icon"
+            style={{ background: 'rgba(14, 165, 233, 0.14)', color: '#38BDF8' }}
+          >
             <Layers size={20} />
           </div>
           <div>
-            <span className="text-xs text-muted block uppercase tracking-wider font-semibold">Active Categories</span>
-            <span className="text-xl font-bold font-mono text-sky-400">
-              {Object.keys(PROGRAM_CATEGORIES).length}
+            <span className="text-xs text-muted block uppercase tracking-wider font-semibold">
+              Regional Coverage
+            </span>
+            <span className="text-base font-bold font-mono text-sky-400">
+              PA · WV · MD + Federal
             </span>
           </div>
         </div>
       </div>
 
-      {/* ── Search & Filter Controls ── */}
+      {/* ── Search & Status Filter ── */}
       <div className="audit-filter-bar glass-panel p-3">
         <div className="search-bar" style={{ minWidth: '280px', flex: '1 1 300px' }}>
           <Search size={16} className="search-icon" />
-          <input 
+          <input
             type="text"
             className="form-input tech-search"
-            placeholder="Search programs, inclusion criteria, benefits…"
+            placeholder="Search program code, name, provider, rules, PA/WV/MD…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <select 
-            className="form-input text-xs" 
-            style={{ width: 'auto', padding: '0.4rem 0.75rem' }}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
-        </div>
+        <select
+          className="form-input text-xs"
+          style={{ width: 'auto', padding: '0.45rem 0.75rem' }}
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+        >
+          <option value="all">All Statuses</option>
+          <option value="active">Active Only</option>
+          <option value="inactive">Disabled Only</option>
+        </select>
       </div>
 
-      {/* ── Category Pills ── */}
+      {/* ── Pillar Filter Pills ── */}
       <div className="category-pills">
         <button
           type="button"
-          className={`cat-pill ${selectedCategory === 'ALL' ? 'active' : ''}`}
-          onClick={() => setSelectedCategory('ALL')}
+          className={`cat-pill ${selectedPillar === 'ALL' ? 'active' : ''}`}
+          onClick={() => setSelectedPillar('ALL')}
         >
-          All Domains ({programs.length})
+          All Pillars ({programs.length})
         </button>
-        {Object.entries(PROGRAM_CATEGORIES).map(([catKey, label]) => {
-          const count = programs.filter(p => p.category === catKey).length;
+        {Object.entries(AUDIT_PILLARS).map(([pKey, label]) => {
+          const count = programs.filter((p) => p.pillar === pKey).length;
           return (
             <button
-              key={catKey}
+              key={pKey}
               type="button"
-              className={`cat-pill ${selectedCategory === catKey ? 'active' : ''}`}
-              onClick={() => setSelectedCategory(catKey)}
+              className={`cat-pill ${selectedPillar === pKey ? 'active' : ''}`}
+              onClick={() => setSelectedPillar(pKey)}
             >
-              {label.split('(')[0].trim()} ({count})
+              {label} ({count})
             </button>
           );
         })}
@@ -549,142 +1112,202 @@ export default function AuditProgramsConfig() {
       {loading ? (
         <div className="glass-panel p-8 text-center text-muted">
           <RefreshCw size={24} className="animate-spin mx-auto mb-2 text-primary" />
-          Loading screening programs…
+          Loading structured screening lookup table…
         </div>
       ) : filteredPrograms.length === 0 ? (
-        <div className="glass-panel p-12 text-center">
-          <AlertCircle size={36} className="mx-auto mb-3 text-muted" />
-          <h3 className="text-lg font-bold text-white mb-1">No Programs Found</h3>
+        <div className="glass-panel p-10 text-center">
+          <AlertCircle size={34} className="mx-auto mb-3 text-muted" />
+          <h3 className="text-lg font-bold text-white mb-1">No Matching Programs</h3>
           <p className="text-muted text-sm max-w-md mx-auto mb-4">
-            {search || selectedCategory !== 'ALL' 
-              ? 'Try clearing your search or selecting a different category filter.' 
-              : 'Start by creating your first screening program or importing an official list.'}
+            Clear your filters, add a new program rule, or restore the 30 curated PA/WV/MD &amp; referral programs.
           </p>
-          <div className="flex justify-center gap-3">
+          <div className="flex justify-center gap-3 flex-wrap">
             <button type="button" className="button small-btn" onClick={handleOpenAddModal}>
-              <Plus size={16} className="mr-1" /> Add Program
+              <Plus size={15} /> Add Program
             </button>
-            <button type="button" className="button secondary small-btn" onClick={() => setIsIngestModalOpen(true)}>
-              <UploadCloud size={16} className="mr-1" /> Ingest From Web / File
+            <button
+              type="button"
+              className="button secondary small-btn"
+              onClick={handleResetSeedCatalog}
+            >
+              <RefreshCw size={15} /> Restore Curated Seed Catalog
             </button>
           </div>
         </div>
       ) : (
         <div className="programs-grid">
-          {filteredPrograms.map((prog) => (
-            <div 
-              key={prog.id} 
-              className={`program-card ${!prog.active ? 'inactive' : ''}`}
-            >
-              <div>
-                <div className="flex justify-between items-start gap-2 mb-1">
-                  <h3 className="text-base font-bold text-white m-0 leading-snug">
-                    {prog.name}
-                  </h3>
-                  <button 
-                    type="button" 
-                    className="icon-button text-muted hover:text-primary"
-                    onClick={() => handleToggleActive(prog)}
-                    title={prog.active ? 'Deactivate Program' : 'Activate Program'}
-                  >
-                    {prog.active ? <ToggleRight size={26} className="text-primary" /> : <ToggleLeft size={26} />}
-                  </button>
-                </div>
+          {filteredPrograms.map((prog) => {
+            const r = prog.eligibility_rules || {};
+            const ruleChips = [];
+            if (Array.isArray(prog.allowed_states) && !prog.allowed_states.includes('ALL')) {
+              ruleChips.push(`States: ${prog.allowed_states.join(', ')}`);
+            }
+            if (r.max_fpl_percent) ruleChips.push(`≤${r.max_fpl_percent}% FPL`);
+            if (r.qualifying_assistance_any?.length) {
+              ruleChips.push(`Assistance: ${r.qualifying_assistance_any.join('/')}`);
+            }
+            if (r.requires_student) ruleChips.push('Student (.edu)');
+            if (r.qualifying_affinities_any?.length) {
+              ruleChips.push(`Affinity: ${r.qualifying_affinities_any.join(', ')}`);
+            }
+            if (r.excluded_existing_fintechs?.length) {
+              ruleChips.push(`New to: ${r.excluded_existing_fintechs.join(', ')}`);
+            }
+            if (r.requires_direct_deposit) ruleChips.push('Requires Direct Deposit');
+            if (r.requires_device_balance) ruleChips.push('Owes Phone Balance');
+            if (r.requires_upgrade_intent) ruleChips.push('Wants Phone Upgrade');
+            if (r.included_service_keys?.length) {
+              ruleChips.push(`Bundle: ${r.included_service_keys.join(' + ')}`);
+            }
+            if (prog.exclusivity_group && prog.exclusivity_group !== 'NONE') {
+              ruleChips.push(`Group: ${prog.exclusivity_group}`);
+            }
 
-                <div className="text-xs font-semibold text-muted mb-2">
-                  {PROGRAM_CATEGORIES[prog.category] || prog.category}
-                </div>
-
-                {/* Badges: Benefit Type, Amount, Timeframe */}
-                <div className="prog-badges">
-                  <span className="badge-benefit-type">{prog.benefit_type}</span>
-                  <span className="badge-amount">{prog.benefit_amount}</span>
-                  <span className="badge-timeframe flex items-center gap-1">
-                    <Clock size={11} /> {prog.timeframe}
-                  </span>
-                </div>
-
-                {/* Inclusion Criteria block */}
-                <div className="prog-criteria-box">
-                  <strong className="text-white block mb-1 text-xs uppercase tracking-wider">
-                    Inclusion Criteria:
-                  </strong>
-                  {prog.inclusion_criteria}
-                </div>
-
-                {/* Description or T&C Notes */}
-                {prog.tc_notes && (
-                  <p className="text-xs text-muted italic mt-1 line-clamp-2">
-                    Terms: {prog.tc_notes}
-                  </p>
-                )}
-
-                {/* Attached Official T&C file */}
-                {prog.document && (
-                  <div className="prog-tc-attachment">
-                    <Paperclip size={14} />
-                    <span className="truncate flex-1 font-medium">{prog.document.fileName}</span>
-                    <button 
-                      type="button" 
-                      className="icon-button text-primary hover:underline text-xs"
-                      onClick={() => setTcViewerFile(prog.document)}
-                      title="View Official T&C"
+            return (
+              <div
+                key={prog.id}
+                className={`program-card ${!prog.active ? 'inactive' : ''}`}
+              >
+                <div>
+                  <div className="flex justify-between items-start gap-2 mb-1">
+                    <div>
+                      <span className="text-xs font-mono text-sky-400 block">
+                        {prog.program_code}
+                      </span>
+                      <h3 className="text-base font-bold text-white m-0 leading-snug">
+                        {prog.name}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-button text-muted hover:text-primary"
+                      onClick={() => handleToggleActive(prog)}
+                      title={prog.active ? 'Disable Program' : 'Enable Program'}
                     >
-                      View
+                      {prog.active ? (
+                        <ToggleRight size={26} className="text-primary" />
+                      ) : (
+                        <ToggleLeft size={26} />
+                      )}
                     </button>
                   </div>
-                )}
-              </div>
 
-              {/* Card Footer Actions */}
-              <div className="prog-footer">
-                <span className="text-xs text-muted">
-                  {prog.active ? (
-                    <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                      ● Active in Audits
+                  <div className="text-xs font-semibold text-muted mb-2 flex items-center justify-between">
+                    <span>{AUDIT_PILLARS[prog.pillar] || prog.pillar}</span>
+                    {prog.unlock_immediately ? (
+                      <span className="text-emerald-400 inline-flex items-center gap-1">
+                        <Unlock size={11} /> Unlocked Immediately
+                      </span>
+                    ) : (
+                      <span className="text-amber-400/80 inline-flex items-center gap-1">
+                        <Lock size={11} /> Teaser Pre-Sale
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="prog-badges">
+                    <span className="badge-benefit-type">
+                      {VALUE_BUCKETS[prog.value_bucket] || prog.benefit_type}
                     </span>
-                  ) : (
-                    <span className="text-gray-500 font-semibold">○ Disabled</span>
-                  )}
-                </span>
+                    <span className="badge-amount">{prog.benefit_amount}</span>
+                    <span className="badge-timeframe flex items-center gap-1">
+                      <Clock size={11} /> {prog.timeframe}
+                    </span>
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="button secondary square-btn"
-                    style={{ padding: '6px' }}
-                    onClick={() => handleOpenEditModal(prog)}
-                    title="Edit Program Details"
-                  >
-                    <Edit3 size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary square-btn text-rose-400 hover:text-rose-300"
-                    style={{ padding: '6px' }}
-                    onClick={() => handleDelete(prog.id, prog.name)}
-                    title="Delete Program"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  {ruleChips.length > 0 && (
+                    <div className="flex flex-wrap gap-1 my-2">
+                      {ruleChips.map((chip, idx) => (
+                        <span key={idx} className="rule-chip-tag">
+                          {chip}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="prog-criteria-box">
+                    <strong className="text-white block mb-0.5 text-xs">
+                      Teaser Title: <span className="font-normal text-gray-300">{prog.public_teaser_title}</span>
+                    </strong>
+                    <div className="mt-1">{prog.inclusion_criteria}</div>
+                  </div>
+
+                  {prog.referral_url && (
+                    <div className="text-xs text-emerald-400 font-mono truncate mt-1">
+                      🔗 {prog.referral_url} {prog.promo_code ? `[${prog.promo_code}]` : ''}
+                    </div>
+                  )}
+
+                  {prog.document?.fileName && (
+                    <div className="prog-tc-attachment">
+                      <Paperclip size={14} />
+                      <span className="truncate flex-1 font-medium">
+                        {prog.document.fileName}
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-button text-primary hover:underline text-xs"
+                        onClick={() => setTcViewerFile(prog.document)}
+                      >
+                        View
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="prog-footer">
+                  <span className="text-xs text-muted">
+                    {prog.active ? (
+                      <span className="text-emerald-400 font-semibold">● Active in Screener</span>
+                    ) : (
+                      <span className="text-gray-500 font-semibold">○ Disabled</span>
+                    )}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="button secondary square-btn"
+                      style={{ padding: '6px' }}
+                      onClick={() => handleOpenEditModal(prog)}
+                      title="Edit Structured Rules"
+                    >
+                      <Edit3 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary square-btn text-rose-400"
+                      style={{ padding: '6px' }}
+                      onClick={() => handleDelete(prog.id, prog.name)}
+                      title="Delete Program"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* ── Modal: Add / Edit Program ── */}
+      {/* ═══════════════════════════════════════════════════════════════════════
+          MODAL 1: VISUAL STRUCTURED RULE BUILDER (ADD / EDIT PROGRAM)
+         ═══════════════════════════════════════════════════════════════════════ */}
       {isEditModalOpen && (
         <div className="modal-overlay" onClick={() => setIsEditModalOpen(false)}>
-          <div className="modal-content animate-fade-in" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content animate-fade-in"
+            style={{ maxWidth: '820px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="text-lg font-bold text-white m-0 flex items-center gap-2">
                 <BadgePercent size={20} className="text-primary" />
-                {editingProgram ? 'Edit Screening Program' : 'New Screening Program'}
+                {editingProgram ? 'Edit Structured Program & Rules' : 'New Structured Screening Program'}
               </h3>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className="icon-button text-muted hover:text-white"
                 onClick={() => setIsEditModalOpen(false)}
               >
@@ -699,160 +1322,469 @@ export default function AuditProgramsConfig() {
             )}
 
             <form onSubmit={handleSaveProgram}>
-              <div className="form-group mb-3">
-                <label className="form-label">Program / Coupon / Credit Name *</label>
-                <input 
-                  type="text"
-                  className="form-input"
-                  required
-                  placeholder="e.g. Federal Lifeline Internet Subsidy, Tier-1 Autopay Credit"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-                <div className="form-group">
-                  <label className="form-label">Category / Domain *</label>
-                  <select 
-                    className="form-input"
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+              {/* Identity & Pillar */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Pillar *</label>
+                  <select
+                    className="form-input text-xs"
+                    value={formData.pillar}
+                    onChange={(e) => {
+                      const p = e.target.value;
+                      setFormData((prev) => ({
+                        ...prev,
+                        pillar: p,
+                        unlock_immediately:
+                          p === 'FINTECH_REFERRAL' ? true : prev.unlock_immediately,
+                        value_bucket:
+                          p === 'FINTECH_REFERRAL'
+                            ? 'one_time_cash'
+                            : p === 'DEVICE_SUBSIDY'
+                              ? 'hardware_subsidy'
+                              : prev.value_bucket,
+                      }));
+                    }}
                   >
-                    {Object.entries(PROGRAM_CATEGORIES).map(([k, v]) => (
-                      <option key={k} value={k}>{v}</option>
+                    {Object.entries(AUDIT_PILLARS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
                     ))}
                   </select>
                 </div>
-
-                <div className="form-group">
-                  <label className="form-label">Benefit Type *</label>
-                  <select 
-                    className="form-input"
-                    value={formData.benefit_type}
-                    onChange={(e) => setFormData({ ...formData, benefit_type: e.target.value })}
-                  >
-                    {BENEFIT_TYPES.map(bt => (
-                      <option key={bt} value={bt}>{bt}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-                <div className="form-group">
-                  <label className="form-label">Benefit Amount *</label>
-                  <input 
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Program Code (Unique Slug)</label>
+                  <input
                     type="text"
-                    className="form-input"
+                    className="form-input text-xs font-mono"
+                    placeholder="e.g. GOV-PA-LIHEAP"
+                    value={formData.program_code}
+                    onChange={(e) =>
+                      setFormData({ ...formData, program_code: e.target.value.toUpperCase() })
+                    }
+                  />
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Provider Slug</label>
+                  <input
+                    type="text"
+                    className="form-input text-xs"
+                    placeholder="e.g. sofi, verizon, att, walmart"
+                    value={formData.provider}
+                    onChange={(e) => setFormData({ ...formData, provider: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Full Program Name (Unlocked View) *</label>
+                  <input
+                    type="text"
                     required
-                    placeholder="e.g. $10 / line / mo, $30 / mo, $150 Bill Credit"
+                    className="form-input text-xs"
+                    placeholder="e.g. AT&T FirstNet & Family 25% Discount"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  />
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">
+                    Anonymized Pre-Sale Teaser Title
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input text-xs"
+                    placeholder="e.g. Priority First Responder Family Rate Cut (25% Off)"
+                    value={formData.public_teaser_title}
+                    onChange={(e) =>
+                      setFormData({ ...formData, public_teaser_title: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Value Formula & Exclusivity */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Value Bucket</label>
+                  <select
+                    className="form-input text-xs"
+                    value={formData.value_bucket}
+                    onChange={(e) => setFormData({ ...formData, value_bucket: e.target.value })}
+                  >
+                    {Object.entries(VALUE_BUCKETS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Calculation Formula</label>
+                  <select
+                    className="form-input text-xs"
+                    value={formData.calc_mode}
+                    onChange={(e) => setFormData({ ...formData, calc_mode: e.target.value })}
+                  >
+                    {Object.entries(CALC_MODES).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Numeric Amount ($ or 0.25)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="form-input text-xs"
+                    value={formData.amount}
+                    onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+                  />
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Max Lines / Units</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    className="form-input text-xs"
+                    value={formData.max_units}
+                    onChange={(e) => setFormData({ ...formData, max_units: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Display Badge Text</label>
+                  <input
+                    type="text"
+                    className="form-input text-xs"
+                    placeholder="e.g. $25 / mo or $100 Cash Bonus"
                     value={formData.benefit_amount}
                     onChange={(e) => setFormData({ ...formData, benefit_amount: e.target.value })}
                   />
                 </div>
-
-                <div className="form-group">
-                  <label className="form-label">Time-frame *</label>
-                  <input 
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Timeframe</label>
+                  <input
                     type="text"
-                    className="form-input"
-                    required
-                    placeholder="e.g. Ongoing Monthly, 24 Months, One-Time"
+                    className="form-input text-xs"
+                    placeholder="Ongoing Monthly / 24-36 Mo Agreement"
                     value={formData.timeframe}
                     onChange={(e) => setFormData({ ...formData, timeframe: e.target.value })}
                   />
                 </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Exclusivity / Conflict Group</label>
+                  <select
+                    className="form-input text-xs"
+                    value={formData.exclusivity_group}
+                    onChange={(e) =>
+                      setFormData({ ...formData, exclusivity_group: e.target.value })
+                    }
+                  >
+                    {Object.entries(EXCLUSIVITY_GROUPS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div className="form-group mb-3">
-                <label className="form-label">Inclusion Criteria *</label>
-                <textarea 
-                  className="form-input"
-                  rows={3}
-                  required
-                  placeholder="Specific rules, income limits, eligible plans, student/veteran/assistance requirements to qualify the user…"
-                  value={formData.inclusion_criteria}
-                  onChange={(e) => setFormData({ ...formData, inclusion_criteria: e.target.value })}
-                />
+              {/* Referral Link & Immediate Unlock */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4 p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Referral / Claim URL</label>
+                  <input
+                    type="url"
+                    className="form-input text-xs"
+                    placeholder="https://..."
+                    value={formData.referral_url}
+                    onChange={(e) => setFormData({ ...formData, referral_url: e.target.value })}
+                  />
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Promo / Referral Code</label>
+                  <input
+                    type="text"
+                    className="form-input text-xs font-mono"
+                    placeholder="Optional code"
+                    value={formData.promo_code}
+                    onChange={(e) => setFormData({ ...formData, promo_code: e.target.value })}
+                  />
+                </div>
+                <div className="flex items-center pt-4">
+                  <label className="checkbox-label text-xs m-0">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.unlock_immediately)}
+                      onChange={(e) =>
+                        setFormData({ ...formData, unlock_immediately: e.target.checked })
+                      }
+                    />
+                    <span>Unlock link immediately on client teaser report</span>
+                  </label>
+                </div>
               </div>
 
-              <div className="form-group mb-3">
-                <label className="form-label">Official Terms &amp; Conditions / Policy Caveats</label>
-                <textarea 
-                  className="form-input"
-                  rows={2}
-                  placeholder="Official restrictions, recertification rules, provider disclaimers…"
-                  value={formData.tc_notes}
-                  onChange={(e) => setFormData({ ...formData, tc_notes: e.target.value })}
-                />
-              </div>
+              {/* Structured Eligibility Rules Builder */}
+              <div className="p-3.5 mb-4 rounded-lg border border-white/10 bg-black/20">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-sky-400 mb-3">
+                  Deterministic Screening Rules (Leave blank if unrestricted)
+                </h4>
 
-              {/* Official T&C File Upload */}
-              <div className="form-group mb-4">
-                <label className="form-label flex items-center justify-between">
-                  <span>Official T&amp;C Document (PDF, DOC, TXT)</span>
-                  {formData.document && (
-                    <button 
-                      type="button" 
-                      className="text-xs text-rose-400 hover:underline"
-                      onClick={handleRemoveTcFile}
+                {/* Allowed States */}
+                <div className="mb-3">
+                  <label className="form-label text-xs">Allowed States</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['ALL', 'PA', 'WV', 'MD'].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={`cat-pill ${(formData.allowed_states || []).includes(st) ? 'active' : ''}`}
+                        onClick={() => toggleAllowedState(st)}
+                      >
+                        {st === 'ALL' ? 'Nationwide (ALL)' : st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Assistance & FPL */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                  <div className="md:col-span-2">
+                    <label className="form-label text-xs">
+                      Qualifying Public Assistance (Any Match)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ASSISTANCE_TAGS.map((t) => (
+                        <button
+                          key={t.key}
+                          type="button"
+                          className={`cat-pill ${formData.eligibility_rules.qualifying_assistance_any?.includes(t.key) ? 'active' : ''}`}
+                          onClick={() => toggleRuleArrayItem('qualifying_assistance_any', t.key)}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="form-label text-xs">Or Max Household FPL %</label>
+                    <select
+                      className="form-input text-xs"
+                      value={formData.eligibility_rules.max_fpl_percent}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          eligibility_rules: {
+                            ...formData.eligibility_rules,
+                            max_fpl_percent: e.target.value,
+                          },
+                        })
+                      }
                     >
-                      Remove File
+                      <option value="">No Income Cap</option>
+                      <option value="135">≤ 135% FPL (Lifeline)</option>
+                      <option value="150">≤ 150% FPL (LIHEAP)</option>
+                      <option value="175">≤ 175% FPL</option>
+                      <option value="200">≤ 200% FPL (ISP Broadband)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Student & First Responder / Affinities */}
+                <div className="mb-3">
+                  <label className="form-label text-xs">
+                    Student &amp; Occupational Affinities
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      className={`cat-pill ${formData.eligibility_rules.requires_student ? 'active' : ''}`}
+                      onClick={() =>
+                        setFormData({
+                          ...formData,
+                          eligibility_rules: {
+                            ...formData.eligibility_rules,
+                            requires_student: !formData.eligibility_rules.requires_student,
+                          },
+                        })
+                      }
+                    >
+                      College Student (.edu)
                     </button>
-                  )}
+                    {AFFINITY_TAGS.map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        className={`cat-pill ${formData.eligibility_rules.qualifying_affinities_any?.includes(t.key) ? 'active' : ''}`}
+                        onClick={() => toggleRuleArrayItem('qualifying_affinities_any', t.key)}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Referral New-User Exclusions */}
+                <div className="mb-3">
+                  <label className="form-label text-xs">
+                    Must Be New User To (Disqualify if Client Already Uses App):
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REFERRAL_APP_CATALOG.map((a) => (
+                      <button
+                        key={a.key}
+                        type="button"
+                        className={`cat-pill ${formData.eligibility_rules.excluded_existing_fintechs?.includes(a.key) ? 'active' : ''}`}
+                        onClick={() => toggleRuleArrayItem('excluded_existing_fintechs', a.key)}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Boolean Condition Toggles */}
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mb-3 text-xs">
+                  {[
+                    ['requires_direct_deposit', 'Requires Direct Deposit'],
+                    ['requires_device_balance', 'Owes Carrier Phone Balance'],
+                    ['requires_upgrade_intent', 'Wants Phone Upgrade'],
+                    ['requires_carrier_insurance', 'Pays Carrier Insurance'],
+                    ['requires_home_internet', 'Pays $50+/mo Home Internet'],
+                  ].map(([rk, label]) => (
+                    <label key={rk} className="checkbox-label m-0">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(formData.eligibility_rules[rk])}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            eligibility_rules: {
+                              ...formData.eligibility_rules,
+                              [rk]: e.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                {/* Bundle Overlap Subscriptions */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div className="md:col-span-3">
+                    <label className="form-label text-xs">
+                      Bundle Included Subscriptions (Matches When Client Pays Overlapping Retail Fees)
+                    </label>
+                    <div className="flex flex-wrap gap-1">
+                      {SUBSCRIPTION_CATALOG.map((s) => (
+                        <button
+                          key={s.key}
+                          type="button"
+                          className={`cat-pill ${formData.eligibility_rules.included_service_keys?.includes(s.key) ? 'active' : ''}`}
+                          style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                          onClick={() => toggleRuleArrayItem('included_service_keys', s.key)}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="form-label text-xs">Bundle Monthly Cost ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="form-input text-xs"
+                      placeholder="e.g. 19.95"
+                      value={formData.eligibility_rules.bundle_cost_monthly}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          eligibility_rules: {
+                            ...formData.eligibility_rules,
+                            bundle_cost_monthly: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Human Descriptions & Official T&C Attachment */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Inclusion Criteria Summary</label>
+                  <textarea
+                    className="form-input text-xs"
+                    rows={2}
+                    placeholder="Plain-language summary for unlocked report & technician notes…"
+                    value={formData.inclusion_criteria}
+                    onChange={(e) =>
+                      setFormData({ ...formData, inclusion_criteria: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label text-xs">Terms, Verification &amp; Caveats</label>
+                  <textarea
+                    className="form-input text-xs"
+                    rows={2}
+                    placeholder="Verification portal, lock-in period, or direct-deposit rules…"
+                    value={formData.tc_notes}
+                    onChange={(e) => setFormData({ ...formData, tc_notes: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+                <label
+                  htmlFor={singleTcInputId}
+                  className="button secondary small-btn cursor-pointer"
+                >
+                  <Paperclip size={14} />{' '}
+                  {formData.document?.fileName
+                    ? `Attached: ${formData.document.fileName}`
+                    : 'Attach Official T&C Document (Optional)'}
+                  <input
+                    id={singleTcInputId}
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt"
+                    className="hidden"
+                    onChange={handleTcFileChange}
+                  />
                 </label>
 
-                {formData.document ? (
-                  <div className="prog-tc-attachment p-3">
-                    <Paperclip size={18} />
-                    <div className="flex-1 truncate">
-                      <strong className="block text-white text-xs truncate">{formData.document.fileName}</strong>
-                      <span className="text-muted text-xs">{(formData.document.fileSize / 1024).toFixed(1)} KB</span>
-                    </div>
-                    <button 
-                      type="button" 
-                      className="button secondary small-btn"
-                      onClick={() => setTcViewerFile(formData.document)}
-                    >
-                      Preview
-                    </button>
-                  </div>
-                ) : (
-                  <div>
-                    <input 
-                      type="file" 
-                      id={singleTcInputId} 
-                      className="hidden" 
-                      accept=".pdf,.doc,.docx,.txt,image/*" 
-                      onChange={handleTcFileChange}
-                    />
-                    <label 
-                      htmlFor={singleTcInputId}
-                      className="dropzone-box block"
-                      style={{ padding: '1rem' }}
-                    >
-                      <Paperclip size={20} className="mx-auto mb-1 text-muted" />
-                      <span className="text-xs text-muted block">Click to upload official program PDF or Terms &amp; Conditions</span>
-                    </label>
-                  </div>
-                )}
+                <label className="checkbox-label text-xs m-0">
+                  <input
+                    type="checkbox"
+                    checked={formData.active !== false}
+                    onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+                  />
+                  <span>Active in live Cost-Saving Audit screening</span>
+                </label>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-white/10">
-                <button 
-                  type="button" 
-                  className="button secondary"
+              <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  className="button secondary small-btn"
                   onClick={() => setIsEditModalOpen(false)}
                 >
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
-                  className="button flex items-center gap-2"
-                  disabled={saving}
-                >
-                  {saving ? 'Saving…' : editingProgram ? 'Save Changes' : 'Create Program'}
+                <button type="submit" className="button small-btn" disabled={saving}>
+                  {saving ? 'Saving Program…' : editingProgram ? 'Update Program' : 'Save Program'}
                 </button>
               </div>
             </form>
@@ -860,21 +1792,22 @@ export default function AuditProgramsConfig() {
         </div>
       )}
 
-      {/* ── Modal: Multi-Source Ingestion & Import ── */}
+      {/* ═══════════════════════════════════════════════════════════════════════
+          MODAL 2: AUTOMATED INGESTION (WEB URL, DOCUMENT PDF/DOCX/TXT, OR CSV)
+         ═══════════════════════════════════════════════════════════════════════ */}
       {isIngestModalOpen && (
         <div className="modal-overlay" onClick={() => setIsIngestModalOpen(false)}>
-          <div className="modal-content animate-fade-in" style={{ maxWidth: '820px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content animate-fade-in"
+            style={{ maxWidth: '820px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
-              <div>
-                <h3 className="text-lg font-bold text-white m-0 flex items-center gap-2">
-                  <UploadCloud size={22} className="text-primary" /> Ingest &amp; Import Screening Programs
-                </h3>
-                <p className="text-muted text-xs mt-1">
-                  Extract program names, inclusion criteria, benefit types, amounts, and timeframes automatically.
-                </p>
-              </div>
-              <button 
-                type="button" 
+              <h3 className="text-lg font-bold text-white m-0 flex items-center gap-2">
+                <Sparkles size={20} className="text-primary" /> Automated Program &amp; Rule Ingestion
+              </h3>
+              <button
+                type="button"
                 className="icon-button text-muted hover:text-white"
                 onClick={() => setIsIngestModalOpen(false)}
               >
@@ -882,230 +1815,287 @@ export default function AuditProgramsConfig() {
               </button>
             </div>
 
-            {/* Ingestion Tabs */}
             <div className="tab-nav">
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className={`tab-btn ${ingestTab === 'web' ? 'active' : ''}`}
-                onClick={() => setIngestTab('web')}
+                onClick={() => {
+                  setIngestTab('web');
+                  setParsedCandidates([]);
+                  setIngestError('');
+                }}
               >
-                <Globe size={16} /> Website / Web Content
+                <Globe size={15} /> Web Address (URL)
               </button>
-              <button 
-                type="button" 
+              <button
+                type="button"
+                className={`tab-btn ${ingestTab === 'doc' ? 'active' : ''}`}
+                onClick={() => {
+                  setIngestTab('doc');
+                  setParsedCandidates([]);
+                  setIngestError('');
+                }}
+              >
+                <FileText size={15} /> Document (PDF / DOCX / TXT)
+              </button>
+              <button
+                type="button"
                 className={`tab-btn ${ingestTab === 'table' ? 'active' : ''}`}
-                onClick={() => setIngestTab('table')}
+                onClick={() => {
+                  setIngestTab('table');
+                  setParsedCandidates([]);
+                  setIngestError('');
+                }}
               >
-                <FileSpreadsheet size={16} /> Tabular (CSV / TSV / JSON)
-              </button>
-              <button 
-                type="button" 
-                className={`tab-btn ${ingestTab === 'pdf' ? 'active' : ''}`}
-                onClick={() => setIngestTab('pdf')}
-              >
-                <FileText size={16} /> PDF Program Document
+                <FileSpreadsheet size={15} /> Master CSV / Spreadsheet
               </button>
             </div>
 
             {ingestError && (
-              <div className="p-3 mb-4 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center gap-2">
+              <div className="p-3 mb-4 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
                 <AlertCircle size={16} /> {ingestError}
               </div>
             )}
-
             {ingestSuccessMsg && (
-              <div className="p-3 mb-4 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
+              <div className="p-3 mb-4 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
                 <CheckCircle2 size={16} /> {ingestSuccessMsg}
               </div>
             )}
 
-            {/* Tab 1: Web Ingestion */}
             {ingestTab === 'web' && (
-              <div className="space-y-4">
+              <div>
                 <div className="form-group mb-3">
-                  <label className="form-label">Target Website URL (Optional)</label>
-                  <input 
-                    type="url"
-                    className="form-input"
-                    placeholder="https://example.com/carrier-discount-program"
-                    value={webUrl}
-                    onChange={(e) => setWebUrl(e.target.value)}
-                  />
+                  <label className="form-label text-xs">
+                    Promotion, Subsidy, or Carrier Offer Web Address (URL)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      className="form-input text-xs flex-1"
+                      placeholder="https://www.pa.gov/... or carrier/fintech promo webpage URL"
+                      value={webUrl}
+                      onChange={(e) => setWebUrl(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="button small-btn"
+                      onClick={handleRunWebIngestion}
+                      disabled={ingesting}
+                    >
+                      {ingesting ? 'Extracting Rules…' : 'Fetch & Extract Rules'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="form-group mb-3">
-                  <label className="form-label">
-                    Pasted Web Article, HTML, or Program Description Text
+                  <label className="form-label text-xs text-muted">
+                    Or paste raw webpage / promo terms text directly (bypasses bot/login walls):
                   </label>
-                  <textarea 
-                    className="form-input"
-                    rows={5}
-                    placeholder="Paste the promotion text, terms, or web page content here. The parser will automatically locate discounts, dollar figures, criteria, and durations…"
+                  <textarea
+                    className="form-input text-xs"
+                    rows={4}
+                    placeholder="Paste promo copy, eligibility terms, or bullet points here and click Fetch & Extract Rules…"
                     value={rawWebContent}
                     onChange={(e) => setRawWebContent(e.target.value)}
                   />
                 </div>
-
-                <button 
-                  type="button" 
-                  className="button flex items-center gap-2"
-                  onClick={handleRunWebIngestion}
-                  disabled={ingesting}
-                >
-                  <Sparkles size={16} /> {ingesting ? 'Analyzing Web Text…' : 'Extract Programs & Benefits'}
-                </button>
               </div>
             )}
 
-            {/* Tab 2: Tabular Ingestion */}
+            {ingestTab === 'doc' && (
+              <div>
+                <p className="text-xs text-muted mb-3">
+                  Upload an official program flyer, Terms &amp; Conditions PDF, Word document (<code>.docx</code>), HTML, or text file. The engine extracts the text and compiles structured v2 screening rules automatically.
+                </p>
+                <label htmlFor={docInputId} className="dropzone-box block">
+                  <UploadCloud size={34} className="mx-auto mb-2 text-primary" />
+                  <span className="text-sm font-bold text-white block">
+                    {ingesting
+                      ? 'Analyzing document & compiling structured rules…'
+                      : 'Click to Select Document (.pdf, .docx, .txt, .html, .csv, .json)'}
+                  </span>
+                  <span className="text-xs text-muted block mt-1">
+                    Source file is attached to extracted programs for reference
+                  </span>
+                  <input
+                    id={docInputId}
+                    type="file"
+                    accept=".pdf,.docx,.txt,.md,.html,.htm,.csv,.tsv,.json"
+                    className="hidden"
+                    onChange={handleDocumentUpload}
+                    disabled={ingesting}
+                  />
+                </label>
+              </div>
+            )}
+
             {ingestTab === 'table' && (
-              <div className="space-y-4">
-                <div>
-                  <input 
-                    type="file" 
-                    id={tabularInputId} 
-                    className="hidden" 
-                    accept=".csv,.tsv,.json,.txt" 
-                    onChange={handleTabularFileUpload}
-                  />
-                  <label 
-                    htmlFor={tabularInputId}
-                    className="dropzone-box block mb-3"
-                  >
-                    <FileSpreadsheet size={28} className="mx-auto mb-2 text-primary" />
-                    <strong className="block text-white text-sm mb-1">Click to Upload CSV, TSV, or JSON File</strong>
-                    <span className="text-xs text-muted">Supports spreadsheet exports containing program columns</span>
-                  </label>
-                </div>
-
-                <div className="form-group mb-3">
-                  <label className="form-label">Or Paste Delimited Table / JSON Text</label>
-                  <textarea 
-                    className="form-input font-mono text-xs"
-                    rows={5}
-                    placeholder="Name, Inclusion Criteria, Benefit Type, Benefit Amount, Timeframe, Category&#10;ACP Subsidy, Low-income or SNAP recipient, Monthly Discount, $30/mo, Ongoing Monthly, ASSISTANCE"
-                    value={tabularText}
-                    onChange={(e) => setTabularText(e.target.value)}
-                  />
-                </div>
-
-                <button 
-                  type="button" 
-                  className="button flex items-center gap-2"
-                  onClick={() => handleRunTabularIngestion()}
-                >
-                  <FileCheck size={16} /> Parse Tabular Data
-                </button>
-              </div>
-            )}
-
-            {/* Tab 3: PDF Document Ingestion */}
-            {ingestTab === 'pdf' && (
-              <div className="space-y-4">
-                <div>
-                  <input 
-                    type="file" 
-                    id={pdfInputId} 
-                    className="hidden" 
-                    accept=".pdf" 
-                    onChange={handlePdfUpload}
-                  />
-                  <label 
-                    htmlFor={pdfInputId}
-                    className="dropzone-box block"
-                  >
-                    <FileText size={32} className="mx-auto mb-2 text-primary" />
-                    <strong className="block text-white text-sm mb-1">Upload Official PDF Schedule or Brochure</strong>
-                    <span className="text-xs text-muted block mb-2">
-                      Extracts text streams and attaches the PDF as the official verified Terms &amp; Conditions file.
-                    </span>
-                    <span className="button secondary small-btn inline-flex">Browse PDF</span>
-                  </label>
-                </div>
-              </div>
-            )}
-
-            {/* Parsed Candidates Preview Table */}
-            {parsedCandidates.length > 0 && (
-              <div className="mt-6 pt-4 border-t border-white/10">
-                <div className="flex justify-between items-center mb-3">
-                  <h4 className="text-sm font-bold text-white m-0">
-                    Extracted Candidate Programs ({parsedCandidates.length})
-                  </h4>
-                  <div className="text-xs text-muted">
-                    {selectedCandidateIdxs.size} selected for import
+              <div>
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+                  <span className="text-xs text-muted">
+                    Use our lossless 36-column Master CSV Template for 100% deterministic spreadsheet editing:
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="button secondary small-btn text-xs"
+                      onClick={() => handleDownloadCsv(true)}
+                    >
+                      <Download size={13} /> Download Master CSV Template
+                    </button>
+                    <label
+                      htmlFor={tabularInputId}
+                      className="button small-btn text-xs cursor-pointer"
+                    >
+                      <UploadCloud size={13} /> Upload CSV / TSV / JSON
+                      <input
+                        id={tabularInputId}
+                        type="file"
+                        accept=".csv,.tsv,.txt,.json"
+                        className="hidden"
+                        onChange={handleDocumentUpload}
+                      />
+                    </label>
                   </div>
                 </div>
+                <textarea
+                  className="form-input text-xs font-mono mb-2"
+                  rows={5}
+                  placeholder="Or paste CSV, Excel/Sheets TSV rows, or JSON array here…"
+                  value={tabularText}
+                  onChange={(e) => setTabularText(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="button secondary small-btn"
+                  onClick={() => handleRunTabularIngestion()}
+                >
+                  Parse Spreadsheet Rows
+                </button>
+              </div>
+            )}
 
-                <div style={{ maxHeight: '240px', overflowY: 'auto' }}>
+            {/* Extracted Structured Candidates Preview & Inline Pillar/Amount Editor */}
+            {parsedCandidates.length > 0 && (
+              <div className="mt-5 pt-4 border-t border-white/10 animate-fade-in">
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+                  <span className="text-xs font-bold text-emerald-400">
+                    Extracted {parsedCandidates.length} Structured Program(s)
+                    {extractionModeLabel ? ` · Mode: ${extractionModeLabel}` : ''}
+                  </span>
+                  <span className="text-xs text-muted">
+                    Review compiled pillars &amp; rules before importing
+                  </span>
+                </div>
+
+                <div style={{ maxHeight: '280px', overflowY: 'auto' }}>
                   <table className="preview-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '32px' }}>
-                          <input 
-                            type="checkbox"
-                            checked={selectedCandidateIdxs.size === parsedCandidates.length}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedCandidateIdxs(new Set(parsedCandidates.map((_, i) => i)));
-                              } else {
-                                setSelectedCandidateIdxs(new Set());
-                              }
-                            }}
-                          />
-                        </th>
+                        <th style={{ width: '32px' }}>Use</th>
                         <th>Program Name</th>
-                        <th>Benefit &amp; Timeframe</th>
-                        <th>Inclusion Criteria</th>
+                        <th>Compiled Pillar</th>
+                        <th>Amount</th>
+                        <th>Auto-Compiled Screening Rules</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {parsedCandidates.map((cand, idx) => (
-                        <tr key={idx}>
-                          <td>
-                            <input 
-                              type="checkbox"
-                              checked={selectedCandidateIdxs.has(idx)}
-                              onChange={(e) => {
-                                const next = new Set(selectedCandidateIdxs);
-                                if (e.target.checked) next.add(idx);
-                                else next.delete(idx);
-                                setSelectedCandidateIdxs(next);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <strong className="text-white block">{cand.name}</strong>
-                            <span className="text-xs text-muted">{cand.benefit_type}</span>
-                          </td>
-                          <td>
-                            <span className="text-emerald-400 font-mono font-semibold block">{cand.benefit_amount}</span>
-                            <span className="text-xs text-muted">{cand.timeframe}</span>
-                          </td>
-                          <td className="text-xs text-gray-300 max-w-xs truncate">
-                            {cand.inclusion_criteria}
-                          </td>
-                        </tr>
-                      ))}
+                      {parsedCandidates.map((cand, idx) => {
+                        const checked = selectedCandidateIdxs.has(idx);
+                        const r = cand.eligibility_rules || {};
+                        const summaryRules = [
+                          cand.allowed_states?.join('/'),
+                          r.max_fpl_percent ? `≤${r.max_fpl_percent}%FPL` : '',
+                          r.qualifying_assistance_any?.join('/'),
+                          r.requires_student ? 'Student' : '',
+                          r.qualifying_affinities_any?.join('/'),
+                          r.excluded_existing_fintechs?.length
+                            ? `New:${r.excluded_existing_fintechs.join('/')}`
+                            : '',
+                          r.requires_direct_deposit ? 'DirectDeposit' : '',
+                          r.included_service_keys?.length
+                            ? `Bundle:${r.included_service_keys.join('+')}`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+
+                        return (
+                          <tr key={idx}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = new Set(selectedCandidateIdxs);
+                                  if (next.has(idx)) next.delete(idx);
+                                  else next.add(idx);
+                                  setSelectedCandidateIdxs(next);
+                                }}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="text"
+                                className="form-input text-xs"
+                                style={{ padding: '3px 6px' }}
+                                value={cand.name}
+                                onChange={(e) => {
+                                  const copy = [...parsedCandidates];
+                                  copy[idx] = { ...copy[idx], name: e.target.value };
+                                  setParsedCandidates(copy);
+                                }}
+                              />
+                            </td>
+                            <td>
+                              <select
+                                className="form-input text-xs"
+                                style={{ padding: '3px 6px' }}
+                                value={cand.pillar || 'BILL_OPTIMIZATION'}
+                                onChange={(e) => {
+                                  const copy = [...parsedCandidates];
+                                  copy[idx] = { ...copy[idx], pillar: e.target.value };
+                                  setParsedCandidates(copy);
+                                }}
+                              >
+                                {Object.entries(AUDIT_PILLARS).map(([k, v]) => (
+                                  <option key={k} value={k}>
+                                    {v.split(' ')[0]} ({k})
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td>
+                              <input
+                                type="text"
+                                className="form-input text-xs font-mono"
+                                style={{ width: '92px', padding: '3px 6px' }}
+                                value={cand.benefit_amount || `$${cand.amount || 15}`}
+                                onChange={(e) => {
+                                  const copy = [...parsedCandidates];
+                                  copy[idx] = { ...copy[idx], benefit_amount: e.target.value };
+                                  setParsedCandidates(copy);
+                                }}
+                              />
+                            </td>
+                            <td className="text-xs text-sky-300 font-mono">
+                              {summaryRules || 'General Optimization'}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
-                <div className="flex justify-end gap-3 mt-4 pt-3 border-t border-white/10">
-                  <button 
-                    type="button" 
-                    className="button secondary"
-                    onClick={() => setParsedCandidates([])}
-                  >
-                    Clear
-                  </button>
-                  <button 
-                    type="button" 
-                    className="button flex items-center gap-2"
-                    onClick={handleImportSelected}
+                <div className="flex justify-end gap-3 mt-4">
+                  <button
+                    type="button"
+                    className="button small-btn"
                     disabled={ingesting || selectedCandidateIdxs.size === 0}
+                    onClick={handleImportSelected}
                   >
-                    <CheckCircle2 size={16} /> Import Selected ({selectedCandidateIdxs.size})
+                    Import {selectedCandidateIdxs.size} Selected Program(s) into Screener
                   </button>
                 </div>
               </div>
@@ -1114,61 +2104,46 @@ export default function AuditProgramsConfig() {
         </div>
       )}
 
-      {/* ── Modal: View Attached Official T&C ── */}
+      {/* ── Attached T&C Document Viewer Modal ── */}
       {tcViewerFile && (
         <div className="modal-overlay" onClick={() => setTcViewerFile(null)}>
-          <div className="modal-content animate-fade-in" style={{ maxWidth: '720px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content animate-fade-in"
+            style={{ maxWidth: '840px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
-              <h3 className="text-base font-bold text-white m-0 flex items-center gap-2 truncate">
-                <Paperclip size={18} className="text-primary" /> {tcViewerFile.fileName}
-              </h3>
+              <h3 className="text-base font-bold text-white m-0">{tcViewerFile.fileName}</h3>
               <div className="flex items-center gap-2">
                 {tcViewerFile.dataUrl && (
-                  <a 
-                    href={tcViewerFile.dataUrl} 
+                  <a
+                    href={tcViewerFile.dataUrl}
                     download={tcViewerFile.fileName}
-                    className="button secondary small-btn flex items-center gap-1"
+                    className="button secondary small-btn"
                   >
                     <Download size={14} /> Download
                   </a>
                 )}
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="icon-button text-muted hover:text-white"
                   onClick={() => setTcViewerFile(null)}
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
             </div>
-
-            <div className="p-4 bg-black/40 rounded-lg text-center">
-              {tcViewerFile.fileType?.includes('pdf') ? (
-                <iframe 
-                  src={tcViewerFile.dataUrl} 
-                  title="Official T&C Document" 
-                  className="w-full h-96 rounded border border-white/10" 
-                />
-              ) : tcViewerFile.fileType?.includes('image') ? (
-                <img 
-                  src={tcViewerFile.dataUrl} 
-                  alt="Official T&C" 
-                  className="max-h-96 mx-auto rounded"
-                />
-              ) : (
-                <div className="p-8 text-muted">
-                  <FileText size={48} className="mx-auto mb-2 text-primary" />
-                  <p className="text-sm">Official Document on File: {tcViewerFile.fileName}</p>
-                  <a 
-                    href={tcViewerFile.dataUrl} 
-                    download={tcViewerFile.fileName}
-                    className="button small-btn inline-flex mt-3"
-                  >
-                    <Download size={15} className="mr-1" /> Download File
-                  </a>
-                </div>
-              )}
-            </div>
+            {tcViewerFile.dataUrl && tcViewerFile.fileType?.includes('pdf') ? (
+              <iframe
+                src={tcViewerFile.dataUrl}
+                title={tcViewerFile.fileName}
+                style={{ width: '100%', height: '65vh', border: 'none', borderRadius: '8px' }}
+              />
+            ) : (
+              <div className="p-6 text-center text-muted text-sm">
+                Document attached ({tcViewerFile.fileName}). Click Download above to open locally.
+              </div>
+            )}
           </div>
         </div>
       )}

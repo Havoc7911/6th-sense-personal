@@ -424,6 +424,120 @@
   background: var(--midnight-canvas);
 }
 
+/* ── Dual-Bucket Hero Metrics ── */
+.dual-bucket-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  text-align: left;
+}
+
+.bucket-stat-box {
+  background: var(--studio-inset);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  border-radius: 12px;
+  padding: 1.15rem 1.35rem;
+}
+
+.bucket-stat-box.emerald {
+  border-top: 3px solid var(--status-emerald);
+}
+
+.bucket-stat-box.orange {
+  border-top: 3px solid var(--warm-amber);
+}
+
+.bucket-eyebrow {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-slate);
+  font-weight: 700;
+}
+
+.bucket-main-val {
+  font-family: var(--font-mono);
+  font-size: 2.25rem;
+  font-weight: 800;
+  color: var(--status-emerald);
+  margin: 0.2rem 0;
+  line-height: 1.15;
+}
+
+.bucket-main-val.orange {
+  color: var(--warm-amber-bright);
+}
+
+.bucket-unit {
+  font-size: 1rem;
+  color: var(--muted-slate);
+  font-weight: 600;
+  margin-left: 2px;
+}
+
+.bucket-sub {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted-slate);
+}
+
+/* ── Unlocked Immediate Referral Bonus Grid ── */
+.referral-unlocked-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 0.9rem;
+}
+
+.referral-unlocked-card {
+  background: linear-gradient(165deg, rgba(16, 185, 129, 0.08) 0%, var(--studio-inset) 65%);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  border-radius: 12px;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.referral-bonus-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #34D399;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+/* ── Direct Pay Without Meeting Link ── */
+.direct-pay-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  background: transparent;
+  border: none;
+  color: var(--ice-cyan);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.2s ease;
+}
+
+.direct-pay-link-btn:hover:not(:disabled) {
+  color: var(--warm-amber-bright);
+}
+
+.direct-pay-link-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 @media (max-width: 640px) {
   .audit-wizard-card {
     padding: 1.5rem 1.25rem;

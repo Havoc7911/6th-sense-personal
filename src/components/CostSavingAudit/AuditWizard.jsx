@@ -1,52 +1,92 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  ChevronRight, 
-  ChevronLeft, 
-  TrendingUp, 
-  Sparkles, 
-  Check, 
+import {
+  ChevronRight,
+  ChevronLeft,
+  TrendingUp,
+  Sparkles,
+  Check,
   RefreshCw,
-  HelpCircle,
-  Smartphone
+  Smartphone,
+  Gift,
+  Users,
 } from 'lucide-react';
 import { AUDIT_STEPS, calculateAuditSavings } from '../../lib/auditSchema';
+import { fetchAuditPrograms } from '../../lib/auditPrograms';
+import { getIncomeBracketsForHousehold } from '../../lib/fplLookup';
 import SavingsReport from './SavingsReport';
 import './AuditWizard.css';
 
+const DEFAULT_WIZARD_ANSWERS = {
+  state: 'PA',
+  household_size: 1,
+  lines_count: 1,
+  device_ecosystem: 'samsung_android',
+  accepts_service_agreement: true,
+};
+
 export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [programs, setPrograms] = useState(null);
   const [answers, setAnswers] = useState(() => {
     try {
-      const saved = sessionStorage.getItem('cost_saving_audit_answers');
-      return saved ? JSON.parse(saved) : {};
+      const saved = sessionStorage.getItem('cost_saving_audit_answers_v2');
+      return saved
+        ? { ...DEFAULT_WIZARD_ANSWERS, ...JSON.parse(saved) }
+        : { ...DEFAULT_WIZARD_ANSWERS };
     } catch {
-      return {};
+      return { ...DEFAULT_WIZARD_ANSWERS };
     }
   });
-  const [isFinished, setIsFinished] = useState(false);
+
+  // Auto-open results screen if returning from external direct-pay checkout URL
+  const [paidReturnParams] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('audit_paid') === '1') {
+      return {
+        paid: true,
+        ticketCode: p.get('ticket') || '',
+      };
+    }
+    return null;
+  });
+
+  const [isFinished, setIsFinished] = useState(() => Boolean(paidReturnParams?.paid));
+
+  useEffect(() => {
+    let active = true;
+    fetchAuditPrograms()
+      .then((list) => {
+        if (active && Array.isArray(list)) setPrograms(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem('cost_saving_audit_answers', JSON.stringify(answers));
-    } catch (e) {
-      console.warn('Could not cache audit answers in session');
+      sessionStorage.setItem('cost_saving_audit_answers_v2', JSON.stringify(answers));
+    } catch {
+      // ignore sessionStorage quota notices
     }
   }, [answers]);
 
-  const currentStep = AUDIT_STEPS[currentStepIndex];
-  const { totalAnnual, totalMonthly } = calculateAuditSavings(answers);
+  const currentStep = AUDIT_STEPS[currentStepIndex] || AUDIT_STEPS[0];
+  const screening = calculateAuditSavings(answers, programs);
   const progressPercent = Math.round(((currentStepIndex + 1) / AUDIT_STEPS.length) * 100);
 
   const handleSelectOption = (questionId, value, isMulti = false) => {
-    setAnswers(prev => {
+    setAnswers((prev) => {
       if (isMulti) {
         const currentArr = Array.isArray(prev[questionId]) ? prev[questionId] : [];
         if (value === 'none') {
           return { ...prev, [questionId]: ['none'] };
         }
-        const withoutNone = currentArr.filter(v => v !== 'none');
+        const withoutNone = currentArr.filter((v) => v !== 'none');
         const nextArr = withoutNone.includes(value)
-          ? withoutNone.filter(v => v !== value)
+          ? withoutNone.filter((v) => v !== value)
           : [...withoutNone, value];
         return { ...prev, [questionId]: nextArr.length === 0 ? ['none'] : nextArr };
       }
@@ -55,29 +95,29 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
   };
 
   const handleResetAudit = () => {
-    if (window.confirm('Reset all audit answers and start fresh?')) {
-      setAnswers({});
+    if (window.confirm('Reset all audit selections and start fresh?')) {
+      setAnswers({ ...DEFAULT_WIZARD_ANSWERS });
       setCurrentStepIndex(0);
       setIsFinished(false);
       try {
-        sessionStorage.removeItem('cost_saving_audit_answers');
+        sessionStorage.removeItem('cost_saving_audit_answers_v2');
       } catch {}
     }
   };
 
   const handleNext = () => {
     if (currentStepIndex < AUDIT_STEPS.length - 1) {
-      setCurrentStepIndex(prev => prev + 1);
+      setCurrentStepIndex((prev) => prev + 1);
       window.scrollTo({ top: 120, behavior: 'smooth' });
     } else {
       setIsFinished(true);
-      window.scrollTo({ top: 120, behavior: 'smooth' });
+      window.scrollTo({ top: 80, behavior: 'smooth' });
     }
   };
 
   const handleBack = () => {
     if (currentStepIndex > 0) {
-      setCurrentStepIndex(prev => prev - 1);
+      setCurrentStepIndex((prev) => prev - 1);
       window.scrollTo({ top: 120, behavior: 'smooth' });
     }
   };
@@ -85,7 +125,14 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
   if (isFinished) {
     return (
       <div className="audit-wizard-wrapper">
-        <SavingsReport answers={answers} onActionRequested={onComplete} />
+        <SavingsReport
+          answers={answers}
+          programs={programs}
+          initialPaidUnlock={Boolean(paidReturnParams?.paid)}
+          initialTicketCode={paidReturnParams?.ticketCode || ''}
+          onEditAnswers={() => setIsFinished(false)}
+          onActionRequested={onComplete}
+        />
       </div>
     );
   }
@@ -93,7 +140,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
   return (
     <div className="audit-wizard-wrapper animate-fade-in">
       <div className="audit-wizard-card">
-        {/* ── Top Progress & Live Savings Ticker ── */}
+        {/* ── Top Progress & Live Dual-Bucket Savings Ticker ── */}
         <div className="audit-progress-container">
           <div className="audit-progress-track">
             <div className="audit-progress-bar" style={{ width: `${progressPercent}%` }} />
@@ -102,7 +149,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
           <div className="audit-header-stats">
             <div className="flex items-center gap-2">
               <span className="step-counter-badge">
-                Phase {currentStepIndex + 1} of {AUDIT_STEPS.length}
+                Step {currentStepIndex + 1} of {AUDIT_STEPS.length} · ~60s Screener
               </span>
               <button
                 type="button"
@@ -115,16 +162,36 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
               </button>
             </div>
 
-            <div className="live-savings-hud">
-              <TrendingUp size={15} className="text-primary" />
-              <span>
-                Identified Potential: <strong>${totalAnnual.toLocaleString()}/yr</strong>
-              </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="live-savings-hud">
+                <TrendingUp size={14} className="text-primary" />
+                <span>
+                  Monthly Cuts:{' '}
+                  <strong>${Math.round(screening.totalMonthlyRecurring).toLocaleString()}/mo</strong>
+                </span>
+              </div>
+              {screening.totalUpfrontAndHardware > 0 && (
+                <div
+                  className="live-savings-hud"
+                  style={{
+                    background: 'rgba(249, 115, 22, 0.14)',
+                    borderColor: 'rgba(249, 115, 22, 0.4)',
+                  }}
+                >
+                  <Gift size={14} className="text-primary" />
+                  <span>
+                    Bonuses &amp; Subsidies:{' '}
+                    <strong style={{ color: '#FB923C' }}>
+                      +${screening.totalUpfrontAndHardware.toLocaleString()}
+                    </strong>
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* ── Step Information ── */}
+        {/* ── Step Heading ── */}
         <div className="step-info">
           <h2 className="step-title">
             <Sparkles size={20} className="text-primary" />
@@ -133,14 +200,18 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
           <p className="step-subtitle">{currentStep.subtitle}</p>
         </div>
 
-        {/* ── Questions (Frictionless Zero-Typing UI) ── */}
+        {/* ── Adaptive Zero-Typing Questions ── */}
         <div className="questions-container">
           {currentStep.questions.map((q) => {
-            const val = answers[q.id];
+            if (typeof q.showWhen === 'function' && !q.showWhen(answers)) {
+              return null;
+            }
 
-            // 1. Numeric Stepper for Line Counts
+            const val = answers[q.id] !== undefined ? answers[q.id] : q.defaultValue;
+
+            // 1. Numeric Stepper
             if (q.type === 'stepper') {
-              const count = val !== undefined ? Number(val) : q.defaultValue;
+              const count = val !== undefined ? Number(val) : q.defaultValue || 1;
               return (
                 <div key={q.id} className="audit-q-block">
                   <label className="q-label">{q.label}</label>
@@ -150,7 +221,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       className="stepper-btn"
                       disabled={count <= q.min}
                       onClick={() => handleSelectOption(q.id, Math.max(q.min, count - 1))}
-                      aria-label="Decrease lines"
+                      aria-label="Decrease count"
                     >
                       –
                     </button>
@@ -160,19 +231,94 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       className="stepper-btn"
                       disabled={count >= q.max}
                       onClick={() => handleSelectOption(q.id, Math.min(q.max, count + 1))}
-                      aria-label="Increase lines"
+                      aria-label="Increase count"
                     >
                       +
                     </button>
                     <span className="text-xs text-muted">
-                      {count === 1 ? 'cellular line' : 'cellular lines'}
+                      {count === 1 ? 'mobile line' : 'mobile lines'}
                     </span>
                   </div>
                 </div>
               );
             }
 
-            // 2. Tactile Selection Cards
+            // 2. Conditional Federal Poverty Level (FPL) Income Branch
+            if (q.type === 'fpl-income-branch') {
+              const hhSize = Number(answers.household_size) || 1;
+              const brackets = getIncomeBracketsForHousehold(hhSize);
+              return (
+                <div
+                  key={q.id}
+                  className="audit-q-block animate-fade-in"
+                  style={{
+                    background: 'rgba(59, 130, 246, 0.08)',
+                    border: '1px solid rgba(96, 165, 250, 0.3)',
+                    borderRadius: '12px',
+                    padding: '1.15rem 1.25rem',
+                  }}
+                >
+                  <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+                    <label className="q-label" style={{ marginBottom: 0 }}>
+                      <Users size={15} style={{ display: 'inline', marginRight: '6px', verticalAlign: '-2px' }} />
+                      People in Household (auto-calculates PA/WV/MD income caps):
+                    </label>
+                    <div className="stepper-control" style={{ padding: '0.25rem 0.65rem', gap: '0.85rem' }}>
+                      <button
+                        type="button"
+                        className="stepper-btn"
+                        style={{ width: '32px', height: '32px', fontSize: '1rem' }}
+                        disabled={hhSize <= 1}
+                        onClick={() => handleSelectOption('household_size', Math.max(1, hhSize - 1))}
+                      >
+                        –
+                      </button>
+                      <span className="stepper-value" style={{ fontSize: '1.2rem', minWidth: '28px' }}>
+                        {hhSize}
+                      </span>
+                      <button
+                        type="button"
+                        className="stepper-btn"
+                        style={{ width: '32px', height: '32px', fontSize: '1rem' }}
+                        disabled={hhSize >= 10}
+                        onClick={() => handleSelectOption('household_size', Math.min(10, hhSize + 1))}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="q-label text-xs text-muted">
+                    Select your approximate gross household income range:
+                  </label>
+                  <div className="tactile-options-grid">
+                    {brackets.map((b) => {
+                      const isSelected = answers.income_bracket === b.value;
+                      return (
+                        <button
+                          key={b.value}
+                          type="button"
+                          className={`tactile-card ${isSelected ? 'selected' : ''}`}
+                          onClick={() => handleSelectOption('income_bracket', b.value)}
+                        >
+                          <div className="card-title-row">
+                            <span>{b.label}</span>
+                            {isSelected && (
+                              <div className="check-indicator">
+                                <Check size={14} />
+                              </div>
+                            )}
+                          </div>
+                          <div className="card-sublabel">{b.sublabel}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+
+            // 3. Single-Select Tactile Cards
             if (q.type === 'cards') {
               return (
                 <div key={q.id} className="audit-q-block">
@@ -182,7 +328,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       const isSelected = val === opt.value;
                       return (
                         <button
-                          key={opt.value}
+                          key={String(opt.value)}
                           type="button"
                           className={`tactile-card ${isSelected ? 'selected' : ''}`}
                           onClick={() => handleSelectOption(q.id, opt.value)}
@@ -204,8 +350,8 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
               );
             }
 
-            // 3. Multi-Select Toggles
-            if (q.type === 'multi-select') {
+            // 4. Multi-Select Tactile Cards
+            if (q.type === 'multi-cards' || q.type === 'multi-select') {
               const selectedList = Array.isArray(val) ? val : [];
               return (
                 <div key={q.id} className="audit-q-block">
@@ -215,7 +361,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       const isSelected = selectedList.includes(opt.value);
                       return (
                         <button
-                          key={opt.value}
+                          key={String(opt.value)}
                           type="button"
                           className={`tactile-card ${isSelected ? 'selected' : ''}`}
                           onClick={() => handleSelectOption(q.id, opt.value, true)}
@@ -228,6 +374,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                               </div>
                             )}
                           </div>
+                          {opt.sublabel && <div className="card-sublabel">{opt.sublabel}</div>}
                         </button>
                       );
                     })}
@@ -236,7 +383,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
               );
             }
 
-            // 4. Pill Badges
+            // 5. Single-Select Pills
             if (q.type === 'pills') {
               return (
                 <div key={q.id} className="audit-q-block">
@@ -246,10 +393,36 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       const isSelected = val === opt.value;
                       return (
                         <button
-                          key={opt.value}
+                          key={String(opt.value)}
                           type="button"
                           className={`pill-btn ${isSelected ? 'selected' : ''}`}
                           onClick={() => handleSelectOption(q.id, opt.value)}
+                        >
+                          {isSelected && <Check size={14} className="text-primary" />}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+
+            // 6. Multi-Select Pills
+            if (q.type === 'multi-pills') {
+              const selectedList = Array.isArray(val) ? val : [];
+              return (
+                <div key={q.id} className="audit-q-block">
+                  <label className="q-label">{q.label}</label>
+                  <div className="pills-flex">
+                    {q.options.map((opt) => {
+                      const isSelected = selectedList.includes(opt.value);
+                      return (
+                        <button
+                          key={String(opt.value)}
+                          type="button"
+                          className={`pill-btn ${isSelected ? 'selected' : ''}`}
+                          onClick={() => handleSelectOption(q.id, opt.value, true)}
                         >
                           {isSelected && <Check size={14} className="text-primary" />}
                           {opt.label}
@@ -273,7 +446,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
             disabled={currentStepIndex === 0}
             className="button secondary small-btn"
           >
-            <ChevronLeft size={16} /> Previous
+            <ChevronLeft size={16} /> Back
           </button>
 
           <button
@@ -282,9 +455,13 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
             className="button small-btn flex items-center gap-2"
           >
             {currentStepIndex === AUDIT_STEPS.length - 1 ? (
-              <>Calculate Full Report <Sparkles size={16} /></>
+              <>
+                See Matched Discounts &amp; Bonuses <Sparkles size={16} />
+              </>
             ) : (
-              <>Continue <ChevronRight size={16} /></>
+              <>
+                Next ({currentStepIndex + 1}/{AUDIT_STEPS.length}) <ChevronRight size={16} />
+              </>
             )}
           </button>
         </div>
@@ -298,7 +475,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
             onClick={onSwitchToStandardIntake}
             className="text-xs text-muted hover:text-primary transition-colors inline-flex items-center gap-1.5"
           >
-            <Smartphone size={13} /> Need physical hardware repair or device intake instead? Switch to standard intake form
+            <Smartphone size={13} /> Need device setup, repair, or consulting intake instead? Switch to standard intake form
           </button>
         </div>
       )}

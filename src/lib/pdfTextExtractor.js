@@ -117,6 +117,84 @@ function extractTextFromPdfStream(streamText) {
 }
 
 /**
+ * Universal client-side document text extractor supporting PDF, DOCX, HTML,
+ * TXT, Markdown, RTF, CSV, TSV, and JSON files for automated program ingestion.
+ */
+export async function extractTextFromAnyDocument(file) {
+  if (!file) return '';
+  const name = String(file.name || '').toLowerCase();
+  const type = String(file.type || '').toLowerCase();
+
+  if (name.endsWith('.pdf') || type.includes('pdf')) {
+    return extractTextFromPdf(file);
+  }
+
+  if (name.endsWith('.docx') || type.includes('officedocument.wordprocessingml')) {
+    return extractTextFromDocx(file);
+  }
+
+  try {
+    return await file.text();
+  } catch {
+    return '';
+  }
+}
+
+async function extractTextFromDocx(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const view = new DataView(buf);
+    // Walk ZIP local file headers (0x04034b50) to locate word/document.xml
+    let offset = 0;
+    while (offset + 30 < bytes.length) {
+      if (view.getUint32(offset, true) !== 0x04034b50) {
+        offset++;
+        continue;
+      }
+      const compression = view.getUint16(offset + 8, true);
+      const compSize = view.getUint32(offset + 18, true);
+      const nameLen = view.getUint16(offset + 26, true);
+      const extraLen = view.getUint16(offset + 28, true);
+      const entryName = new TextDecoder('utf-8').decode(
+        bytes.subarray(offset + 30, offset + 30 + nameLen)
+      );
+      const dataStart = offset + 30 + nameLen + extraLen;
+      const dataEnd = Math.min(bytes.length, dataStart + compSize);
+
+      if (entryName === 'word/document.xml' && compSize > 0) {
+        const entryBytes = bytes.subarray(dataStart, dataEnd);
+        let xmlText = '';
+        if (compression === 0) {
+          xmlText = new TextDecoder('utf-8').decode(entryBytes);
+        } else if (compression === 8 && typeof DecompressionStream !== 'undefined') {
+          const ds = new DecompressionStream('deflate-raw');
+          const writer = ds.writable.getWriter();
+          writer.write(entryBytes);
+          writer.close();
+          const outBuf = await new Response(ds.readable).arrayBuffer();
+          xmlText = new TextDecoder('utf-8').decode(outBuf);
+        }
+        if (xmlText) {
+          return xmlText
+            .replace(/<\/w:p>/gi, '\n')
+            .replace(/<\/w:tr>/gi, '\n')
+            .replace(/<[^>]+>/g, '')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .trim();
+        }
+      }
+      offset = dataEnd > offset ? dataEnd : offset + 30;
+    }
+  } catch (err) {
+    console.warn('DOCX extraction fallback notice:', err);
+  }
+  return '';
+}
+
+/**
  * Reads a File into a base64 Data URL for persistent storage and in-browser preview.
  */
 export function readFileAsDataUrl(file) {

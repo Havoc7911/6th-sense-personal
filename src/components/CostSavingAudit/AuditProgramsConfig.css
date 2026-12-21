@@ -274,3 +274,19 @@
   padding: 8px 10px;
   border-bottom: 1px solid rgba(200, 194, 184, 0.1);
 }
+
+.rule-chip-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: #7DD3FC;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.hidden {
+  display: none;
+}

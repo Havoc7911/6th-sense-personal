@@ -721,6 +721,7 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
 
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 function SettingsPanel() {
+  const [settingsSubTab, setSettingsSubTab] = useState('general'); // 'general' | 'audit-programs'
   const [bizSettings, setBizSettings] = useState(() => loadBusinessSettings());
   const [sigMode, setSigMode] = useState('upload'); // 'upload' | 'draw'
   const [sigStatusMsg, setSigStatusMsg] = useState('');
@@ -1081,9 +1082,49 @@ function SettingsPanel() {
       <div className="tech-header mb-4">
         <div>
           <h2 className="flex items-center gap-2"><Settings size={24} /> Settings &amp; Preferences</h2>
-          <p className="text-muted text-sm">Manage business representative profile, signature, digital certificate, and calendar sync.</p>
+          <p className="text-muted text-sm">Manage business profile, signatures, calendars, SMS, and Cost-Saving Audit screening programs &amp; ingestion.</p>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <button
+            type="button"
+            className={`button ${settingsSubTab === 'general' ? '' : 'secondary'} small-btn flex items-center gap-1.5`}
+            onClick={() => setSettingsSubTab('general')}
+          >
+            <Settings size={15} /> General &amp; Integrations
+          </button>
+          <button
+            type="button"
+            className={`button ${settingsSubTab === 'audit-programs' ? '' : 'secondary'} small-btn flex items-center gap-1.5`}
+            onClick={() => setSettingsSubTab('audit-programs')}
+          >
+            <BadgePercent size={15} /> Cost-Saving Audit Programs &amp; Ingestion
+          </button>
         </div>
       </div>
+
+      {settingsSubTab === 'audit-programs' ? (
+        <AuditProgramsConfig defaultOpenSettingsPanel={true} />
+      ) : (
+        <>
+          <div className="glass-panel p-5" style={{ maxWidth: '720px', marginBottom: '1.5rem', borderLeft: '3px solid var(--primary)' }}>
+            <div className="flex justify-between items-center flex-wrap gap-3">
+              <div>
+                <h3 className="text-white m-0 flex items-center gap-2" style={{ fontSize: '0.98rem' }}>
+                  <BadgePercent size={18} className="text-primary" /> Cost-Saving Audit Lookup Table, Referral Links &amp; Auto-Ingestion
+                </h3>
+                <p className="text-muted text-xs m-0 mt-1">
+                  Configure PA/WV/MD screening rules, SoFi/CashApp/PayPal/Chime/Venmo/Instacart/Uber/Samsung Wallet referral links, Google Meet booking, and auto-ingest from web URLs or PDF/DOCX/CSV documents.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button small-btn flex items-center gap-1.5"
+                onClick={() => setSettingsSubTab('audit-programs')}
+              >
+                Manage Audit Programs <ArrowRight size={14} />
+              </button>
+            </div>
+          </div>
 
       {/* 1. Business Representative Section (Editable, 2 lines, Dynamic Form Title, No Location) */}
       <form onSubmit={handleSaveRepInfo} className="glass-panel p-6" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
@@ -1694,6 +1735,8 @@ function SettingsPanel() {
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -2705,69 +2705,47 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   const clientPhone = ticket.phone || '-';
 
   // Extract audit answers and data
-  let answers = runtimeAuditData?.answers || ticket.intake?.auditAnswers || {};
-  let totalAnnual = Number(runtimeAuditData?.totalAnnual || ticket.intake?.totalAnnual || 0);
-  let totalMonthly = Number(runtimeAuditData?.totalMonthly || ticket.intake?.totalMonthly || 0);
-  let breakdown = runtimeAuditData?.breakdown || ticket.intake?.breakdown || [];
-
-  // Parse from ticket notes/description if intake JSON wasn't populated
-  if (Object.keys(answers).length === 0 && (ticket.notes || ticket.description)) {
-    const rawText = `${ticket.notes || ''}\n${ticket.description || ''}`;
-    const linesMatch = rawText.match(/Lines:\s*(\d+)/i);
-    if (linesMatch) answers.lines_count = parseInt(linesMatch[1], 10);
-    if (/snap|medicaid/i.test(rawText)) answers.subsidies = ['Medicaid/SNAP'];
-    if (/postpaid/i.test(rawText)) answers.carrier_type = 'postpaid_major';
-    else if (/prepaid|mvno/i.test(rawText)) answers.carrier_type = 'mvno';
-    if (/student/i.test(rawText)) answers.isStudent = 'Yes';
-    if (/veteran/i.test(rawText)) answers.veteranStatus = 'Yes';
-    if (/chatgpt|claude|copilot/i.test(rawText)) answers.ai_tools = ['chatgpt', 'claude'];
-  }
-
-  // Calculate savings heuristics if not provided
-  if (breakdown.length === 0) {
-    const calculated = calculateAuditSavings(answers);
-    breakdown = calculated.breakdown;
-    if (!totalAnnual) totalAnnual = calculated.totalAnnual;
-    if (!totalMonthly) totalMonthly = calculated.totalMonthly;
-  }
-
-  // Fallback baseline if answers were empty
-  if (totalAnnual === 0 && breakdown.length === 0) {
-    totalAnnual = 960;
-    totalMonthly = 80;
-    breakdown = [
-      {
-        category: 'Mobile & Network Optimization',
-        annual: 420,
-        monthly: 35,
-        insight: 'Migrating to tier-1 high-speed priority network towers eliminates legacy carrier surcharges.'
-      },
-      {
-        category: 'Device Protection & Warranties',
-        annual: 216,
-        monthly: 18,
-        insight: 'Transitioning to automatic zero-cost credit card cellular coverage eliminates monthly insurance fees.'
-      },
-      {
-        category: 'Fintech & Autopay Cashback',
-        annual: 120,
-        monthly: 10,
-        insight: 'Activating compliant autopay rails captures standard $10/line recurring bill credits.'
-      },
-      {
-        category: 'Cloud & Tech Ecosystems',
-        annual: 204,
-        monthly: 17,
-        insight: 'Consolidating isolated storage plans into unified family suites reduces duplicate subscription overhead.'
-      }
-    ];
-  }
-
-  // Screen against specific configured programs / coupons / credits
+  const intakeObj = ticket.intake?.rawIntake || ticket.raw?.intake || ticket.intake || {};
+  let answers = runtimeAuditData?.answers || intakeObj.auditAnswers || {};
   const candidatePrograms = (programs && programs.length > 0) ? programs : DEFAULT_PROGRAMS;
-  const matchedPrograms = screenUserAgainstPrograms(answers, candidatePrograms);
+  const screened = calculateAuditSavings(answers, candidatePrograms);
 
-  const threeYearProjected = totalAnnual * 3;
+  let matchedPrograms =
+    runtimeAuditData?.matchedPrograms ||
+    intakeObj.matchedProgramsSnapshot ||
+    screened.matchedPrograms ||
+    screenUserAgainstPrograms(answers, candidatePrograms);
+
+  let totalMonthly = Number(
+    runtimeAuditData?.totalMonthly ??
+      intakeObj.totalMonthly ??
+      screened.totalMonthlyRecurring ??
+      0
+  );
+  let totalAnnualRecurring = Number(
+    runtimeAuditData?.totalAnnualRecurring ??
+      intakeObj.totalAnnualRecurring ??
+      screened.totalAnnualRecurring ??
+      Math.round(totalMonthly * 12)
+  );
+  let totalUpfrontAndHardware = Number(
+    runtimeAuditData?.totalUpfrontAndHardware ??
+      intakeObj.totalUpfrontAndHardware ??
+      screened.totalUpfrontAndHardware ??
+      0
+  );
+  let totalAnnual = Number(
+    runtimeAuditData?.totalAnnual ??
+      intakeObj.totalAnnual ??
+      totalAnnualRecurring + totalUpfrontAndHardware
+  );
+  let breakdown =
+    runtimeAuditData?.breakdown ||
+    intakeObj.breakdown ||
+    screened.breakdown ||
+    [];
+
+  const threeYearProjected = totalAnnualRecurring * 3 + totalUpfrontAndHardware;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -2824,19 +2802,19 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   <!-- Executive Savings Projection Hero -->
   <div class="hero-banner">
     <div>
-      <div class="hero-stat-label">Identified Annual Savings</div>
-      <div class="hero-stat-value primary">$${totalAnnual.toLocaleString()}<span style="font-size: 16px; font-weight: 600;"> / yr</span></div>
-      <div class="hero-stat-sub">Recoverable recurring technological overhead</div>
+      <div class="hero-stat-label">Ongoing Monthly Bill Cuts</div>
+      <div class="hero-stat-value">~$${totalMonthly.toFixed(0)}<span style="font-size: 16px; font-weight: 600;"> / mo</span></div>
+      <div class="hero-stat-sub">$${totalAnnualRecurring.toLocaleString()}/yr recurring savings</div>
     </div>
     <div>
-      <div class="hero-stat-label">Monthly Cash Flow Recovery</div>
-      <div class="hero-stat-value">~$${totalMonthly.toFixed(0)}<span style="font-size: 16px; font-weight: 600;"> / mo</span></div>
-      <div class="hero-stat-sub">Direct monthly bill reduction</div>
+      <div class="hero-stat-label">Immediate Cash &amp; Device Subsidies</div>
+      <div class="hero-stat-value primary">+$${totalUpfrontAndHardware.toLocaleString()}</div>
+      <div class="hero-stat-sub">Referral bonuses, utility grants &amp; phone buyouts</div>
     </div>
     <div>
       <div class="hero-stat-label">3-Year Compounded Value</div>
       <div class="hero-stat-value" style="color: #2563eb;">$${threeYearProjected.toLocaleString()}</div>
-      <div class="hero-stat-sub">Total 36-month capital retained</div>
+      <div class="hero-stat-sub">Year-1 Total: $${totalAnnual.toLocaleString()}</div>
     </div>
   </div>
 
@@ -2886,6 +2864,9 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
             </td>
             <td>
               <div style="font-size: 13px; color: #334155;">${p.matchReason || p.inclusion_criteria}</div>
+              ${p.verification_channel ? `<div style="font-size: 11px; color: #0369a1; margin-top: 3px; font-weight: 600;">✓ Verification Channel: ${p.verification_channel}</div>` : ''}
+              ${Array.isArray(p.required_client_docs) && p.required_client_docs.length > 0 ? `<div style="font-size: 11px; color: #475569; margin-top: 2px;">📄 Needed: ${p.required_client_docs.join(' • ')}</div>` : ''}
+              ${p.referral_url ? `<div style="font-size: 11px; color: #047857; margin-top: 3px; font-family: monospace;">🔗 Link: <a href="${p.referral_url}" style="color:#047857;">${p.referral_url}</a>${p.promo_code ? ` (Code: <strong>${p.promo_code}</strong>)` : ''}</div>` : ''}
               ${p.tc_notes ? `<div style="font-size: 11px; color: #64748b; margin-top: 4px; font-style: italic;">Terms: ${p.tc_notes}</div>` : ''}
               ${p.document?.fileName ? `<div style="font-size: 11px; color: #ea580c; margin-top: 4px;">📎 Official T&amp;C on file: ${p.document.fileName}</div>` : ''}
             </td>

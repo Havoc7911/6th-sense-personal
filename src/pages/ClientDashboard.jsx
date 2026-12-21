@@ -1297,15 +1297,30 @@ export default function ClientDashboard() {
                     <h2 className="text-2xl font-bold mb-1">{formatJobType(ticket.job_type || ticket.service)}</h2>
                     <p className="text-muted text-sm">Submitted {new Date(ticket.created_at).toLocaleDateString()}</p>
                   </div>
-                  {needsAuth && (
-                    <button
-                      className="button accept-btn"
-                      onClick={(e) => { e.stopPropagation(); handleAccept(ticket.id); }}
-                    >
-                      <ShieldCheck size={16} />
-                      Review &amp; Authorize Service
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {(ticket.service === 'cost-saving-audit' || ticket.job_type === 'cost-saving-audit') &&
+                      (ticket.intake?.reportUnlocked ||
+                        ticket.status === 'Authorized' ||
+                        ticket.status === 'Completed' ||
+                        totals.totalPaid > 0) && (
+                        <button
+                          type="button"
+                          className="button small-btn flex items-center gap-1.5"
+                          onClick={() => generateCostSavingAuditPrint(ticket)}
+                        >
+                          <Printer size={15} /> View / Print Full Audit Report
+                        </button>
+                      )}
+                    {needsAuth && (
+                      <button
+                        className="button accept-btn"
+                        onClick={(e) => { e.stopPropagation(); handleAccept(ticket.id); }}
+                      >
+                        <ShieldCheck size={16} />
+                        Review &amp; Authorize Service
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {needsAuth && (
