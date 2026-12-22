@@ -41,7 +41,11 @@ import {
   isMobileDeviceType,
 } from '../lib/deviceSchema';
 import AuditWizard from '../components/CostSavingAudit/AuditWizard';
+import AuditComingSoon from '../components/CostSavingAudit/AuditComingSoon';
 import './IntakeForm.css';
+
+// Flip to false when ready to launch the guided Cost-Saving Audit publicly.
+const AUDIT_WIZARD_COMING_SOON = true;
 
 const CREDENTIAL_TYPES = [
   ...STANDARD_CREDENTIAL_TYPES,
@@ -559,6 +563,22 @@ export default function IntakeForm() {
     : null;
 
   if (formData.serviceType === 'cost-saving-audit') {
+    const urlParams = new URLSearchParams(location.search);
+    const allowAuditPreview =
+      urlParams.get('preview') === '1' || urlParams.get('audit_paid') === '1';
+
+    if (AUDIT_WIZARD_COMING_SOON && !allowAuditPreview) {
+      return (
+        <div className="intake-page page-container animate-fade-in">
+          <AuditComingSoon
+            onSwitchToStandardIntake={() => {
+              setFormData(prev => ({ ...prev, serviceType: 'consulting' }));
+            }}
+          />
+        </div>
+      );
+    }
+
     return (
       <div className="intake-page page-container animate-fade-in">
         <div className="section-header">
