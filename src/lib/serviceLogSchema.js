@@ -14,6 +14,8 @@ import {
   getTicketResources,
 } from './consultingSchema.js';
 import {
+  CARRIER_OPTIONS,
+  ACCOUNT_NAME_SUGGESTIONS,
   getTicketDevices,
   extractChildList,
 } from './deviceSchema.js';
@@ -309,7 +311,7 @@ export const EVENT_TYPE_CONFIG = {
     fields: [
       { key: 'accountStatus', label: 'Account Status', type: 'select', options: ['New', 'Updated', 'Recovered', 'Verified', 'Closed'], defaultValue: 'New' },
       { key: 'accountCategory', label: 'Account Category', type: 'select', options: ['Standard Account', 'Financial Account'], defaultValue: 'Standard Account' },
-      { key: 'appSite', label: 'App / Site / Service', type: 'text', placeholder: 'e.g. Gmail, Verizon, Apple ID', isRequired: isStandardMeta, when: isStandardMeta },
+      { key: 'appSite', label: 'App / Site / Service', type: 'text', placeholder: 'e.g. Xfinity Mobile, Gmail, Apple ID', suggestions: ACCOUNT_NAME_SUGGESTIONS, isRequired: isStandardMeta, when: isStandardMeta },
       { key: 'serviceUrl', label: 'Site / Login URL', type: 'text', placeholder: 'https://...', when: isStandardMeta },
       ...buildFinancialLogFields(),
       {
@@ -498,7 +500,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'scheduledDateTime', label: 'Consult Date & Time', type: 'datetime-local', required: true },
       { key: 'meetingStatus', label: 'Consult Status', type: 'select', options: MEETING_STATUS_OPTIONS, defaultValue: 'Confirmed' },
       { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
-      { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL' },
+      { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL', suggestions: ['Client Home', 'Confluence Office', 'Phone Call', 'Google Meet / Video'] },
       { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley', peoplePicker: true, spanFull: true },
       { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
@@ -541,7 +543,7 @@ export const EVENT_TYPE_CONFIG = {
     fields: [
       { key: 'action', label: 'Credential Status / Action', type: 'select', options: ['Updated', 'New', 'Recovered', 'Password Reset', 'PIN Changed', '2FA Updated', 'Verified', 'Revoked / Closed'], defaultValue: 'Updated' },
       { key: 'accountCategory', label: 'Account Category', type: 'select', options: ['Standard Account', 'Financial Account'], defaultValue: 'Standard Account' },
-      { key: 'accountName', label: 'Site / App / Service Name', type: 'text', placeholder: 'e.g. Google, Windows Login, Verizon PIN', when: isStandardMeta },
+      { key: 'accountName', label: 'Site / App / Service Name', type: 'text', placeholder: 'e.g. Xfinity Mobile, Google, Windows Login', suggestions: ACCOUNT_NAME_SUGGESTIONS, when: isStandardMeta },
       { key: 'serviceUrl', label: 'Site / Login URL', type: 'text', placeholder: 'https://...', when: isStandardMeta },
       ...buildFinancialLogFields(),
       {
@@ -614,7 +616,7 @@ export const EVENT_TYPE_CONFIG = {
       { key: 'scheduledDateTime', label: 'Meeting Date & Time', type: 'datetime-local', required: true },
       { key: 'meetingStatus', label: 'Meeting Status', type: 'select', options: MEETING_STATUS_OPTIONS, defaultValue: 'Confirmed' },
       { key: 'durationMinutes', label: 'Duration (mins)', type: 'select', options: ['15', '30', '45', '60', '90', '120', '180'], defaultValue: '60' },
-      { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL' },
+      { key: 'location', label: 'Location / Meeting Link', type: 'text', placeholder: 'e.g. Client home, Confluence office, Zoom/Meet URL', suggestions: ['Client Home', 'Confluence Office', 'Phone Call', 'Google Meet / Video'] },
       { key: 'attendees', label: 'Attendees', type: 'text', placeholder: 'e.g. Client, Jonathan McCulley', peoplePicker: true, spanFull: true },
       { key: 'autoCreateCalendar', label: 'Auto-create calendar event (.ics / Google Calendar)', type: 'checkbox', defaultValue: true },
       { key: 'sendToClientEmail', label: 'Send calendar invite to client email', type: 'checkbox', defaultValue: true },
@@ -630,7 +632,7 @@ export const EVENT_TYPE_CONFIG = {
     icon: 'smartphone',
     description: 'Activation, number porting, carrier switching, or carrier unlocking.',
     fields: [
-      { key: 'carrier', label: 'Carrier / Provider', type: 'text', placeholder: 'e.g. Visible, US Mobile, Verizon', required: true },
+      { key: 'carrier', label: 'Carrier / Provider', type: 'text', placeholder: 'e.g. Xfinity Mobile, Visible, US Mobile, Verizon', suggestions: CARRIER_OPTIONS, required: true },
       { key: 'action', label: 'Action', type: 'select', options: ['Activation', 'Number Port', 'Carrier Switch', 'Carrier Unlock', 'Plan Change', 'Suspension / Reactivation'], defaultValue: 'Activation' },
       { key: 'phoneNumber', label: 'Phone Number', type: 'text', placeholder: 'e.g. (724) 555-0199' },
       { key: 'portPinOrRef', label: 'Transfer PIN / Order Ref #', type: 'text', placeholder: 'Porting / order reference' },
@@ -655,7 +657,7 @@ export const EVENT_TYPE_CONFIG = {
     icon: 'monitor',
     description: 'Operating system installation, upgrade, patch, or driver work.',
     fields: [
-      { key: 'osName', label: 'Operating System & Version', type: 'text', placeholder: 'e.g. Windows 11 24H2, macOS 15.1, iOS 18', required: true },
+      { key: 'osName', label: 'Operating System & Version', type: 'text', placeholder: 'e.g. Windows 11 24H2, macOS 15.1, iOS 18', suggestions: ['Windows 11', 'Windows 10', 'macOS Sequoia', 'iOS 18', 'Android 15', 'ChromeOS'], required: true },
       { key: 'action', label: 'Action', type: 'select', options: ['Fresh Install', 'Major Upgrade', 'Security Update', 'Driver / Firmware Update', 'Reset / Repair'], defaultValue: 'Major Upgrade' },
       { key: 'notes', label: 'Details & Verification', type: 'textarea', spanFull: true, placeholder: '- Updated OS and verified drivers' },
     ],
@@ -741,7 +743,7 @@ export const EVENT_TYPE_CONFIG = {
     description: 'pSIM swap, eSIM download/provisioning, or ICCID updates.',
     fields: [
       { key: 'simFormat', label: 'SIM Format', type: 'select', options: ['eSIM', 'Physical SIM (pSIM)', 'Dual SIM'], defaultValue: 'eSIM' },
-      { key: 'carrier', label: 'Carrier', type: 'text', placeholder: 'e.g. US Mobile, Visible' },
+      { key: 'carrier', label: 'Carrier', type: 'text', placeholder: 'e.g. Xfinity Mobile, US Mobile, Visible', suggestions: CARRIER_OPTIONS },
       { key: 'iccid', label: 'ICCID', type: 'text', placeholder: '19-20 digit ICCID', monospace: true },
       { key: 'notes', label: 'Provisioning Notes', type: 'textarea', spanFull: true, placeholder: '- Scanned QR code and verified signal' },
     ],

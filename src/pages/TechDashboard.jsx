@@ -18,6 +18,7 @@ import ConsultingObjectivesPanel from '../components/ConsultingObjectivesPanel';
 import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
+import ClientAuditReportView, { extractAuditSummaryStats } from '../components/ClientAuditReportView';
 import GeminiAssistantPanel from '../components/GeminiAssistantPanel';
 import SmsConsentModal from '../components/SmsConsentModal';
 import SmsComposerModal from '../components/SmsComposerModal';
@@ -548,6 +549,28 @@ function TicketGroup({ title, items, onSelect, defaultOpen = true, accent = '#10
                   <p className="ticket-device">
                     <Smartphone size={14} /> {ticket.intake.brand || ticket.intake.deviceType || '—'}
                   </p>
+                  {(() => {
+                    const isAudit =
+                      ticket.rawService === 'cost-saving-audit' ||
+                      ticket.raw?.service === 'cost-saving-audit' ||
+                      ticket.raw?.job_type === 'cost-saving-audit' ||
+                      Boolean(
+                        ticket.intake?.rawIntake?.auditAnswers ||
+                        ticket.intake?.rawIntake?.breakdown ||
+                        ticket.raw?.intake?.auditAnswers ||
+                        ticket.raw?.intake?.breakdown
+                      );
+                    if (!isAudit) return null;
+                    const stats = extractAuditSummaryStats(ticket);
+                    if (!stats.totalAnnualRecurring) return null;
+                    return (
+                      <div style={{ marginTop: '-0.5rem', marginBottom: '0.75rem' }}>
+                        <span className="dev-badge emerald" style={{ fontSize: '0.72rem' }}>
+                          <TrendingUp size={12} /> ~${Math.round(stats.totalAnnualRecurring).toLocaleString()}/yr est. savings
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div className="ticket-card-footer">
                   <span className="text-muted text-sm">{ticket.date}</span>
@@ -2757,53 +2780,80 @@ export default function TechDashboard() {
 
   return (
     <div className="tech-dashboard animate-fade-in">
-      <div className="tech-sidebar">
-        <div className="tech-profile">
-          <img src="/logo.png" alt="6th Sense Personal" className="tech-brand-emblem" />
-          <div>
-            <h3 style={{ margin: 0, fontSize: '0.98rem', color: 'var(--deep-slate)' }}>
-              6th Sense
-            </h3>
-            <p className="text-muted text-sm" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.12em', color: 'var(--command-blue-hover)' }}>
-              TECH PORTAL
-            </p>
+      <div className="tech-sidebar-rail">
+        <div className="tech-sidebar">
+          <div className="tech-profile">
+            <img src="/logo.png" alt="6th Sense Personal" className="tech-brand-emblem" />
+            <div className="tech-brand-text">
+              <h3 style={{ margin: 0, fontSize: '0.98rem', color: 'var(--deep-slate)' }}>
+                6th Sense
+              </h3>
+              <p className="text-muted text-sm" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.12em', color: 'var(--command-blue-hover)', margin: 0 }}>
+                TECH PORTAL
+              </p>
+            </div>
           </div>
+          <nav className="tech-nav">
+            <button
+              type="button"
+              title="Service Tickets"
+              className={`tech-nav-btn ${activeView === 'tickets' ? 'active' : ''}`}
+              onClick={() => { setActiveView('tickets'); setSelectedTicket(null); }}
+            >
+              <FileText size={18} className="tech-nav-icon" />
+              <span className="tech-nav-label">Service Tickets</span>
+            </button>
+            <button
+              type="button"
+              title="Info Requests"
+              className={`tech-nav-btn ${activeView === 'quotes' ? 'active' : ''}`}
+              onClick={() => { setActiveView('quotes'); setSelectedTicket(null); }}
+            >
+              <ClipboardList size={18} className="tech-nav-icon" />
+              <span className="tech-nav-label">Info Requests</span>
+            </button>
+            <button
+              type="button"
+              title="Promotions"
+              className={`tech-nav-btn ${activeView === 'promotions' ? 'active' : ''}`}
+              onClick={() => { setActiveView('promotions'); setSelectedTicket(null); }}
+            >
+              <Megaphone size={18} className="tech-nav-icon" />
+              <span className="tech-nav-label">Promotions</span>
+            </button>
+            <button
+              type="button"
+              title="Audit Programs"
+              className={`tech-nav-btn ${activeView === 'audit-programs' ? 'active' : ''}`}
+              onClick={() => { setActiveView('audit-programs'); setSelectedTicket(null); }}
+            >
+              <BadgePercent size={18} className="tech-nav-icon" />
+              <span className="tech-nav-label">Audit Programs</span>
+            </button>
+            <button type="button" title="Knowledge Base" className="tech-nav-btn" disabled>
+              <Database size={18} className="tech-nav-icon" />
+              <span className="tech-nav-label">Knowledge Base</span>
+            </button>
+            <button
+              type="button"
+              title="Gemini AI & MCP"
+              className={`tech-nav-btn ${activeView === 'gemini' ? 'active' : ''}`}
+              onClick={() => setActiveView('gemini')}
+            >
+              <Sparkles size={18} className="tech-nav-icon" style={{ color: '#60A5FA' }} />
+              <span className="tech-nav-label">Gemini AI &amp; MCP</span>
+            </button>
+            <button
+              type="button"
+              title="Settings"
+              className={`tech-nav-btn ${activeView === 'settings' ? 'active' : ''}`}
+              onClick={() => { setActiveView('settings'); setSelectedTicket(null); }}
+            >
+              <Settings size={18} className="tech-nav-icon" />
+              <span className="tech-nav-label">Settings</span>
+            </button>
+          </nav>
         </div>
-        <nav className="tech-nav">
-          <button
-            type="button"
-            className={`tech-nav-btn ${activeView === 'tickets' ? 'active' : ''}`}
-            onClick={() => { setActiveView('tickets'); setSelectedTicket(null); }}
-          >
-            <FileText size={18} /> Service Tickets
-          </button>
-          <button
-            type="button"
-            className={`tech-nav-btn ${activeView === 'quotes' ? 'active' : ''}`}
-            onClick={() => { setActiveView('quotes'); setSelectedTicket(null); }}
-          >
-            <ClipboardList size={18} /> Info Requests
-          </button>
-          <button type="button" className={`tech-nav-btn ${activeView === 'promotions' ? 'active' : ''}`}
-            onClick={() => { setActiveView('promotions'); setSelectedTicket(null); }}>
-            <Megaphone size={18} /> Promotions
-          </button>
-          <button type="button" className={`tech-nav-btn ${activeView === 'audit-programs' ? 'active' : ''}`}
-            onClick={() => { setActiveView('audit-programs'); setSelectedTicket(null); }}>
-            <BadgePercent size={18} /> Audit Programs
-          </button>
-          <button type="button" className="tech-nav-btn" disabled>
-            <Database size={18} /> Knowledge Base
-          </button>
-          <button type="button" className={`tech-nav-btn ${activeView === 'gemini' ? 'active' : ''}`}
-            onClick={() => setActiveView('gemini')}>
-            <Sparkles size={18} style={{ color: '#60A5FA' }} /> Gemini AI &amp; MCP
-          </button>
-          <button type="button" className={`tech-nav-btn ${activeView === 'settings' ? 'active' : ''}`}
-            onClick={() => { setActiveView('settings'); setSelectedTicket(null); }}>
-            <Settings size={18} /> Settings
-          </button>
-        </nav>
       </div>
 
       <div className="tech-content">
@@ -3259,6 +3309,24 @@ export default function TechDashboard() {
                   {/* Tab 1: Overview & Contact */}
                   {ticketTab === 'overview' && (
                     <>
+                  {(() => {
+                    const isAuditTicket =
+                      selectedTicket.rawService === 'cost-saving-audit' ||
+                      selectedTicket.raw?.service === 'cost-saving-audit' ||
+                      selectedTicket.raw?.job_type === 'cost-saving-audit' ||
+                      Boolean(
+                        selectedTicket.intake?.rawIntake?.auditAnswers ||
+                        selectedTicket.intake?.rawIntake?.breakdown ||
+                        selectedTicket.raw?.intake?.auditAnswers ||
+                        selectedTicket.raw?.intake?.breakdown
+                      );
+                    if (!isAuditTicket) return null;
+                    return (
+                      <div className="detail-panel glass-panel span-3">
+                        <ClientAuditReportView record={selectedTicket} forceUnlocked />
+                      </div>
+                    );
+                  })()}
                   {/* Column 1: Client Info (Fully Editable + Address, SNAP/Medicaid, Hardship, Child Info) */}
                   <div className="detail-panel glass-panel">
                     <div className="flex justify-between items-center mb-4">
@@ -4108,22 +4176,35 @@ export default function TechDashboard() {
                             </div>
                           )}
 
-                          {/* Audit Details Card if present */}
-                          {parsed.auditDetails && (
-                            <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(168, 85, 247, 0.3)', background: 'rgba(168, 85, 247, 0.05)' }}>
-                              <div className="flex justify-between items-center mb-2">
-                                <div className="intake-group-title" style={{ color: '#C084FC', margin: 0 }}>Cost-Saving Audit Questionnaire</div>
-                                <button
-                                  type="button"
-                                  className="button small-btn flex items-center gap-1 text-xs"
-                                  onClick={() => generateCostSavingAuditPrint(selectedTicket)}
-                                >
-                                  <TrendingUp size={13} /> Print Audit Report
-                                </button>
+                          {/* Audit Report Card if present */}
+                          {(() => {
+                            const isAuditTicket =
+                              selectedTicket.rawService === 'cost-saving-audit' ||
+                              selectedTicket.raw?.service === 'cost-saving-audit' ||
+                              selectedTicket.raw?.job_type === 'cost-saving-audit' ||
+                              Boolean(
+                                selectedTicket.intake?.rawIntake?.auditAnswers ||
+                                selectedTicket.intake?.rawIntake?.breakdown ||
+                                selectedTicket.raw?.intake?.auditAnswers ||
+                                selectedTicket.raw?.intake?.breakdown
+                              );
+                            if (!parsed.auditDetails && !isAuditTicket) return null;
+                            return (
+                              <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(52, 211, 153, 0.3)', background: 'rgba(15, 23, 42, 0.36)' }}>
+                                <ClientAuditReportView record={selectedTicket} forceUnlocked />
+                                {parsed.auditDetails && (
+                                  <details style={{ marginTop: '0.85rem' }}>
+                                    <summary className="text-xs text-muted" style={{ cursor: 'pointer' }}>
+                                      View raw questionnaire notes
+                                    </summary>
+                                    <div className="text-xs leading-relaxed text-gray-300 font-mono whitespace-pre-wrap mt-2">
+                                      {parsed.auditDetails}
+                                    </div>
+                                  </details>
+                                )}
                               </div>
-                              <div className="text-xs leading-relaxed text-gray-300 font-mono whitespace-pre-wrap">{parsed.auditDetails}</div>
-                            </div>
-                          )}
+                            );
+                          })()}
 
                           {/* Client Request Remarks */}
                           <div className="mt-3">

@@ -3,6 +3,7 @@ import Navbar from './Navbar';
 import Footer from './Footer';
 import DataBanner from './DataBanner';
 import QuickServiceLauncher from './QuickServiceLauncher';
+import CircuitBackdrop from './CircuitBackdrop';
 
 export default function Layout({ children }) {
   const location = useLocation();
@@ -11,6 +12,7 @@ export default function Layout({ children }) {
 
   return (
     <div className="layout">
+      <CircuitBackdrop />
       <DataBanner />
       <Navbar />
       <main className="main-content">

@@ -1,93 +1,181 @@
-/* Frosted Midnight Canvas Navbar with Champagne Silver Metallic Hairline */
+/* Concept A Floating Luminous Precision Glass Navbar */
 .navbar {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(11, 15, 25, 0.72);
-  backdrop-filter: blur(22px) saturate(155%);
-  -webkit-backdrop-filter: blur(22px) saturate(155%);
-  border-bottom: 1px solid rgba(226, 232, 240, 0.28);
-  box-shadow:
-    0 10px 32px rgba(0, 0, 0, 0.52),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  padding: 0.85rem 1.5rem 0;
+  background: transparent;
+  pointer-events: none;
 }
 
-.navbar::after {
+.navbar-shell {
+  position: relative;
+  max-width: 1040px;
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  pointer-events: auto;
+  background: linear-gradient(180deg, rgba(24, 33, 48, 0.72) 0%, rgba(14, 20, 32, 0.78) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  box-shadow:
+    0 18px 40px -14px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.navbar-shell::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 28%,
+    rgba(255, 255, 255, 0.65) 50%,
+    rgba(255, 255, 255, 0.18) 72%,
+    transparent 100%
+  );
+}
+
+.navbar-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(125, 211, 252, 0.14),
+    rgba(249, 115, 22, 0.05) 38%,
+    transparent 70%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.navbar-shell:hover .navbar-sheen {
+  opacity: 1;
+}
+
+.navbar-circuit-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.45;
+  mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    rgba(0, 0, 0, 0.42) 26%,
+    transparent 44%,
+    transparent 56%,
+    rgba(0, 0, 0, 0.42) 74%,
+    #000 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    rgba(0, 0, 0, 0.42) 26%,
+    transparent 44%,
+    transparent 56%,
+    rgba(0, 0, 0, 0.42) 74%,
+    #000 100%
+  );
+}
+
+.navbar-circuit-bg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.navbar-shell::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -1px;
+  bottom: 0;
   height: 1px;
   pointer-events: none;
+  z-index: 3;
   background: linear-gradient(
     90deg,
     transparent 10%,
-    rgba(125, 211, 252, 0.45) 35%,
-    rgba(248, 250, 252, 0.85) 50%,
-    rgba(125, 211, 252, 0.45) 65%,
+    rgba(125, 211, 252, 0.32) 36%,
+    rgba(248, 250, 252, 0.46) 50%,
+    rgba(249, 115, 22, 0.28) 64%,
     transparent 90%
   );
 }
 
 .navbar-container {
-  max-width: 1200px;
-  margin: 0 auto;
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1.5rem;
-  padding: 0.85rem 1.5rem;
+  gap: 1.25rem;
+  padding: 0 1.15rem;
+  min-height: 58px;
 }
 
 .navbar-logo {
   display: inline-flex;
   align-items: center;
-  gap: 0.9rem;
+  gap: 0.65rem;
   flex-shrink: 0;
+  padding: 0.42rem 0;
 }
 
 .navbar-emblem {
-  width: 54px;
-  height: 54px;
+  width: 42px;
+  height: 42px;
   object-fit: contain;
   background: transparent;
   border: none;
   box-shadow: none;
-  filter: drop-shadow(0 4px 12px rgba(125, 211, 252, 0.16));
+  filter: contrast(1.2) saturate(1.25) drop-shadow(0 2px 10px rgba(56, 189, 248, 0.28));
   transition: transform 0.22s ease, filter 0.22s ease;
 }
 
 .navbar-logo:hover .navbar-emblem {
   transform: scale(1.06);
-  filter: drop-shadow(0 0 16px rgba(125, 211, 252, 0.42));
+  filter: contrast(1.22) saturate(1.28) drop-shadow(0 0 16px rgba(125, 211, 252, 0.48));
 }
 
 .brand-lockup {
   display: flex;
   flex-direction: column;
-  line-height: 1.1;
+  line-height: 1.08;
 }
 
 .brand-lockup strong {
   font-family: var(--font-display);
-  font-size: 1.24rem;
+  font-size: 1.12rem;
   font-weight: 800;
-  color: var(--crisp-frost);
-  letter-spacing: -0.025em;
+  color: #FFFFFF;
+  letter-spacing: -0.02em;
 }
 
 .brand-lockup small {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   font-weight: 500;
-  letter-spacing: 0.24em;
-  color: var(--sky-blue-bright);
+  letter-spacing: 0.2em;
+  color: #CBD5E1;
 }
 
 .nav-links {
   display: flex;
-  align-items: center;
+  align-items: stretch;
+  align-self: stretch;
   gap: 1.75rem;
 }
 
@@ -95,10 +183,10 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 0.45rem 0.15rem;
-  font-size: 0.88rem;
+  padding: 0 0.2rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  color: var(--muted-slate);
+  color: #CBD5E1;
   transition: color 0.2s ease, text-shadow 0.2s ease;
 }
 
@@ -108,7 +196,7 @@
 }
 
 .nav-link:hover {
-  text-shadow: 0 0 14px rgba(125, 211, 252, 0.68);
+  text-shadow: 0 0 14px rgba(96, 165, 250, 0.68);
 }
 
 .nav-link.active {
@@ -118,13 +206,13 @@
 .nav-link::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -2px;
-  height: 2px;
+  left: -4px;
+  right: -4px;
+  bottom: 0;
+  height: 2.5px;
   border-radius: 9999px;
-  background: var(--sky-silver-line-h);
-  box-shadow: 0 0 12px rgba(125, 211, 252, 0.75);
+  background: #60A5FA;
+  box-shadow: 0 0 12px rgba(96, 165, 250, 0.85);
   transform: scaleX(0);
   transform-origin: center;
   opacity: 0;
@@ -144,8 +232,10 @@
 }
 
 .navbar-cta {
-  padding: 0.55rem 1.15rem;
-  font-size: 0.825rem;
+  padding: 0.56rem 1.15rem;
+  font-size: 0.84rem;
+  border-radius: 9px;
+  color: #FFFFFF;
 }
 
 .mobile-menu-toggle {
@@ -165,12 +255,21 @@
 }
 
 .mobile-nav-drawer {
+  position: relative;
+  z-index: 3;
   display: none;
   flex-direction: column;
   gap: 0.5rem;
+  max-width: 1220px;
+  margin: 0.45rem auto 0;
   padding: 0.85rem 1.25rem 1.25rem;
-  border-top: 1px solid rgba(226, 232, 240, 0.2);
-  background: rgba(11, 15, 25, 0.96);
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  background: rgba(11, 16, 28, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
 }
 
 .mobile-nav-link {
@@ -213,16 +312,24 @@
 }
 
 @media (max-width: 640px) {
+  .navbar {
+    padding: 0.45rem 0.75rem 0;
+  }
+
+  .navbar-container {
+    padding: 0.35rem 0.9rem;
+  }
+
   .navbar-emblem {
-    width: 44px;
-    height: 44px;
+    width: 46px;
+    height: 46px;
   }
 
   .brand-lockup strong {
-    font-size: 1.06rem;
+    font-size: 1.2rem;
   }
 
   .brand-lockup small {
-    font-size: 0.62rem;
+    font-size: 0.64rem;
   }
 }

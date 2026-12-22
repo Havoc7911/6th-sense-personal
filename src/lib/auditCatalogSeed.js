@@ -89,7 +89,7 @@ export const CARRIER_OPTIONS = [
   { key: 'verizon', label: 'Verizon', network: 'verizon', isMajorPostpaid: true },
   { key: 'att', label: 'AT&T', network: 'att', isMajorPostpaid: true },
   { key: 'tmobile', label: 'T-Mobile', network: 'tmobile', isMajorPostpaid: true },
-  { key: 'xfinity_spectrum', label: 'Xfinity / Spectrum / Breezeline Mobile', network: 'cable_mvno', isMajorPostpaid: false },
+  { key: 'xfinity_spectrum', label: 'Xfinity Mobile / Spectrum / Breezeline', network: 'cable_mvno', isMajorPostpaid: false },
   { key: 'cricket_metro_boost', label: 'Cricket / Metro / Boost / Total', network: 'flanker_prepaid', isMajorPostpaid: false },
   { key: 'mint_visible_usmobile', label: 'Mint / Visible / US Mobile', network: 'value_mvno', isMajorPostpaid: false },
   { key: 'other', label: 'Other / Unsure', network: 'other', isMajorPostpaid: false },

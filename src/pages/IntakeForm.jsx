@@ -31,6 +31,9 @@ import {
   pickFinancialFields,
 } from '../lib/credentialSchema';
 import {
+  CARRIER_OPTIONS,
+  LANDLINE_PROVIDER_OPTIONS,
+  ACCOUNT_NAME_SUGGESTIONS,
   createInitialDeviceLine,
   normalizeDeviceLine,
   extractChildList,
@@ -580,6 +583,7 @@ export default function IntakeForm() {
   return (
     <div className="intake-page page-container animate-fade-in">
       <div className="section-header">
+        <span className="page-eyebrow">01 // Service Intake</span>
         <h1 className="section-title">
           {isConsulting ? 'Consulting & Custom Service Intake' : 'Device Intake Form'}
         </h1>
@@ -740,35 +744,65 @@ export default function IntakeForm() {
                 </div>
               )}
 
-              {formData.serviceType === 'number-porting' && (
-                <div className="animate-fade-in" style={{ background: 'rgba(19, 26, 40, 0.72)', padding: '1.5rem', borderRadius: '12px', border: '1px solid rgba(226, 232, 240, 0.16)', marginBottom: '2rem' }}>
+              {formData.serviceType === 'number-porting' && (() => {
+                const portProviders = formData.portingType === 'Landline' ? LANDLINE_PROVIDER_OPTIONS : CARRIER_OPTIONS;
+                const isCustomPortProvider = Boolean(formData.portingProvider) && !portProviders.includes(formData.portingProvider);
+                return (
+                <div className="animate-fade-in" style={{ background: 'rgba(15, 23, 42, 0.42)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', padding: '1.35rem', borderRadius: '14px', border: '1px solid rgba(226, 232, 240, 0.24)', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12)', marginBottom: '1.75rem' }}>
                   <h3 className="text-primary mb-4" style={{ fontSize: '1rem', fontWeight: 600 }}>Porting Information</h3>
-                  <div className="form-grid">
-                    <div className="form-group">
+                  <div className="form-grid" style={{ marginBottom: 0 }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">Number to Port</label>
-                      <input type="tel" className="form-input" placeholder="(555) 555-5555" value={formData.portingNumber} onChange={e => set('portingNumber', e.target.value)} />
+                      <input type="tel" className="form-input" placeholder="(555) 555-5555" value={formData.portingNumber} onChange={e => set('portingNumber', formatPhone(e.target.value))} />
                     </div>
-                    <div className="form-group">
-                      <label className="form-label">Current Provider</label>
-                      <input type="text" className="form-input" placeholder="e.g. Frontier, T-Mobile" value={formData.portingProvider} onChange={e => set('portingProvider', e.target.value)} />
-                    </div>
-                    <div className="form-group">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">Type of Line</label>
                       <select className="form-input" value={formData.portingType} onChange={e => set('portingType', e.target.value)}>
                         <option value="Mobile">Mobile</option>
                         <option value="Landline">Landline / VOIP</option>
                       </select>
                     </div>
-                    <div className="form-group">
-                      <label className="form-label">Is the service currently active?</label>
-                      <select className="form-input" value={formData.portingActive} onChange={e => set('portingActive', e.target.value)}>
-                        <option value="Yes">Yes</option>
-                        <option value="No">No</option>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Current Provider</label>
+                      <select
+                        className="form-input"
+                        value={isCustomPortProvider ? 'Other' : (formData.portingProvider || '')}
+                        onChange={e => set('portingProvider', e.target.value)}
+                      >
+                        <option value="">Select Provider...</option>
+                        {portProviders.map(p => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
                       </select>
+                      {(formData.portingProvider === 'Other' || isCustomPortProvider) && (
+                        <input
+                          type="text"
+                          className="form-input mt-2"
+                          placeholder="Enter carrier / provider name"
+                          value={formData.portingProvider === 'Other' ? '' : formData.portingProvider}
+                          onChange={e => set('portingProvider', e.target.value)}
+                        />
+                      )}
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Is the service currently active?</label>
+                      <div className="pill-radio-group">
+                        {['Yes', 'No'].map(v => (
+                          <button
+                            key={v}
+                            type="button"
+                            className={`pill-radio-btn${formData.portingActive === v ? ' active' : ''}`}
+                            onClick={() => set('portingActive', v)}
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {isConsulting && (
                 <ClientObjectivesIntake
@@ -819,18 +853,18 @@ export default function IntakeForm() {
               {showUnlockQuestion && (
                 <div className="form-group animate-fade-in">
                   <label className="form-label">Is your device eligible for carrier unlock?</label>
-                  <div className="radio-group">
+                  <div className="pill-radio-group" role="radiogroup" aria-label="Unlock eligibility">
                     {['yes', 'no', 'unsure'].map(v => (
-                      <label key={v} className="radio-option">
-                        <input
-                          type="radio"
-                          name="eligibleForUnlock"
-                          value={v}
-                          checked={formData.eligibleForUnlock === v}
-                          onChange={e => set('eligibleForUnlock', e.target.value)}
-                        />
-                        <span>{v === 'unsure' ? "I'm not sure" : v.charAt(0).toUpperCase() + v.slice(1)}</span>
-                      </label>
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={formData.eligibleForUnlock === v}
+                        className={`pill-radio-btn${formData.eligibleForUnlock === v ? ' active' : ''}`}
+                        onClick={() => set('eligibleForUnlock', v)}
+                      >
+                        {v === 'unsure' ? "I'm not sure" : v.charAt(0).toUpperCase() + v.slice(1)}
+                      </button>
                     ))}
                   </div>
                   <p className="helper-text mt-2" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginTop: '0.5rem' }}>
@@ -953,9 +987,11 @@ export default function IntakeForm() {
                 <div key={cred.id} className="credential-row glass-panel" style={{
                   marginBottom: '1.25rem',
                   padding: '1.25rem',
-                  borderRadius: '8px',
-                  background: isFin ? 'rgba(5, 150, 105, 0.06)' : 'var(--surface-white)',
-                  border: isFin ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(226, 232, 240, 0.18)'
+                  borderRadius: '12px',
+                  background: isFin ? 'rgba(5, 150, 105, 0.08)' : 'rgba(15, 23, 42, 0.36)',
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
+                  border: isFin ? '1px solid rgba(16, 185, 129, 0.38)' : '1px solid rgba(226, 232, 240, 0.22)'
                 }}>
                   <div className="flex justify-between items-center mb-3">
                     <div className="flex items-center gap-2">
@@ -1040,11 +1076,29 @@ export default function IntakeForm() {
                             <input
                               type="text"
                               className="form-input text-sm"
-                              placeholder="e.g. Verizon, AT&T, Bank"
+                              list={`acct-suggest-${cred.id}`}
+                              placeholder="e.g. Xfinity Mobile, Verizon, Bank"
                               value={cred.accountName || ''}
                               onChange={(e) => updateCredential(cred.id, 'accountName', e.target.value)}
                               required
                             />
+                            <datalist id={`acct-suggest-${cred.id}`}>
+                              {ACCOUNT_NAME_SUGGESTIONS.map((name) => (
+                                <option key={name} value={name} />
+                              ))}
+                            </datalist>
+                            <div className="quick-pick-chips">
+                              {ACCOUNT_NAME_SUGGESTIONS.slice(0, 6).map((name) => (
+                                <button
+                                  key={name}
+                                  type="button"
+                                  className={`quick-pick-chip${cred.accountName === name ? ' active' : ''}`}
+                                  onClick={() => updateCredential(cred.id, 'accountName', name)}
+                                >
+                                  {name}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         )}
 
@@ -1055,11 +1109,29 @@ export default function IntakeForm() {
                             <input
                               type="text"
                               className="form-input text-sm"
-                              placeholder="e.g. Netflix, Banking, WiFi"
+                              list={`other-acct-suggest-${cred.id}`}
+                              placeholder="e.g. Xfinity Mobile, Apple ID, Wi-Fi"
                               value={cred.accountName || ''}
                               onChange={(e) => updateCredential(cred.id, 'accountName', e.target.value)}
                               required
                             />
+                            <datalist id={`other-acct-suggest-${cred.id}`}>
+                              {ACCOUNT_NAME_SUGGESTIONS.map((name) => (
+                                <option key={name} value={name} />
+                              ))}
+                            </datalist>
+                            <div className="quick-pick-chips">
+                              {ACCOUNT_NAME_SUGGESTIONS.slice(0, 6).map((name) => (
+                                <button
+                                  key={name}
+                                  type="button"
+                                  className={`quick-pick-chip${cred.accountName === name ? ' active' : ''}`}
+                                  onClick={() => updateCredential(cred.id, 'accountName', name)}
+                                >
+                                  {name}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         )}
 
@@ -1166,15 +1238,19 @@ export default function IntakeForm() {
                   <div className="animate-fade-in" style={{ borderTop: '1px solid rgba(226, 232, 240, 0.12)', paddingTop: '1rem' }}>
                     <div className="form-group">
                       <label className="form-label">Public assistance program (e.g. Medicaid, SNAP, WIC)?</label>
-                      <div className="radio-group">
-                        <label className="radio-option">
-                          <input type="radio" name="snapMedicaid" value="yes" checked={formData.snapMedicaid === 'yes'} onChange={e => set('snapMedicaid', e.target.value)} />
-                          <span>Yes</span>
-                        </label>
-                        <label className="radio-option">
-                          <input type="radio" name="snapMedicaid" value="no" checked={formData.snapMedicaid === 'no'} onChange={e => set('snapMedicaid', e.target.value)} />
-                          <span>No</span>
-                        </label>
+                      <div className="pill-radio-group" role="radiogroup" aria-label="Public assistance">
+                        {[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }].map(opt => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={formData.snapMedicaid === opt.value}
+                            className={`pill-radio-btn${formData.snapMedicaid === opt.value ? ' active' : ''}`}
+                            onClick={() => set('snapMedicaid', opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
 
@@ -1215,7 +1291,25 @@ export default function IntakeForm() {
 
                 <div className="form-group">
                   <label className="form-label">Current Mobile Provider</label>
-                  <input type="text" className="form-input" placeholder="e.g. AT&T, Verizon" value={auditData.currentProvider} onChange={e => updateAudit('currentProvider', e.target.value)} />
+                  <select
+                    className="form-input"
+                    value={auditData.currentProvider && !CARRIER_OPTIONS.includes(auditData.currentProvider) ? 'Other' : (auditData.currentProvider || '')}
+                    onChange={e => updateAudit('currentProvider', e.target.value)}
+                  >
+                    <option value="">Select Provider...</option>
+                    {CARRIER_OPTIONS.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  {(auditData.currentProvider === 'Other' || (auditData.currentProvider && !CARRIER_OPTIONS.includes(auditData.currentProvider))) && (
+                    <input
+                      type="text"
+                      className="form-input mt-2"
+                      placeholder="Specify mobile carrier"
+                      value={auditData.currentProvider === 'Other' ? '' : auditData.currentProvider}
+                      onChange={e => updateAudit('currentProvider', e.target.value)}
+                    />
+                  )}
                 </div>
                 <div className="form-group">
                   <label className="form-label">Plan Type</label>
@@ -1365,8 +1459,34 @@ export default function IntakeForm() {
             </div>
           )}
 
-          <div className="form-group" style={{marginTop: '2rem'}}>
+          <div className="form-group" style={{marginTop: '1.75rem'}}>
             <label className="form-label">Additional Notes</label>
+            <div className="quick-pick-chips" style={{ marginBottom: '0.55rem' }}>
+              {[
+                'Slow performance / cleanup',
+                'Wi-Fi or internet issue',
+                'Transfer data to new device',
+                'Switch phone carrier / lower bill',
+                'Account or password help',
+                'Email / app setup',
+              ].map((chip) => {
+                const isIncluded = (formData.notes || '').includes(chip);
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    className={`quick-pick-chip${isIncluded ? ' active' : ''}`}
+                    onClick={() => {
+                      if (isIncluded) return;
+                      const current = (formData.notes || '').trim();
+                      set('notes', current ? `${current}\n• ${chip}` : `• ${chip}`);
+                    }}
+                  >
+                    {isIncluded ? '✓ ' : '+ '}{chip}
+                  </button>
+                );
+              })}
+            </div>
             <textarea className="form-input form-textarea" rows="3" placeholder="Any specific issues, damages, or context..." value={formData.notes} onChange={e => set('notes', e.target.value)}></textarea>
           </div>
 

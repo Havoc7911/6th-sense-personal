@@ -4,6 +4,8 @@ import {
   DEVICE_TYPES,
   CARRIER_OPTIONS,
   MANAGED_OPTIONS,
+  DEVICE_BRAND_SUGGESTIONS,
+  DEVICE_OS_SUGGESTIONS,
   createInitialDeviceLine,
   isMobileDeviceType,
   isComputerDeviceType,
@@ -140,10 +142,38 @@ export default function DeviceLineEditor({
                   <input
                     type="text"
                     className="form-input text-sm"
+                    list={`dev-brand-${key}`}
                     placeholder={isComputer ? 'e.g. Dell, Apple, Lenovo, HP' : 'e.g. Apple, Samsung, Google'}
                     value={line.brand || ''}
                     onChange={(e) => updateLine(line.id, 'brand', e.target.value)}
                   />
+                  <datalist id={`dev-brand-${key}`}>
+                    {(line.type === 'Tablet'
+                      ? DEVICE_BRAND_SUGGESTIONS.tablet
+                      : isComputer
+                        ? DEVICE_BRAND_SUGGESTIONS.computer
+                        : DEVICE_BRAND_SUGGESTIONS.mobile
+                    ).map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                  <div className="quick-pick-chips">
+                    {(line.type === 'Tablet'
+                      ? DEVICE_BRAND_SUGGESTIONS.tablet
+                      : isComputer
+                        ? DEVICE_BRAND_SUGGESTIONS.computer
+                        : DEVICE_BRAND_SUGGESTIONS.mobile
+                    ).slice(0, 5).map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        className={`quick-pick-chip${line.brand === b ? ' active' : ''}`}
+                        onClick={() => updateLine(line.id, 'brand', b === 'Other' || b === 'Custom / Other' ? '' : b)}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
@@ -163,10 +193,38 @@ export default function DeviceLineEditor({
                     <input
                       type="text"
                       className="form-input text-sm"
+                      list={`dev-os-${key}`}
                       placeholder={isComputer ? 'e.g. Windows 11, macOS' : 'e.g. iOS 18, Android 15'}
                       value={line.os || ''}
                       onChange={(e) => updateLine(line.id, 'os', e.target.value)}
                     />
+                    <datalist id={`dev-os-${key}`}>
+                      {(line.type === 'Tablet'
+                        ? DEVICE_OS_SUGGESTIONS.tablet
+                        : isComputer
+                          ? DEVICE_OS_SUGGESTIONS.computer
+                          : DEVICE_OS_SUGGESTIONS.mobile
+                      ).map((osOpt) => (
+                        <option key={osOpt} value={osOpt} />
+                      ))}
+                    </datalist>
+                    <div className="quick-pick-chips">
+                      {(line.type === 'Tablet'
+                        ? DEVICE_OS_SUGGESTIONS.tablet
+                        : isComputer
+                          ? DEVICE_OS_SUGGESTIONS.computer
+                          : DEVICE_OS_SUGGESTIONS.mobile
+                      ).map((osOpt) => (
+                        <button
+                          key={osOpt}
+                          type="button"
+                          className={`quick-pick-chip${line.os === osOpt ? ' active' : ''}`}
+                          onClick={() => updateLine(line.id, 'os', osOpt)}
+                        >
+                          {osOpt}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 

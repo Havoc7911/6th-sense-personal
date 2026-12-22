@@ -1,0 +1,80 @@
+/* Ambient Outer-Margin Circuit Backdrop (Ultra-Subtle for Clean Concept A Serenity) */
+.global-circuit-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.22;
+}
+
+.global-circuit-backdrop svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.gcb-pulse-cyan,
+.gcb-pulse-orange {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gcb-pulse-cyan {
+  stroke-dasharray: 64 680;
+  stroke-dashoffset: 744;
+  animation: gcbFlowDown 15s linear infinite;
+}
+
+.gcb-pulse-orange {
+  stroke-dasharray: 56 700;
+  stroke-dashoffset: 756;
+  animation: gcbFlowDown 18s linear infinite;
+  animation-delay: -5s;
+}
+
+.gcb-pulse-cyan.delay-a {
+  animation-delay: -7.5s;
+}
+
+.gcb-pulse-orange.delay-b {
+  animation-delay: -11s;
+}
+
+@keyframes gcbFlowDown {
+  0% {
+    stroke-dashoffset: 756;
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.72;
+  }
+  85% {
+    opacity: 0.6;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .global-circuit-backdrop {
+    opacity: 0.12;
+  }
+}
+
+@media (max-width: 768px) {
+  .global-circuit-backdrop {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gcb-pulse-cyan,
+  .gcb-pulse-orange {
+    animation: none;
+    opacity: 0.12;
+  }
+}

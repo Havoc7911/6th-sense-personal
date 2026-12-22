@@ -1,10 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Shield, Smartphone, Signal, Zap, Users, Tag, X, ArrowRight, Check
+  ShieldCheck, Tag, X, ArrowRight, Clock, MessageSquare,
 } from 'lucide-react';
 import { getSupabase } from '../lib/supabase';
 import './Home.css';
+
+function handleCardPointerMove(e) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+  e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+}
 
 export default function Home() {
   const [promotions, setPromotions] = useState([]);
@@ -22,65 +28,40 @@ export default function Home() {
       });
   }, []);
 
-  const highlights = [
-    {
-      icon: Smartphone,
-      title: 'Device Setup & Optimization',
-      desc: 'Onboarding, backups, OS upgrades & speed tune-ups for any platform.',
-      price: 'From $25',
-    },
-    {
-      icon: Signal,
-      title: 'Mobile & Carrier Switching',
-      desc: 'Number porting, pSIM/eSIM installs & carrier eligibility unlocking.',
-      price: 'From $10',
-    },
-    {
-      icon: Shield,
-      title: 'Identity, Vaults & Cloud',
-      desc: 'Password managers, SSO accounts & cross-device file synchronization.',
-      price: 'From $30',
-    },
-    {
-      icon: Zap,
-      title: 'Custom Consulting & AI',
-      desc: 'Workflow automation, everyday AI help & tailored home projects.',
-      price: 'Custom',
-    },
-  ];
+  const auditChips = ['Wireless', 'Internet', 'Subscriptions', 'Benefits'];
 
   return (
     <div className="home-page animate-fade-in">
-      <div className="page-container home-stack">
-
-        {/* ═══ SEAMLESS ILLUMINATED CIRCUIT HORIZON HERO (OPTION A + OPTION D) ═══ */}
-        <section className="hero-wrapper">
-          <div className="home-hero-card">
+      {/* ═══ SEAMLESS FULL-BLEED ATMOSPHERIC HERO (CONCEPT A) ═══ */}
+      <section className="hero-wrapper">
+        <div className="home-hero-stage">
+          <div className="hero-stage-media" aria-hidden="true">
             <img
               src="/hero-circuit-horizon.jpg"
-              alt="6th Sense Personal 3D Home mark grounded over an illuminated circuit board horizon"
+              alt=""
               className="hero-backdrop-img"
             />
-            <div className="hero-backdrop-scrim" aria-hidden="true" />
-            <div className="hero-top-accent" aria-hidden="true" />
+            <div className="hero-backdrop-scrim" />
+          </div>
 
+          <div className="hero-stage-inner">
             <div className="hero-main-grid">
               {/* LEFT: Editorial Copy */}
               <div className="hero-left">
                 <div className="hero-status-chip">
                   <span className="hero-status-dot pulse-beacon" />
-                  <span>CONFLUENCE, PA · LOCAL HOME TECH CONSULTING</span>
+                  <span>CONFLUENCE, PA · TECH SUPPORT &amp; CONSULTING</span>
                 </div>
 
                 <h1 className="hero-headline">
-                  Simple Tech for
+                  Practical Tech Support.
                   <br />
-                  <span className="hero-accent-blue">Everyday</span>{' '}
-                  <span className="hero-accent-orange">Homes.</span>
+                  <span className="hero-accent-blue">Built Around</span>{' '}
+                  <span className="hero-accent-orange">You.</span>
                 </h1>
 
                 <p className="hero-subtitle">
-                  Calm, practical help for neighbors in Confluence, PA — device setup, carrier switching, cost-saving bill audits, and home technology consulting.
+                  Clear, patient home tech support, setup, and bill savings for families and small businesses.
                 </p>
 
                 <div className="hero-actions">
@@ -91,8 +72,7 @@ export default function Home() {
                     to="/intake?service=cost-saving-audit"
                     className="button secondary"
                   >
-                    Free Savings Audit{' '}
-                    <span className="hero-cta-mono">($80/mo avg)</span>
+                    Cost Saving Audit
                   </Link>
                   {promotions.length > 0 && (
                     <button
@@ -120,147 +100,167 @@ export default function Home() {
               </div>
             </div>
 
-            {/* FULL-WIDTH FROSTED CHROME-EDGED BOTTOM TRUST BAR */}
-            <div className="hero-bottom-trust-bar">
-              <span>
-                <Check size={13} className="telemetry-ok" /> Avg Savings $80/mo
-              </span>
+            {/* FLOATING PRECISION GLASS TRUST STRIP (CONCEPT A) */}
+            <div className="hero-trust-strip" role="list" aria-label="Service guarantees">
+              <span role="listitem">Local Confluence, PA</span>
               <span className="hero-trust-dot" aria-hidden="true">·</span>
-              <span>
-                <Check size={13} className="telemetry-blue" /> Hardship Pricing Support
-              </span>
+              <span role="listitem">Flat-Rate Pricing</span>
               <span className="hero-trust-dot" aria-hidden="true">·</span>
-              <span>
-                <Check size={13} className="telemetry-orange" /> No Gimmicks or Upsells
-              </span>
+              <span role="listitem">No Upsells</span>
               <span className="hero-trust-dot" aria-hidden="true">·</span>
-              <span>
-                <Check size={13} className="telemetry-ok" /> Same-Day Urgent Help
-              </span>
+              <span role="listitem">Same-Day Help</span>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* ═══ MIDDLE BENTO ROW: 3 CALM DAYLIGHT TILES ═══ */}
-        <section className="home-bento-row">
-          {/* Tile 1: Audit Meter */}
-          <div className="glass-panel bento-audit-card">
-            <div className="bento-audit-copy">
-              <span className="bento-eyebrow">Bill Audit Meter</span>
-              <h3>Cut Monthly Bills</h3>
-              <p>
-                Spot unused plans, carrier credits &amp; hidden fees in 2 minutes.
-              </p>
-              <Link to="/intake?service=cost-saving-audit" className="bento-link-amber">
-                Launch 2-Min Audit →
-              </Link>
+      <div className="page-container home-stack">
+        {/* Strictly page-contained localized blue & orange glow behind glass cards */}
+        <div className="home-contained-lights" aria-hidden="true">
+          <div className="hcl-blue-top" />
+          <div className="hcl-orange-lower" />
+        </div>
+
+        {/* ═══ ASYMMETRIC PRECISION GLASS BENTO SHOWCASE (IMAGE 1 EXACT) ═══ */}
+        <section className="home-bento-asymmetric">
+          {/* Left Spotlight: Cost Saving Audit w/ Holographic Half-Ring Dial */}
+          <div
+            className="glass-panel home-sheen-card bento-spotlight-card"
+            onPointerMove={handleCardPointerMove}
+          >
+            <div className="bento-spotlight-top">
+              <span className="bento-index-label">COST SAVING AUDIT</span>
+              <h3>Lower Your Monthly Bills</h3>
             </div>
-            <div className="audit-gauge-wrap" aria-hidden="true">
-              <svg className="audit-gauge-svg" viewBox="0 0 120 120">
+
+            <div className="holo-gauge-wrap" aria-hidden="true">
+              <svg className="holo-gauge-svg" viewBox="0 0 220 132">
                 <defs>
-                  <linearGradient id="homeAuditGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#7DD3FC" />
-                    <stop offset="100%" stopColor="#F8FAFC" />
+                  <linearGradient id="holoArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#38BDF8" />
+                    <stop offset="52%" stopColor="#E0F2FE" />
+                    <stop offset="100%" stopColor="#F97316" />
                   </linearGradient>
+                  <filter id="holoGlow" x="-30%" y="-30%" width="160%" height="160%">
+                    <feGaussianBlur stdDeviation="4" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
                 </defs>
-                <circle cx="60" cy="60" r="46" stroke="rgba(200, 194, 184, 0.16)" strokeWidth="8" fill="none" />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="46"
-                  stroke="url(#homeAuditGrad)"
-                  strokeWidth="8"
+                {/* Outer subtle radial ticks */}
+                <path
+                  d="M20 118 A90 90 0 0 1 200 118"
+                  stroke="rgba(186, 230, 253, 0.2)"
+                  strokeWidth="2"
+                  strokeDasharray="2 10"
+                  fill="none"
+                />
+                {/* Track arc */}
+                <path
+                  d="M34 118 A76 76 0 0 1 186 118"
+                  stroke="rgba(226, 232, 240, 0.14)"
+                  strokeWidth="12"
                   strokeLinecap="round"
-                  strokeDasharray="289"
-                  strokeDashoffset="68"
+                  fill="none"
+                />
+                {/* Glowing active progress arc */}
+                <path
+                  d="M34 118 A76 76 0 0 1 168 65"
+                  stroke="url(#holoArcGrad)"
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                  filter="url(#holoGlow)"
+                  fill="none"
+                />
+                {/* Inner fine hairline */}
+                <path
+                  d="M50 118 A60 60 0 0 1 170 118"
+                  stroke="rgba(125, 211, 252, 0.22)"
+                  strokeWidth="1"
                   fill="none"
                 />
               </svg>
-              <div className="audit-gauge-center">
-                <strong>$80</strong>
-                <span>AVG/MO</span>
+              <div className="holo-gauge-center">
+                <strong>2</strong>
+                <span>MIN</span>
               </div>
             </div>
+
+            <div className="bento-chip-row" aria-label="Audit coverage areas">
+              {auditChips.map((chip) => (
+                <span key={chip} className="bento-glass-chip">
+                  {chip}
+                </span>
+              ))}
+            </div>
+
+            <Link to="/intake?service=cost-saving-audit" className="bento-spotlight-cta">
+              Start Cost Saving Audit <ArrowRight size={15} />
+            </Link>
           </div>
 
-          {/* Tile 2: Urgent Help & Hardship (Floating Warm Amber Pill) */}
-          <div className="bento-priority-wrap">
-            <span className="priority-pop-pill">Same-Day Priority</span>
-            <div className="glass-panel bento-priority-card">
-              <div>
-                <h3>Urgent Help &amp; Hardship</h3>
+          {/* Right Stacked Pair: Clean Uncluttered Luminous Glass Orb Cards */}
+          <div className="bento-right-stack">
+            <Link
+              to="/policies"
+              className="glass-panel home-sheen-card bento-feature-card"
+              onPointerMove={handleCardPointerMove}
+            >
+              <div className="bento-orb-medallion cyan" aria-hidden="true">
+                <Clock size={28} />
+              </div>
+              <div className="bento-feature-body">
+                <h3>Same-Day Local Response</h3>
                 <p>
-                  Rapid same-day response for critical lockouts, plus sliding-scale hardship plans with special consideration for children&apos;s devices.
+                  Fast, dependable help right when you need it.
                 </p>
               </div>
-              <div className="bento-card-footer">
-                <span className="bento-mono-note">Case-by-case flexibility</span>
-                <Link to="/policies" className="bento-link-blue">
-                  Details →
-                </Link>
-              </div>
-            </div>
-          </div>
+            </Link>
 
-          {/* Tile 3: Paramedic-Grade Care Summary */}
-          <div className="glass-panel bento-trust-card">
-            <div className="bento-amber-bar" aria-hidden="true" />
-            <div className="bento-trust-body">
-              <div>
-                <span className="bento-eyebrow-muted">Local Trust</span>
-                <h3>Paramedic-Grade Care</h3>
+            <Link
+              to="/services"
+              className="glass-panel home-sheen-card bento-feature-card orange-edge"
+              onPointerMove={handleCardPointerMove}
+            >
+              <div className="bento-orb-medallion orange" aria-hidden="true">
+                <MessageSquare size={28} />
+              </div>
+              <div className="bento-feature-body">
+                <h3>Plain-Spoken Guidance</h3>
                 <p>
-                  Built on years serving Confluence in EMS—calm troubleshooting, plain-spoken guidance, and transparent flat rates.
+                  Zero jargon, clear answers, and zero sales pressure.
                 </p>
               </div>
-              <div className="bento-trust-footer">
-                <span className="bento-tag-blue">LOCAL</span>
-                <span>·</span>
-                <span>TRANSPARENT</span>
-                <span>·</span>
-                <span className="bento-tag-green">NO UPSELLS</span>
-              </div>
-            </div>
+            </Link>
           </div>
         </section>
 
-        {/* ═══ BOTTOM 4 COMPACT SERVICE HIGHLIGHTS ═══ */}
-        <section className="home-highlights-grid">
-          {highlights.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link key={item.title} to="/services" className="glass-panel highlight-card">
-                <div className="highlight-top">
-                  <div className="highlight-icon-box">
-                    <Icon size={17} />
-                  </div>
-                  <span className="highlight-price">{item.price}</span>
-                </div>
-                <h3>{item.title}</h3>
-                <p>{item.desc}</p>
-              </Link>
-            );
-          })}
+        {/* ═══ SLIM PRECISION GLASS CUSTOM PROJECT BAR (CONCEPT A) ═══ */}
+        <section
+          className="glass-panel home-sheen-card home-custom-cta"
+          onPointerMove={handleCardPointerMove}
+        >
+          <span className="home-custom-cta-label">Have a Custom Project?</span>
+          <Link to="/request-info" className="home-custom-cta-link">
+            Request Info or Quote <ArrowRight size={15} />
+          </Link>
         </section>
 
-        {/* ═══ FOUNDER MISSION SECTION ═══ */}
-        <section className="glass-panel founder-story-card">
-          <div className="founder-accent-bar" aria-hidden="true" />
-          <div className="founder-bg-shield" aria-hidden="true">
-            <Shield size={180} />
-          </div>
+        {/* ═══ FOUNDER MISSION SECTION (IMAGE 1 EXACT) ═══ */}
+        <section
+          className="glass-panel home-sheen-card founder-story-card"
+          onPointerMove={handleCardPointerMove}
+        >
           <div className="founder-story-content">
-            <h2>
-              <Users size={24} className="founder-icon" />
-              From Paramedicine to Personal Tech
-            </h2>
+            <h2>From Paramedicine to Personal Tech</h2>
             <p>
-              Many of you in Confluence already know me from my years serving as a local paramedic. As I transition into this new career, my core mission hasn&apos;t changed:{' '}
-              <strong>supporting my neighbors when they need it most.</strong>
+              Years of emergency care taught me how to stay calm, listen closely, and solve problems under pressure—bringing steady, trustworthy tech help directly to your home.
             </p>
-            <p>
-              The skills I utilized in EMS—rapid problem-solving, calm troubleshooting, and genuine care—transfer directly to resolving your tech issues. While 6th Sense Personal is about standardizing my services and pricing for consistency, I remain committed to our community. I still offer the same local, familiar, and trustworthy support, always considering individual cases and extenuating circumstances.
-            </p>
+          </div>
+          <div className="founder-bg-shield" aria-hidden="true">
+            <ShieldCheck size={92} strokeWidth={1.6} />
           </div>
         </section>
       </div>

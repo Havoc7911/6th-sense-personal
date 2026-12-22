@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip, Mail, Key, Eye, EyeOff, Archive } from 'lucide-react';
+import { MessageSquare, FileText, CheckCircle, Clock, ThumbsUp, FileCheck, Search, ClipboardList, ReceiptText, Download, Smartphone, Bell, AlertCircle, ChevronDown, ChevronUp, TrendingUp, User, Plus, Trash2, Shield, CreditCard, Target, Package, Printer, Circle, ExternalLink, Calendar, Layers, ShieldCheck, Paperclip, Mail, Key, Eye, EyeOff, Archive, Upload, X, Image as ImageIcon } from 'lucide-react';
 import {
   fetchTicketsByEmail,
   fetchQuotesByEmail,
   fetchMessages,
   fetchTicketEvents,
+  fetchTicketEventsForTickets,
   fetchTicketFiles,
+  uploadTicketFile,
   insertMessage,
   subscribeTickets,
   subscribeQuotes,
@@ -24,6 +26,7 @@ import {
   upsertClientProfile,
   syncDevicesToClientProfile,
   generateInvoicePrint,
+  generateServiceSummaryPrint,
   generateCostSavingAuditPrint,
 } from '../api/data';
 import {
@@ -69,9 +72,13 @@ import {
   pickFinancialFields,
   exportCredentialsPasswordManagerCsv,
 } from '../lib/credentialSchema';
-import { formatDocumentTitle } from '../lib/filePreviewUtils';
+import { formatDocumentTitle, classifyFile } from '../lib/filePreviewUtils';
+import ClientServiceLogView from '../components/ClientServiceLogView';
+import ClientMeetingsCard from '../components/ClientMeetingsCard';
+import ClientAuditReportView, { extractAuditSummaryStats } from '../components/ClientAuditReportView';
 import { buildZipBlob } from '../lib/zipBuilder';
 import {
+  ACCOUNT_NAME_SUGGESTIONS,
   normalizeDeviceLine,
   isMobileDeviceType,
   extractChildList,
@@ -89,6 +96,15 @@ import Skeleton from '../components/Skeleton';
 import './ClientPortal.css';
 
 const PORTAL_EMAIL_KEY = 'portal_email';
+
+function isCostSavingAuditRecord(rec) {
+  if (!rec) return false;
+  if (rec.service === 'cost-saving-audit' || rec.job_type === 'cost-saving-audit') return true;
+  if (rec.request_type === 'audit_action_plan') return true;
+  const intakeObj = rec.intake?.rawIntake || rec.raw?.intake || rec.intake || {};
+  if (intakeObj.auditAnswers || intakeObj.breakdown || intakeObj.matchedProgramsSnapshot) return true;
+  return /Cost-Saving Audit|Ongoing Monthly Savings/i.test(rec.description || '');
+}
 
 function mapDbMessage(row) {
   return {
@@ -166,6 +182,12 @@ export default function ClientDashboard() {
   const [clientTicketTab, setClientTicketTab] = useState('overview');
   const [ticketStatusFilter, setTicketStatusFilter] = useState('ALL');
   const [ticketEvents, setTicketEvents] = useState([]);
+  const [allScheduledMeetings, setAllScheduledMeetings] = useState([]);
+  const [uploadingTicketFile, setUploadingTicketFile] = useState(false);
+  const [uploadTicketNotice, setUploadTicketNotice] = useState('');
+  const [dragOverUpload, setDragOverUpload] = useState(false);
+  const [pendingChatFiles, setPendingChatFiles] = useState([]);
+  const [sendingChat, setSendingChat] = useState(false);
 
   // Code-based lookup
   const [lookupCode, setLookupCode] = useState('');
@@ -186,6 +208,25 @@ export default function ClientDashboard() {
       ]);
       setTickets(ticketRows);
       setQuotes(quoteRows);
+
+      if (ticketRows.length > 0) {
+        const ticketMap = new Map(ticketRows.map((t) => [t.id, t]));
+        const allEvs = await fetchTicketEventsForTickets(ticketRows.map((t) => t.id)).catch(() => []);
+        const enrichedMeetings = (Array.isArray(allEvs) ? allEvs : [])
+          .filter((ev) => isScheduledEventType(ev.event_type))
+          .map((ev) => {
+            const parent = ticketMap.get(ev.ticket_id);
+            return {
+              ...ev,
+              _ticketId: ev.ticket_id,
+              _ticketCode: parent?.ticket_code || formatTicketId(ev.ticket_id),
+              _ticketTitle: formatJobType(parent?.job_type || parent?.service),
+            };
+          });
+        setAllScheduledMeetings(enrichedMeetings);
+      } else {
+        setAllScheduledMeetings([]);
+      }
       setSelectedTicketId((prev) => {
         if (!ticketRows.length) return null;
         if (prev && ticketRows.some((r) => r.id === prev)) return prev;
@@ -470,16 +511,81 @@ export default function ClientDashboard() {
     setMessages([]);
   };
 
+  const handleClientTicketFileUpload = async (fileList, ticketId = selectedTicketId) => {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length || !ticketId) return;
+    setUploadingTicketFile(true);
+    setUploadTicketNotice('');
+    try {
+      const uploadedRows = [];
+      for (const file of files) {
+        const uploaded = await uploadTicketFile(ticketId, file);
+        if (uploaded) uploadedRows.push(uploaded);
+      }
+      if (uploadedRows.length > 0) {
+        setTicketFiles((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          const additions = uploadedRows.filter((u) => !seen.has(u.id));
+          return [...additions, ...prev];
+        });
+        setUploadTicketNotice(
+          `Uploaded ${uploadedRows.length} file${uploadedRows.length > 1 ? 's' : ''} to your ticket.`
+        );
+        setTimeout(() => setUploadTicketNotice(''), 4000);
+      }
+    } catch (err) {
+      alert(err?.message || 'Could not upload file(s). Please try again.');
+    } finally {
+      setUploadingTicketFile(false);
+    }
+  };
+
+  const handleStageChatFiles = (fileList) => {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (!incoming.length) return;
+    setPendingChatFiles((prev) => [...prev, ...incoming]);
+  };
+
+  const removePendingChatFile = (idx) => {
+    setPendingChatFiles((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const sendMessage = async (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !selectedTicketId) return;
+    const trimmed = newMessage.trim();
+    if ((!trimmed && pendingChatFiles.length === 0) || !selectedTicketId || sendingChat) return;
+    setSendingChat(true);
     try {
-      const row = await insertMessage({ ticketId: selectedTicketId, sender: 'You', text: newMessage.trim(), isTech: false });
+      const uploadedAttachments = [];
+      if (pendingChatFiles.length > 0) {
+        for (const file of pendingChatFiles) {
+          const uploaded = await uploadTicketFile(selectedTicketId, file);
+          if (uploaded) {
+            uploadedAttachments.push({
+              id: uploaded.id,
+              fileName: uploaded.file_name,
+              url: uploaded.storage_path,
+            });
+            setTicketFiles((prev) => (prev.some((x) => x.id === uploaded.id) ? prev : [uploaded, ...prev]));
+          }
+        }
+      }
+      const messageText = trimmed || `Attached ${uploadedAttachments.length} file${uploadedAttachments.length > 1 ? 's' : ''}`;
+      const row = await insertMessage({
+        ticketId: selectedTicketId,
+        sender: 'You',
+        text: messageText,
+        isTech: false,
+        attachments: uploadedAttachments,
+      });
       const m = mapDbMessage(row);
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       setNewMessage('');
+      setPendingChatFiles([]);
     } catch (err) {
       alert(err.message || 'Could not send message');
+    } finally {
+      setSendingChat(false);
     }
   };
 
@@ -813,7 +919,7 @@ export default function ClientDashboard() {
   if (!effectiveEmail) {
     return (
       <div className="portal-container page-container animate-fade-in">
-        <div className="glass-panel" style={{ padding: '2rem', maxWidth: '28rem', margin: '0 auto' }}>
+        <div className="glass-panel" style={{ padding: '2rem', maxWidth: lookupResult ? '58rem' : '28rem', width: '100%', margin: '0 auto', transition: 'max-width 0.28s ease' }}>
           <h2 className="portal-title">Client Portal</h2>
           {user?.email === 'jmcc5271@gmail.com' && (
             <div style={{ padding: '1rem', background: '#fef3c7', color: '#92400e', borderRadius: '8px', marginBottom: '1rem' }}>
@@ -920,73 +1026,83 @@ export default function ClientDashboard() {
 
   return (
     <div className="portal-container page-container animate-fade-in">
-      <div className="portal-sidebar glass-panel">
-        <div className="client-info">
-          <div className="avatar">{firstName.slice(0, 2).toUpperCase()}</div>
-          <div>
-            <h3>{allItems[0]?.name || 'Client'}</h3>
-            <p className="text-muted">{effectiveEmail}</p>
-            {user?.email && <p className="text-muted text-sm" style={{ marginTop: '0.25rem' }}>Signed in with magic link</p>}
-            <button type="button" className="button secondary small-btn" style={{ marginTop: '0.5rem' }} onClick={leavePortal}>
-              Sign out / change email
-            </button>
+      <div className="portal-sidebar-rail">
+        <div className="portal-sidebar glass-panel">
+          <div className="client-info">
+            <div className="avatar">{firstName.slice(0, 2).toUpperCase()}</div>
+            <div className="sidebar-expand-only client-info-details">
+              <h3>{allItems[0]?.name || 'Client'}</h3>
+              <p className="text-muted" title={effectiveEmail}>{effectiveEmail}</p>
+              {user?.email && <p className="text-muted text-sm" style={{ marginTop: '0.2rem', fontSize: '0.7rem' }}>Signed in with magic link</p>}
+              <button type="button" className="button secondary small-btn" style={{ marginTop: '0.45rem', padding: '0.32rem 0.65rem', fontSize: '0.72rem' }} onClick={leavePortal}>
+                Sign out / change email
+              </button>
+            </div>
           </div>
-        </div>
 
-        <nav className="portal-nav">
-          <button type="button" className={`portal-nav-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
-            <LayoutDashboardIcon /> Overview
-          </button>
-          <button type="button" className={`portal-nav-btn ${activeTab === 'tickets' || activeTab === 'ticketDetail' ? 'active' : ''}`} onClick={() => { setActiveTab('tickets'); setSelectedTicketId(tickets[0]?.id || null); }}>
-            <FileText size={18} /> Service Tickets
-          </button>
-          <button type="button" className={`portal-nav-btn ${activeTab === 'requests' ? 'active' : ''}`} onClick={() => setActiveTab('requests')}>
-            <ClipboardList size={18} /> Info Requests
-            {pendingRequests > 0 && <span className="badge">{pendingRequests}</span>}
-          </button>
-          <button type="button" className={`portal-nav-btn ${activeTab === 'intake' ? 'active' : ''}`} onClick={() => setActiveTab('intake')}>
-            <Smartphone size={18} /> Intake Info
-          </button>
-          <button type="button" className={`portal-nav-btn ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
-            <User size={18} /> My Profile &amp; Devices
-          </button>
-          <button type="button" className={`portal-nav-btn ${activeTab === 'messages' ? 'active' : ''}`} onClick={() => setActiveTab('messages')}>
-            <MessageSquare size={18} /> Messages
-            {techMsgCount > 0 && <span className="badge">{techMsgCount}</span>}
-          </button>
-        </nav>
-        
-        <div className="client-notifications" style={{ marginTop: 'auto', paddingTop: '2rem', fontSize: '0.85rem' }}>
-          <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', color: 'var(--text-muted)' }}><Bell size={14}/> Notifications</h4>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem', cursor: 'pointer' }}>
-            <input type="checkbox" checked={notifications.email} onChange={e => updateNotifications('email', e.target.checked)} style={{ accentColor: 'var(--primary)' }} />
-            Email Updates
-          </label>
-          {(() => {
-            const activeT = tickets.find((t) => t.id === selectedTicketId) || tickets[0] || null;
-            const smsState = getTicketSmsConsent(activeT, clientProfile);
-            return (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={smsState.authorized}
-                    onChange={() => setShowSmsConsentModal(true)}
-                    style={{ accentColor: 'var(--primary)' }}
-                  />
-                  <span>Text/SMS Updates</span>
-                </label>
-                <div className="text-xs" style={{ paddingLeft: '1.35rem', color: smsState.optedOut ? '#FCA5A5' : smsState.authorized ? '#34D399' : 'var(--text-muted)' }}>
-                  {smsState.optedOut
-                    ? 'Opted Out (STOP)'
-                    : smsState.authorized
-                      ? `Authorized (${smsState.phoneDisplay || smsState.phoneE164})`
-                      : 'Click to authorize SMS'}
+          <nav className="portal-nav">
+            <button type="button" title="Overview" className={`portal-nav-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
+              <span className="portal-nav-icon"><LayoutDashboardIcon /></span>
+              <span className="sidebar-nav-label">Overview</span>
+            </button>
+            <button type="button" title="Service Tickets" className={`portal-nav-btn ${activeTab === 'tickets' || activeTab === 'ticketDetail' ? 'active' : ''}`} onClick={() => { setActiveTab('tickets'); setSelectedTicketId(tickets[0]?.id || null); }}>
+              <span className="portal-nav-icon"><FileText size={18} /></span>
+              <span className="sidebar-nav-label">Service Tickets</span>
+            </button>
+            <button type="button" title="Info Requests" className={`portal-nav-btn ${activeTab === 'requests' || activeTab === 'requestDetail' ? 'active' : ''}`} onClick={() => setActiveTab('requests')}>
+              <span className="portal-nav-icon"><ClipboardList size={18} /></span>
+              <span className="sidebar-nav-label">Info Requests</span>
+              {pendingRequests > 0 && <span className="sidebar-badge-dot" />}
+              {pendingRequests > 0 && <span className="badge">{pendingRequests}</span>}
+            </button>
+            <button type="button" title="Intake Info" className={`portal-nav-btn ${activeTab === 'intake' ? 'active' : ''}`} onClick={() => setActiveTab('intake')}>
+              <span className="portal-nav-icon"><Smartphone size={18} /></span>
+              <span className="sidebar-nav-label">Intake Info</span>
+            </button>
+            <button type="button" title="My Profile & Devices" className={`portal-nav-btn ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
+              <span className="portal-nav-icon"><User size={18} /></span>
+              <span className="sidebar-nav-label">My Profile &amp; Devices</span>
+            </button>
+            <button type="button" title="Messages" className={`portal-nav-btn ${activeTab === 'messages' ? 'active' : ''}`} onClick={() => setActiveTab('messages')}>
+              <span className="portal-nav-icon"><MessageSquare size={18} /></span>
+              <span className="sidebar-nav-label">Messages</span>
+              {techMsgCount > 0 && <span className="sidebar-badge-dot" />}
+              {techMsgCount > 0 && <span className="badge">{techMsgCount}</span>}
+            </button>
+          </nav>
+
+          <div className="client-notifications sidebar-expand-only" style={{ marginTop: 'auto', paddingTop: '1.5rem', fontSize: '0.82rem' }}>
+            <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem', color: 'var(--text-muted)' }}><Bell size={14}/> Notifications</h4>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem', cursor: 'pointer' }}>
+              <input type="checkbox" checked={notifications.email} onChange={e => updateNotifications('email', e.target.checked)} style={{ accentColor: 'var(--primary)' }} />
+              Email Updates
+            </label>
+            {(() => {
+              const activeT = tickets.find((t) => t.id === selectedTicketId) || tickets[0] || null;
+              const smsState = getTicketSmsConsent(activeT, clientProfile);
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={smsState.authorized}
+                      onChange={() => setShowSmsConsentModal(true)}
+                      style={{ accentColor: 'var(--primary)' }}
+                    />
+                    <span>Text/SMS Updates</span>
+                  </label>
+                  <div className="text-xs" style={{ paddingLeft: '1.35rem', color: smsState.optedOut ? '#FCA5A5' : smsState.authorized ? '#34D399' : 'var(--text-muted)' }}>
+                    {smsState.optedOut
+                      ? 'Opted Out (STOP)'
+                      : smsState.authorized
+                        ? `Authorized (${smsState.phoneDisplay || smsState.phoneE164})`
+                        : 'Click to authorize SMS'}
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
-          {notifSaved && <p style={{ color: 'var(--primary)', fontSize: '0.75rem', marginTop: '0.5rem', fontWeight: 600 }}>✓ Preferences saved</p>}
+              );
+            })()}
+            {notifSaved && <p style={{ color: 'var(--primary)', fontSize: '0.75rem', marginTop: '0.45rem', fontWeight: 600 }}>✓ Preferences saved</p>}
+          </div>
         </div>
       </div>
 
@@ -1008,6 +1124,7 @@ export default function ClientDashboard() {
 
         {activeTab === 'overview' && (
           <div className="overview-tab animate-fade-in">
+            <span className="page-eyebrow">01 // Client Portal</span>
             <h2 className="portal-title">Welcome back, {firstName}</h2>
 
             {/* ── Estimate Alert Banner ── */}
@@ -1043,23 +1160,23 @@ export default function ClientDashboard() {
               </div>
             )}
 
-            <div className="dashboard-stats">
+            <div className="dashboard-stats overview-stats-compact">
               <div className="stat-card glass-panel">
-                <Clock className="stat-icon text-warning" size={24} />
+                <Clock className="stat-icon text-warning" size={17} />
                 <div className="stat-details">
                   <h4>Active Jobs</h4>
                   <span className="stat-number">{activeJobs}</span>
                 </div>
               </div>
               <div className="stat-card glass-panel">
-                <CheckCircle className="stat-icon text-success" size={24} />
+                <CheckCircle className="stat-icon text-success" size={17} />
                 <div className="stat-details">
                   <h4>Completed</h4>
                   <span className="stat-number">{completedJobs}</span>
                 </div>
               </div>
               <div className="stat-card glass-panel">
-                <ClipboardList className="stat-icon" size={24} style={{color:'var(--primary)'}} />
+                <ClipboardList className="stat-icon" size={17} style={{ color: 'var(--primary)' }} />
                 <div className="stat-details">
                   <h4>Info Requests</h4>
                   <span className="stat-number">{quotes.length}</span>
@@ -1067,12 +1184,37 @@ export default function ClientDashboard() {
               </div>
             </div>
 
+            {/* ── Scheduled Meetings & Consultations (Cards / List-Table / Calendar Toggle) ── */}
+            {tickets.length > 0 && (
+              <div style={{ marginTop: '1.5rem' }}>
+                <ClientMeetingsCard
+                  meetings={allScheduledMeetings}
+                  title="Scheduled Meetings & Consultations"
+                  showTicketBadge
+                  onOpenTicket={(tid) => {
+                    setSelectedTicketId(tid);
+                    setActiveTab('ticketDetail');
+                    setClientTicketTab('overview');
+                  }}
+                />
+              </div>
+            )}
+
             {/* ── Service Tickets ── */}
             {tickets.length > 0 && (
               <>
-                <h3 style={{ marginTop: '2rem', marginBottom: '1rem', fontSize: '1rem' }}>Service Tickets</h3>
+                <h3 style={{ marginTop: '1.75rem', marginBottom: '0.85rem', fontSize: '1rem' }}>Service Tickets</h3>
                 <div className="requests-list">
-                  {tickets.map((req) => (
+                  {tickets.map((req) => {
+                    const reqTotals = calculateInvoiceTotals(req.invoice_items || []);
+                    const hasEstimate = reqTotals.billableItems.length > 0 || Boolean(req.estimate_amount);
+                    const estDisplay = reqTotals.subtotal > 0
+                      ? `$${reqTotals.subtotal.toFixed(2)}`
+                      : req.estimate_amount
+                        ? `$${Number(req.estimate_amount).toFixed(2)}`
+                        : (reqTotals.hasHourly ? 'Hourly / TBD' : '');
+
+                    return (
                     <div key={req.id} className="request-card glass-panel" style={{cursor: 'pointer'}} onClick={() => { setSelectedTicketId(req.id); setActiveTab('ticketDetail'); }}>
                       <div className="request-header">
                         <span className="request-id">
@@ -1085,6 +1227,52 @@ export default function ClientDashboard() {
                         <p className="text-muted">{req.brand} {req.device_type ? `• ${req.device_type}` : ''}</p>
                         <p className="request-date">Submitted: {new Date(req.created_at).toLocaleDateString()}</p>
                       </div>
+
+                      {hasEstimate && (
+                        <div className="client-estimate-strip">
+                          <div className="client-estimate-strip-head">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <ReceiptText size={14} style={{ color: '#FB923C' }} />
+                              <strong className="text-xs" style={{ color: '#F8FAFC', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                Job Estimate &amp; Pricing
+                              </strong>
+                              <span className="dev-badge" style={{ fontSize: '0.66rem' }}>
+                                {req.invoice_status || 'Estimate'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="client-estimate-total">{estDisplay}</span>
+                              <button
+                                type="button"
+                                className="slog-mini-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedTicketId(req.id);
+                                  setActiveTab('ticketDetail');
+                                  setClientTicketTab('invoice');
+                                }}
+                              >
+                                Full Breakdown →
+                              </button>
+                            </div>
+                          </div>
+                          {reqTotals.billableItems.length > 0 && (
+                            <div className="client-estimate-lines">
+                              {reqTotals.billableItems.slice(0, 3).map((item, idx) => (
+                                <div key={idx} className="client-estimate-line-row">
+                                  <span>{item.qty || 1}× {item.description}</span>
+                                  <span className="monospace" style={{ color: '#CBD5E1' }}>{item.price || 'TBD'}</span>
+                                </div>
+                              ))}
+                              {reqTotals.billableItems.length > 3 && (
+                                <div className="text-xs text-muted">
+                                  +{reqTotals.billableItems.length - 3} more line item{reqTotals.billableItems.length - 3 > 1 ? 's' : ''}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {ticketRequiresAuthorization(req) && (
                         <div className="accept-quote-section">
@@ -1112,17 +1300,21 @@ export default function ClientDashboard() {
                       )}
 
                       {req.status === 'Completed' && req.summary && (
-                        <div className="summary-section" style={{ marginTop: '1rem' }}>
-                          <div className="summary-header">
-                            <FileCheck size={16} />
-                            <span>Service Log</span>
+                        <div className="summary-section" style={{ marginTop: '0.85rem' }}>
+                          <div className="flex justify-between items-center flex-wrap gap-2">
+                            <div className="summary-header" style={{ margin: 0 }}>
+                              <FileCheck size={15} />
+                              <span>Structured Service Log Available</span>
+                            </div>
+                            <span className="text-xs" style={{ color: '#60A5FA', fontWeight: 600 }}>
+                              Open ticket to view Cards &amp; Table →
+                            </span>
                           </div>
-                          <pre className="summary-text" style={{ maxHeight: '100px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{req.summary}</pre>
-                          <p className="text-sm text-muted" style={{ marginTop: '0.5rem' }}>Click to view full details</p>
                         </div>
                       )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </>
             )}
@@ -1130,9 +1322,12 @@ export default function ClientDashboard() {
             {/* ── Info Requests (Quotes) ── */}
             {quotes.length > 0 && (
               <>
-                <h3 style={{ marginTop: '2rem', marginBottom: '1rem', fontSize: '1rem' }}>Information Requests</h3>
+                <h3 style={{ marginTop: '1.75rem', marginBottom: '0.85rem', fontSize: '1rem' }}>Information Requests</h3>
                 <div className="requests-list">
-                  {quotes.map((q) => (
+                  {quotes.map((q) => {
+                    const isAudit = isCostSavingAuditRecord(q);
+                    const auditStats = isAudit ? extractAuditSummaryStats(q) : null;
+                    return (
                     <div key={q.id} className="request-card glass-panel" onClick={() => { setSelectedQuoteId(q.id); setActiveTab('requestDetail'); }} style={{cursor:'pointer'}}>
                       <div className="request-header">
                         <span className="request-id">
@@ -1145,24 +1340,41 @@ export default function ClientDashboard() {
                         <p className="text-muted">{q.description?.substring(0, 80)}{q.description?.length > 80 ? '…' : ''}</p>
                         <p className="request-date">Submitted: {new Date(q.created_at).toLocaleDateString()}</p>
                       </div>
+                      {isAudit && (auditStats.totalMonthly > 0 || auditStats.totalAnnualRecurring > 0) && (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          <span className="dev-badge emerald" style={{ fontSize: '0.72rem' }}>
+                            <TrendingUp size={12} /> Potential Savings: ~${Math.round(auditStats.totalMonthly).toLocaleString()}/mo · ${Math.round(auditStats.totalAnnualRecurring).toLocaleString()}/yr
+                          </span>
+                          <span className="text-xs" style={{ color: '#60A5FA', alignSelf: 'center', fontWeight: 600 }}>
+                            View Audit Report →
+                          </span>
+                        </div>
+                      )}
                       {q.tech_response && (
                         <div style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem', background: 'rgba(249, 115, 22,0.08)', borderRadius: '8px', fontSize: '0.85rem' }}>
                           <strong style={{ color: 'var(--primary)' }}>Tech Response:</strong> {q.tech_response.substring(0, 100)}{q.tech_response.length > 100 ? '…' : ''}
                         </div>
                       )}
                       {q.estimate_amount && (
-                        <div style={{ marginTop: '0.75rem', padding: '0.75rem 1rem', background: 'rgba(249, 115, 22,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>💰 Estimate: ${q.estimate_amount}</span>
-                          {!q.accepted_at && q.status !== 'Authorized' && (
-                            <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}>
-                              <ThumbsUp size={14} /> Review &amp; Authorize
-                            </button>
-                          )}
-                          {q.accepted_at && <span style={{ color: '#34D399', fontSize: '0.85rem' }}>✓ Authorized</span>}
+                        <div className="client-estimate-strip">
+                          <div className="client-estimate-strip-head">
+                            <div>
+                              <span className="text-xs text-muted block">Job Estimate</span>
+                              <span className="client-estimate-total">${Number(q.estimate_amount).toFixed(2)}</span>
+                            </div>
+                            {!q.accepted_at && q.status !== 'Authorized' ? (
+                              <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} style={{ fontSize: '0.8rem', padding: '0.45rem 0.9rem' }}>
+                                <ThumbsUp size={14} /> Review &amp; Authorize
+                              </button>
+                            ) : (
+                              <span className="dev-badge emerald" style={{ fontSize: '0.74rem' }}>✓ Authorized</span>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </>
             )}
@@ -1181,6 +1393,7 @@ export default function ClientDashboard() {
           const statusOpts = ['ALL', 'Pending', 'Needs Authorization', 'Authorized', 'In Progress', 'Completed'];
           return (
           <div className="overview-tab animate-fade-in">
+            <span className="page-eyebrow">02 // Service Tickets</span>
             <h2 className="portal-title" style={{ marginBottom: '1rem' }}>Service Tickets</h2>
             {tickets.length > 0 && (
               <div className="client-filter-bar">
@@ -1501,101 +1714,77 @@ export default function ClientDashboard() {
                       );
                     })()}
 
-                    {/* Scheduled Meetings & Consults */}
-                    <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
-                      <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
-                        <Calendar size={20} style={{ color: '#60A5FA' }} /> Scheduled Meetings &amp; Consultations
-                      </h3>
-                      {scheduledEvents.length === 0 ? (
-                        <p className="text-muted text-sm" style={{ margin: 0 }}>
-                          No consultations or meetings scheduled on this ticket yet.
-                        </p>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.9rem' }}>
-                          {scheduledEvents.map((ev) => {
-                            const m = ev.metadata || {};
-                            const resolvedDate = m.entryDate || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[0] : '');
-                            const resolvedTime = m.entryTime || (m.scheduledDateTime ? String(m.scheduledDateTime).split('T')[1]?.slice(0, 5) : '') || '09:00';
-                            const iv = buildMeetingInterval(resolvedDate, resolvedTime, m.durationMinutes || 60);
-                            const evTitle = deriveCardHeadline(ev) || m.meetingTitle || m.topic || `${ev.event_type} Session`;
-                            const whenText = formatEntryDateTime(resolvedDate, resolvedTime, m.dateTime, ev.created_at);
-                            const meetStatus = m.meetingStatus || 'Confirmed';
-                            const gcalUrl = iv.isValid
-                              ? buildGoogleCalendarUrl({
-                                  title: `${evTitle} (${meetStatus})`,
-                                  start: iv.start,
-                                  end: iv.end,
-                                  location: m.location || '',
-                                  description: m.notes || ev.note || '',
-                                  attendees: m.attendees || '',
-                                })
-                              : '';
-                            return (
-                              <div key={ev.id} className="client-meeting-card">
-                                <div className="flex justify-between items-center gap-2 mb-2">
-                                  <span className="dev-badge blue" style={{ fontSize: '0.7rem' }}>{ev.event_type}</span>
-                                  <span className={`dev-badge ${meetStatus === 'Confirmed' ? 'emerald' : meetStatus === 'Canceled' ? 'danger' : 'orange'}`} style={{ fontSize: '0.7rem' }}>
-                                    {meetStatus}
-                                  </span>
-                                </div>
-                                <div style={{ fontWeight: 700, fontSize: '1rem', color: '#F8FAFC' }}>{evTitle}</div>
-                                <div className="text-xs text-muted mt-1">
-                                  {whenText || 'Scheduled'}{m.durationMinutes ? ` · ${m.durationMinutes} mins` : ''}
-                                </div>
-                                {m.location && (
-                                  <div className="text-xs mt-1" style={{ color: '#94A3B8' }}>Location / Link: {m.location}</div>
-                                )}
-                                {m.notes && (
-                                  <div className="text-xs text-muted mt-2" style={{ whiteSpace: 'pre-wrap' }}>{m.notes}</div>
-                                )}
-                                {iv.isValid && (
-                                  <div className="flex gap-2 flex-wrap mt-3">
-                                    <a
-                                      href={gcalUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="button secondary small-btn"
-                                      style={{ textDecoration: 'none', fontSize: '0.75rem' }}
-                                    >
-                                      <ExternalLink size={12} /> Add to Google Calendar
-                                    </a>
-                                    <button
-                                      type="button"
-                                      className="button secondary small-btn"
-                                      style={{ fontSize: '0.75rem' }}
-                                      onClick={() =>
-                                        downloadMeetingIcs({
-                                          uid: `${String(ev.event_type).toLowerCase()}-${ev.id}@6thsensepersonal`,
-                                          title: evTitle,
-                                          start: iv.start,
-                                          end: iv.end,
-                                          location: m.location || '',
-                                          description: m.notes || ev.note || '',
-                                          attendees: m.attendees || '',
-                                          meetingStatus: meetStatus,
-                                        })
-                                      }
-                                    >
-                                      <Download size={12} /> Download .ics
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
+                    {/* Job Estimate & Cost Breakdown Summary */}
+                    {(totals.billableItems.length > 0 || ticket.estimate_amount) && (
+                      <div className="p-5 glass-panel" style={{ borderRadius: '12px', border: '1px solid rgba(249, 115, 22, 0.3)' }}>
+                        <div className="flex justify-between items-center flex-wrap gap-3 mb-3">
+                          <h3 className="flex items-center gap-2 text-base font-semibold m-0">
+                            <ReceiptText size={18} style={{ color: '#FB923C' }} /> Job Estimate &amp; Pricing Breakdown
+                          </h3>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="dev-badge orange" style={{ fontSize: '0.7rem' }}>
+                              {ticket.invoice_status || 'Estimate'}
+                            </span>
+                            <button
+                              type="button"
+                              className="button secondary small-btn"
+                              style={{ fontSize: '0.74rem', padding: '0.32rem 0.7rem' }}
+                              onClick={() => setClientTicketTab('invoice')}
+                            >
+                              Open Invoice &amp; Payments →
+                            </button>
+                          </div>
                         </div>
-                      )}
-                    </div>
-
-                    {/* Service Log Summary */}
-                    {ticket.summary && (
-                      <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
-                        <h3 className="flex items-center gap-2 mb-4 text-lg font-semibold">
-                          <FileCheck size={20} style={{ color: 'var(--primary)' }} /> Service Log Summary
-                        </h3>
-                        <pre className="summary-text">{ticket.summary}</pre>
+                        {totals.billableItems.length > 0 ? (
+                          <div className="dev-table-wrap">
+                            <table className="dev-spec-table">
+                              <thead>
+                                <tr>
+                                  <th>Item / Service</th>
+                                  <th style={{ textAlign: 'center', width: '70px' }}>Qty</th>
+                                  <th style={{ textAlign: 'right', width: '110px' }}>Price</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {totals.billableItems.map((item, idx) => (
+                                  <tr key={idx}>
+                                    <td>{item.description}</td>
+                                    <td style={{ textAlign: 'center' }}>{item.qty || 1}</td>
+                                    <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 700 }}>
+                                      {item.price || 'TBD'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <p className="text-sm m-0" style={{ color: '#F8FAFC' }}>
+                            Estimated Amount: <strong className="monospace" style={{ color: '#FB923C' }}>${Number(ticket.estimate_amount).toFixed(2)}</strong>
+                          </p>
+                        )}
                       </div>
                     )}
+
+                    {/* Cost Saving Audit Report Detail View (when applicable) */}
+                    {isCostSavingAuditRecord(ticket) && (
+                      <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                        <ClientAuditReportView record={ticket} />
+                      </div>
+                    )}
+
+                    {/* Scheduled Meetings & Consults (Cards / Table / Calendar) */}
+                    <ClientMeetingsCard
+                      meetings={scheduledEvents}
+                      title="Scheduled Meetings & Consultations"
+                    />
+
+                    {/* Structured Real-Time Service Log Summary (Cards / Table) */}
+                    <ClientServiceLogView
+                      ticket={ticket}
+                      events={ticketEvents}
+                      onPrintSummary={() => generateServiceSummaryPrint(ticket, ticketEvents, ticketFiles)}
+                    />
 
                     {/* Ticket Accounts & Credentials + Password Manager CSV Export */}
                     {Array.isArray(ticket.intake?.credentials) && ticket.intake.credentials.length > 0 && (
@@ -1657,55 +1846,117 @@ export default function ClientDashboard() {
                       </div>
                     )}
 
-                    {/* Ticket Files & SMS Attachments */}
-                    {ticketFiles.length > 0 && (
-                      <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
-                        <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
-                          <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
-                            <Paperclip size={20} style={{ color: '#C084FC' }} /> Ticket Files &amp; Attachments ({ticketFiles.length})
-                          </h3>
+                    {/* Ticket Files, Photos & Client Upload Section */}
+                    <div className="p-6 glass-panel" style={{ borderRadius: '12px' }}>
+                      <div className="flex justify-between items-center flex-wrap gap-2 mb-3">
+                        <h3 className="flex items-center gap-2 text-lg font-semibold m-0">
+                          <Paperclip size={20} style={{ color: '#C084FC' }} /> Documents, Photos &amp; Attachments ({ticketFiles.length})
+                        </h3>
+                        {ticketFiles.length > 0 && (
                           <button
                             type="button"
-                            className="button small-btn"
+                            className="button secondary small-btn"
                             disabled={downloadingAllZip}
                             onClick={() => handleDownloadAllTicketFilesZip(ticket, ticketFiles)}
                           >
-                            <Archive size={14} /> {downloadingAllZip ? 'Building ZIP...' : 'Download All Files (.zip)'}
+                            <Archive size={14} /> {downloadingAllZip ? 'Building ZIP...' : 'Download All (.zip)'}
                           </button>
+                        )}
+                      </div>
+
+                      {/* Upload Dropzone */}
+                      <div
+                        className={`client-upload-dropzone ${dragOverUpload ? 'dragging' : ''}`}
+                        onDragOver={(e) => { e.preventDefault(); setDragOverUpload(true); }}
+                        onDragLeave={() => setDragOverUpload(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragOverUpload(false);
+                          handleClientTicketFileUpload(e.dataTransfer.files, ticket.id);
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.86rem', color: '#F8FAFC' }}>
+                            Share documents or photos for this ticket
+                          </div>
+                          <div className="text-xs text-muted">
+                            Drag &amp; drop files here or choose images, PDFs, bills, or screenshots.
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <label
+                          className="button small-btn"
+                          style={{ cursor: uploadingTicketFile ? 'wait' : 'pointer', padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
+                        >
+                          <Upload size={14} />
+                          {uploadingTicketFile ? 'Uploading…' : 'Upload Document / Photo'}
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xls,.xlsx"
+                            style={{ display: 'none' }}
+                            disabled={uploadingTicketFile}
+                            onChange={(e) => {
+                              handleClientTicketFileUpload(e.target.files, ticket.id);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {uploadTicketNotice && (
+                        <div className="accepted-badge" style={{ marginTop: '0.75rem', padding: '0.55rem 0.85rem', fontSize: '0.8rem' }}>
+                          <CheckCircle size={15} /> {uploadTicketNotice}
+                        </div>
+                      )}
+
+                      {ticketFiles.length > 0 && (
+                        <div className="client-files-grid">
                           {ticketFiles.map((f) => {
                             const docTitle = formatDocumentTitle(f.file_name);
+                            const isImg = classifyFile(f.file_name, f.storage_path).kind === 'image';
                             return (
-                              <div key={f.id} className="dev-badge blue" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.75rem' }}>
-                                <a
-                                  href={f.storage_path}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}
-                                  title={`View ${docTitle}`}
-                                >
-                                  <Paperclip size={12} /> {docTitle}
-                                  {(f.source === 'sms_inbound' || String(f.file_name || '').startsWith('sms_')) && (
-                                    <span style={{ color: '#34D399', fontWeight: 700 }}>· SMS</span>
-                                  )}
-                                </a>
-                                <a
-                                  href={f.storage_path}
-                                  download={f.file_name}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  style={{ color: '#FB923C', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
-                                  title={`Download ${f.file_name}`}
-                                >
-                                  <Download size={12} />
-                                </a>
+                              <div key={f.id} className="client-file-card">
+                                {isImg ? (
+                                  <a href={f.storage_path} target="_blank" rel="noreferrer">
+                                    <img src={f.storage_path} alt={docTitle} className="client-file-thumb" />
+                                  </a>
+                                ) : (
+                                  <div className="client-file-icon-box">
+                                    <FileText size={26} />
+                                  </div>
+                                )}
+                                <div className="client-file-card-meta">
+                                  <span className="client-file-card-name" title={docTitle}>
+                                    {docTitle}
+                                  </span>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <a
+                                      href={f.storage_path}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-xs"
+                                      style={{ color: '#60A5FA', fontWeight: 600 }}
+                                    >
+                                      View ↗
+                                    </a>
+                                    <a
+                                      href={f.storage_path}
+                                      download={f.file_name}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-xs"
+                                      style={{ color: '#FB923C', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                                    >
+                                      <Download size={11} /> Save
+                                    </a>
+                                  </div>
+                                </div>
                               </div>
                             );
                           })}
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -2048,25 +2299,58 @@ export default function ClientDashboard() {
                           </div>
                           <div className="message-text">{msg.text}</div>
                           {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
-                            <div className="flex flex-wrap gap-2 mt-2">
-                              {msg.attachments.map((att, aIdx) => (
-                                <a
-                                  key={`${att.url || att.fileName}-${aIdx}`}
-                                  href={att.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="dev-badge blue"
-                                  style={{ textDecoration: 'none', fontSize: '0.7rem' }}
-                                >
-                                  <Paperclip size={11} /> {att.fileName || 'Attachment'}
-                                </a>
-                              ))}
+                            <div className="flex flex-col gap-2 mt-2">
+                              {msg.attachments.map((att, aIdx) => {
+                                const isImg = classifyFile(att.fileName, att.url).kind === 'image';
+                                return isImg && att.url ? (
+                                  <a key={`${att.url || att.fileName}-${aIdx}`} href={att.url} target="_blank" rel="noreferrer">
+                                    <img src={att.url} alt={att.fileName || 'Photo'} className="client-chat-img-thumb" />
+                                  </a>
+                                ) : (
+                                  <a
+                                    key={`${att.url || att.fileName}-${aIdx}`}
+                                    href={att.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="dev-badge blue"
+                                    style={{ textDecoration: 'none', fontSize: '0.7rem', alignSelf: 'flex-start' }}
+                                  >
+                                    <Paperclip size={11} /> {att.fileName || 'Attachment'}
+                                  </a>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
                       ))}
                     </div>
-                    <form onSubmit={sendMessage} className="message-input-area" style={{ marginTop: '1rem' }}>
+                    {pendingChatFiles.length > 0 && (
+                      <div className="client-chat-pending-files" style={{ borderRadius: '8px 8px 0 0', marginTop: '0.75rem' }}>
+                        {pendingChatFiles.map((file, idx) => (
+                          <span key={`${file.name}-${idx}`} className="slog-attachment-chip">
+                            {file.type.startsWith('image/') ? <ImageIcon size={11} /> : <Paperclip size={11} />}
+                            <span>{file.name}</span>
+                            <button type="button" className="slog-attachment-remove" onClick={() => removePendingChatFile(idx)} aria-label="Remove attachment">
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <form onSubmit={sendMessage} className="message-input-area" style={{ marginTop: pendingChatFiles.length > 0 ? 0 : '1rem' }}>
+                      <label className="client-chat-attach-btn" title="Attach document or photo">
+                        <Paperclip size={17} />
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xls,.xlsx"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            handleStageChatFiles(e.target.files);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                       <input
                         type="text"
                         className="form-input chat-input"
@@ -2074,7 +2358,7 @@ export default function ClientDashboard() {
                         value={newMessage}
                         onChange={(e) => setNewMessage(e.target.value)}
                       />
-                      <button type="submit" className="button square-btn" disabled={!newMessage.trim()}>
+                      <button type="submit" className="button square-btn" disabled={sendingChat || (!newMessage.trim() && pendingChatFiles.length === 0)}>
                         <MessageSquare size={18} />
                       </button>
                     </form>
@@ -2088,6 +2372,7 @@ export default function ClientDashboard() {
         {/* ── Info Requests Tab ── */}
         {activeTab === 'requests' && (
           <div className="overview-tab animate-fade-in">
+            <span className="page-eyebrow">03 // Quotes &amp; Questions</span>
             <h2 className="portal-title">Information Requests</h2>
             {quotes.length === 0 ? (
               <p className="text-muted">No information requests found for this email.</p>
@@ -2116,8 +2401,8 @@ export default function ClientDashboard() {
                       <div style={{ padding: '0.75rem 1rem', background: 'rgba(249, 115, 22,0.1)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
                         <span style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '1.05rem' }}>💰 Estimate: ${q.estimate_amount}</span>
                         {!q.accepted_at && q.status !== 'Authorized' && (
-                          <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} disabled={acceptingQuote === q.id} style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}>
-                            <ThumbsUp size={14} /> {acceptingQuote === q.id ? '...' : 'Authorize'}
+                          <button className="button small-btn accept-btn" onClick={(e) => { e.stopPropagation(); handleAcceptQuote(q.id); }} style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}>
+                            <ThumbsUp size={14} /> Authorize
                           </button>
                         )}
                         {q.accepted_at && <span style={{ color: '#34D399', fontSize: '0.85rem' }}>✓ Authorized</span>}
@@ -2156,6 +2441,11 @@ export default function ClientDashboard() {
                     {q.status}
                   </span>
                 </div>
+
+                {/* Cost Saving Audit Report Detail View (Cards & Tables) */}
+                {isCostSavingAuditRecord(q) && (
+                  <ClientAuditReportView record={q} isQuote />
+                )}
 
                 {/* Device & Line Details */}
                 <div style={{ marginBottom: '1.5rem' }}>
@@ -2331,6 +2621,7 @@ export default function ClientDashboard() {
           <div className="intake-tab glass-panel animate-fade-in" style={{ padding: '2rem' }}>
             <div className="flex justify-between items-center mb-6" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
+                <span className="page-eyebrow">04 // Account &amp; Inventory</span>
                 <h2 className="portal-title" style={{ marginBottom: '0.25rem' }}>My Profile &amp; Saved Devices</h2>
                 <p className="text-muted text-sm" style={{ margin: 0 }}>
                   Your contact details, saved devices &amp; lines, and account credentials.
@@ -2625,17 +2916,41 @@ export default function ClientDashboard() {
                           </div>
                         ) : (
                           <div key={ai} className="dev-spec-grid" style={{ marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: '1px dashed rgba(200, 194, 184, 0.12)' }}>
-                            <input
-                              type="text"
-                              className="form-input text-xs"
-                              placeholder="App / Site (e.g. Gmail, Verizon)"
-                              value={acc.appSite || ''}
-                              onChange={e => {
-                                const next = [...profileForm.accounts];
-                                next[ai] = { ...next[ai], appSite: e.target.value };
-                                setProfileForm({ ...profileForm, accounts: next });
-                              }}
-                            />
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                              <input
+                                type="text"
+                                className="form-input text-xs"
+                                list={`profile-acct-suggest-${ai}`}
+                                placeholder="App / Site (e.g. Xfinity Mobile, Gmail)"
+                                value={acc.appSite || ''}
+                                onChange={e => {
+                                  const next = [...profileForm.accounts];
+                                  next[ai] = { ...next[ai], appSite: e.target.value };
+                                  setProfileForm({ ...profileForm, accounts: next });
+                                }}
+                              />
+                              <datalist id={`profile-acct-suggest-${ai}`}>
+                                {ACCOUNT_NAME_SUGGESTIONS.map((name) => (
+                                  <option key={name} value={name} />
+                                ))}
+                              </datalist>
+                              <div className="quick-pick-chips">
+                                {ACCOUNT_NAME_SUGGESTIONS.slice(0, 5).map((name) => (
+                                  <button
+                                    key={name}
+                                    type="button"
+                                    className={`quick-pick-chip${acc.appSite === name ? ' active' : ''}`}
+                                    onClick={() => {
+                                      const next = [...profileForm.accounts];
+                                      next[ai] = { ...next[ai], appSite: name };
+                                      setProfileForm({ ...profileForm, accounts: next });
+                                    }}
+                                  >
+                                    {name}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
                             <input
                               type="text"
                               className="form-input text-xs"
@@ -2736,26 +3051,61 @@ export default function ClientDashboard() {
                   </div>
                   <div className="message-text">{msg.text}</div>
                   {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {msg.attachments.map((att, aIdx) => (
-                        <a
-                          key={`${att.url || att.fileName}-${aIdx}`}
-                          href={att.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="dev-badge blue"
-                          style={{ textDecoration: 'none', fontSize: '0.7rem' }}
-                        >
-                          <Paperclip size={11} /> {att.fileName || 'Attachment'}
-                        </a>
-                      ))}
+                    <div className="flex flex-col gap-2 mt-2">
+                      {msg.attachments.map((att, aIdx) => {
+                        const isImg = classifyFile(att.fileName, att.url).kind === 'image';
+                        return isImg && att.url ? (
+                          <a key={`${att.url || att.fileName}-${aIdx}`} href={att.url} target="_blank" rel="noreferrer">
+                            <img src={att.url} alt={att.fileName || 'Photo'} className="client-chat-img-thumb" />
+                          </a>
+                        ) : (
+                          <a
+                            key={`${att.url || att.fileName}-${aIdx}`}
+                            href={att.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="dev-badge blue"
+                            style={{ textDecoration: 'none', fontSize: '0.7rem', alignSelf: 'flex-start' }}
+                          >
+                            <Paperclip size={11} /> {att.fileName || 'Attachment'}
+                          </a>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
               ))}
             </div>
 
+            {pendingChatFiles.length > 0 && (
+              <div className="client-chat-pending-files">
+                {pendingChatFiles.map((file, idx) => (
+                  <span key={`${file.name}-${idx}`} className="slog-attachment-chip">
+                    {file.type.startsWith('image/') ? <ImageIcon size={11} /> : <Paperclip size={11} />}
+                    <span>{file.name}</span>
+                    <button type="button" className="slog-attachment-remove" onClick={() => removePendingChatFile(idx)} aria-label="Remove attachment">
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <form onSubmit={sendMessage} className="message-input-area">
+              <label className="client-chat-attach-btn" title="Attach document or photo" style={{ opacity: selectedTicketId ? 1 : 0.45, pointerEvents: selectedTicketId ? 'auto' : 'none' }}>
+                <Paperclip size={17} />
+                <input
+                  type="file"
+                  multiple
+                  disabled={!selectedTicketId}
+                  accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xls,.xlsx"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    handleStageChatFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
               <input
                 type="text"
                 className="form-input chat-input"
@@ -2764,7 +3114,7 @@ export default function ClientDashboard() {
                 disabled={!selectedTicketId}
                 onChange={(e) => setNewMessage(e.target.value)}
               />
-              <button type="submit" className="button square-btn" disabled={!selectedTicketId}>
+              <button type="submit" className="button square-btn" disabled={!selectedTicketId || sendingChat || (!newMessage.trim() && pendingChatFiles.length === 0)}>
                 <MessageSquare size={18} />
               </button>
             </form>

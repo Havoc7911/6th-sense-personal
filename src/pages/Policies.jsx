@@ -6,7 +6,7 @@ export default function Policies() {
   return (
     <div className="page-container animate-fade-in policies-page">
       <div className="policies-header">
-        <span className="policies-eyebrow">Community Standards &amp; Eligibility</span>
+        <span className="policies-eyebrow">01 // Transparency &amp; Terms</span>
         <h1 className="section-title" style={{ marginBottom: '0.75rem' }}>
           Client Support &amp; Guidelines
         </h1>
@@ -20,7 +20,8 @@ export default function Policies() {
         <div className="policies-col">
           <div className="glass-panel policy-card policy-card-amber">
             <h2 className="policy-heading policy-heading-amber">
-              <HeartHandshake size={22} /> Community Support &amp; Financial Flexibility
+              <span className="orb-medallion orb-orange orb-sm"><HeartHandshake size={16} /></span>
+              Community Support &amp; Financial Flexibility
             </h2>
             <p className="policy-copy">
               I understand that financial situations vary. While the prices listed are standard, I am committed to supporting my neighbors in Confluence.
@@ -35,7 +36,8 @@ export default function Policies() {
 
           <div className="glass-panel policy-card">
             <h2 className="policy-heading policy-heading-blue">
-              <ShieldAlert size={22} /> Service Requirements
+              <span className="orb-medallion orb-cyan orb-sm"><ShieldAlert size={16} /></span>
+              Service Requirements
             </h2>
             <ul className="policy-list">
               <li>
@@ -58,7 +60,8 @@ export default function Policies() {
         <div className="policies-col">
           <div className="glass-panel policy-card policy-card-red">
             <h2 className="policy-heading policy-heading-red">
-              <AlertCircle size={22} /> Excluded Services
+              <span className="orb-medallion orb-danger orb-sm"><AlertCircle size={16} /></span>
+              Excluded Services
             </h2>
             <ul className="policy-list">
               <li>

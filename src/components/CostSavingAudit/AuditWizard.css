@@ -8,12 +8,16 @@
 
 .audit-wizard-card {
   position: relative;
-  background: linear-gradient(165deg, #172030 0%, #121926 55%, #0E1420 100%);
+  background: linear-gradient(155deg, rgba(8, 12, 22, 0.60) 0%, rgba(5, 8, 16, 0.48) 55%, rgba(3, 5, 11, 0.62) 100%);
+  backdrop-filter: blur(9px) saturate(125%);
+  -webkit-backdrop-filter: blur(9px) saturate(125%);
   border: 1px solid rgba(226, 232, 240, 0.22);
   border-top: 3px solid var(--warm-amber);
   border-radius: 16px;
   padding: 2rem 2.25rem;
-  box-shadow: var(--shadow-satin);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    var(--shadow-satin);
   overflow: hidden;
 }
 
@@ -124,8 +128,11 @@
   display: inline-flex;
   align-items: center;
   gap: 1.25rem;
-  background: var(--studio-inset);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(226, 232, 240, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   padding: 0.5rem 1rem;
 }
@@ -178,8 +185,11 @@
   flex-direction: column;
   justify-content: space-between;
   text-align: left;
-  background: var(--studio-inset);
-  border: 1px solid rgba(226, 232, 240, 0.22);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   padding: 1.15rem 1.25rem;
   border-radius: 12px;
   color: var(--crisp-frost);
@@ -243,8 +253,11 @@
   align-items: center;
   gap: 6px;
   padding: 0.55rem 1.05rem;
-  background: var(--studio-inset);
-  border: 1px solid rgba(200, 194, 184, 0.2);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   border-radius: 30px;
   color: var(--soft-frost);
   font-size: 0.85rem;
@@ -283,13 +296,17 @@
 }
 
 .savings-hero-card {
-  background: linear-gradient(165deg, #172030 0%, #121926 55%, #0E1420 100%);
-  border: 1px solid rgba(200, 194, 184, 0.2);
+  background: linear-gradient(155deg, rgba(8, 12, 22, 0.60) 0%, rgba(5, 8, 16, 0.48) 55%, rgba(3, 5, 11, 0.62) 100%);
+  backdrop-filter: blur(9px) saturate(125%);
+  -webkit-backdrop-filter: blur(9px) saturate(125%);
+  border: 1px solid rgba(226, 232, 240, 0.22);
   border-top: 3px solid var(--warm-amber);
   border-radius: 16px;
   padding: 2rem 2.25rem;
   text-align: center;
-  box-shadow: var(--shadow-satin);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    var(--shadow-satin);
   position: relative;
   overflow: hidden;
 }
@@ -350,8 +367,11 @@
 }
 
 .category-savings-card {
-  background: var(--studio-inset);
-  border: 1px solid rgba(226, 232, 240, 0.2);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   padding: 1.25rem 1.5rem;
   margin-bottom: 0.85rem;
@@ -400,17 +420,26 @@
 
 /* ── Lead Capture Card ── */
 .lead-capture-card {
-  background: linear-gradient(165deg, #172030 0%, #121926 55%, #0E1420 100%);
-  border: 1px solid rgba(200, 194, 184, 0.2);
+  background: linear-gradient(155deg, rgba(8, 12, 22, 0.60) 0%, rgba(5, 8, 16, 0.48) 55%, rgba(3, 5, 11, 0.62) 100%);
+  backdrop-filter: blur(9px) saturate(125%);
+  -webkit-backdrop-filter: blur(9px) saturate(125%);
+  border: 1px solid rgba(226, 232, 240, 0.22);
   border-radius: 16px;
   padding: 2rem;
-  box-shadow: var(--shadow-satin);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    var(--shadow-satin);
 }
 
 /* ── Embedded Scheduler Container ── */
 .embedded-scheduler-panel {
-  background: linear-gradient(165deg, #172030 0%, #121926 55%, #0E1420 100%);
-  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: linear-gradient(155deg, rgba(8, 12, 22, 0.60) 0%, rgba(5, 8, 16, 0.48) 55%, rgba(3, 5, 11, 0.62) 100%);
+  backdrop-filter: blur(9px) saturate(125%);
+  -webkit-backdrop-filter: blur(9px) saturate(125%);
+  border: 1px solid rgba(52, 211, 153, 0.30);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    var(--shadow-satin);
   border-radius: 16px;
   padding: 1.75rem;
   margin-top: 2rem;
@@ -433,8 +462,11 @@
 }
 
 .bucket-stat-box {
-  background: var(--studio-inset);
-  border: 1px solid rgba(226, 232, 240, 0.22);
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   padding: 1.15rem 1.35rem;
 }
@@ -491,8 +523,11 @@
 }
 
 .referral-unlocked-card {
-  background: linear-gradient(165deg, rgba(16, 185, 129, 0.08) 0%, var(--studio-inset) 65%);
-  border: 1px solid rgba(52, 211, 153, 0.34);
+  background: linear-gradient(165deg, rgba(16, 185, 129, 0.12) 0%, rgba(15, 23, 42, 0.42) 65%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   padding: 1.15rem 1.25rem;
   display: flex;

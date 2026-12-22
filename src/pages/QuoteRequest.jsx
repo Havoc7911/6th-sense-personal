@@ -23,6 +23,7 @@ import {
   formatObjectivesSummaryText,
 } from '../lib/consultingSchema';
 import {
+  LANDLINE_PROVIDER_OPTIONS,
   createInitialDeviceLine,
   normalizeDeviceLine,
   extractChildList,
@@ -289,13 +290,20 @@ export default function QuoteRequest() {
   return (
     <div className="quote-page page-container animate-fade-in">
       <div className="quote-header">
+        <span className="page-eyebrow">01 // Information &amp; Estimates</span>
         <h2 className="form-title">Request Information</h2>
         <p className="form-subtitle">
           Choose what you need below and we&apos;ll show only the relevant fields.
         </p>
       </div>
 
-      <div className="quote-form-container glass-panel">
+      <div
+        className="quote-form-container glass-panel"
+        style={{
+          maxWidth: formData.requestType === 'status_update' && lookupResult ? '960px' : undefined,
+          transition: 'max-width 0.28s ease',
+        }}
+      >
         <div className="segmented-tabs" role="tablist" aria-label="Request mode">
           {[
             { id: 'price_quote', label: 'Custom Quote' },
@@ -499,7 +507,31 @@ export default function QuoteRequest() {
           {formData.service === 'landline-to-mobile' && (
             <div className="form-group animate-fade-in">
               <label className="form-label">Current Landline Provider</label>
-              <input type="text" className="form-input" placeholder="e.g. Frontier, Xfinity" value={formData.landlineProvider} onChange={e => set('landlineProvider', e.target.value)} />
+              <input
+                type="text"
+                className="form-input"
+                list="landline-provider-options"
+                placeholder="e.g. Xfinity, Frontier, Armstrong"
+                value={formData.landlineProvider}
+                onChange={e => set('landlineProvider', e.target.value)}
+              />
+              <datalist id="landline-provider-options">
+                {LANDLINE_PROVIDER_OPTIONS.map(p => (
+                  <option key={p} value={p} />
+                ))}
+              </datalist>
+              <div className="quick-pick-chips">
+                {LANDLINE_PROVIDER_OPTIONS.slice(0, 6).map(p => (
+                  <button
+                    key={p}
+                    type="button"
+                    className={`quick-pick-chip${formData.landlineProvider === p ? ' active' : ''}`}
+                    onClick={() => set('landlineProvider', p)}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -542,18 +574,18 @@ export default function QuoteRequest() {
           {showUnlockQuestion && (
             <div className="form-group animate-fade-in">
               <label className="form-label">Is your device eligible for carrier unlock?</label>
-              <div className="radio-group">
+              <div className="pill-radio-group" role="radiogroup" aria-label="Unlock eligibility">
                 {['yes', 'no', 'unsure'].map(v => (
-                  <label key={v} className="radio-option">
-                    <input
-                      type="radio"
-                      name="eligibleForUnlock"
-                      value={v}
-                      checked={formData.eligibleForUnlock === v}
-                      onChange={e => set('eligibleForUnlock', e.target.value)}
-                    />
-                    <span className="capitalize">{v === 'unsure' ? "I'm not sure" : v.charAt(0).toUpperCase() + v.slice(1)}</span>
-                  </label>
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={formData.eligibleForUnlock === v}
+                    className={`pill-radio-btn${formData.eligibleForUnlock === v ? ' active' : ''}`}
+                    onClick={() => set('eligibleForUnlock', v)}
+                  >
+                    {v === 'unsure' ? "I'm not sure" : v.charAt(0).toUpperCase() + v.slice(1)}
+                  </button>
                 ))}
               </div>
               <p className="helper-text mt-2" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5' }}>
@@ -567,12 +599,22 @@ export default function QuoteRequest() {
               {/* ─── Priority ─── */}
               <div className="form-group">
                 <label className="form-label">Priority Level</label>
-                <div className="radio-group">
-                  {['Low', 'Normal', 'High', 'Urgent'].map(p => (
-                    <label key={p} className="radio-option">
-                      <input type="radio" name="priority" value={p} checked={formData.priority === p} onChange={e => set('priority', e.target.value)} />
-                      <span>{p}</span>
-                    </label>
+                <div className="pill-radio-group" role="radiogroup" aria-label="Priority level">
+                  {[
+                    { value: 'Low', label: 'Low / No Rush' },
+                    { value: 'Normal', label: 'Normal' },
+                    { value: 'High', label: 'High / Urgent' },
+                  ].map(p => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={formData.priority === p.value || (p.value === 'High' && formData.priority === 'Urgent')}
+                      className={`pill-radio-btn${formData.priority === p.value || (p.value === 'High' && formData.priority === 'Urgent') ? ' active' : ''}`}
+                      onClick={() => set('priority', p.value)}
+                    >
+                      {p.label}
+                    </button>
                   ))}
                 </div>
               </div>
@@ -643,6 +685,40 @@ export default function QuoteRequest() {
             <label className="form-label">
               {formData.requestType === 'general_info' ? 'Your Question *' : 'Detailed Request / Issue Description'}
             </label>
+            <div className="quick-pick-chips" style={{ marginBottom: '0.55rem' }}>
+              {(formData.requestType === 'general_info'
+                ? [
+                    'Cost & turnaround estimate',
+                    'Is my phone eligible to switch carriers?',
+                    'Lower my monthly mobile/internet bill',
+                    'Recommend a new phone or laptop',
+                    'Do you offer in-home visits?',
+                  ]
+                : [
+                    'Need a quote for device setup',
+                    'Help switching phone carriers',
+                    'Slow computer / Wi-Fi issue',
+                    'Lower my monthly bills',
+                    'Transfer data to a new device',
+                  ]
+              ).map((chip) => {
+                const isIncluded = (formData.description || '').includes(chip);
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    className={`quick-pick-chip${isIncluded ? ' active' : ''}`}
+                    onClick={() => {
+                      if (isIncluded) return;
+                      const current = (formData.description || '').trim();
+                      set('description', current ? `${current}\n• ${chip}` : `• ${chip}`);
+                    }}
+                  >
+                    {isIncluded ? '✓ ' : '+ '}{chip}
+                  </button>
+                );
+              })}
+            </div>
             <textarea
               className="form-input quote-textarea"
               rows="4"

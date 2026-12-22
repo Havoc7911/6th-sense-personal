@@ -55,7 +55,7 @@ export default function ResetPassword() {
       className="page-container animate-fade-in"
       style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '78vh' }}
     >
-      <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem' }}>
+      <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem', borderTop: '3px solid var(--warm-amber)' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <img
             src="/logo.png"
@@ -66,14 +66,17 @@ export default function ResetPassword() {
               objectFit: 'contain',
               background: 'transparent',
               border: 'none',
-              marginBottom: '1rem',
+              marginBottom: '0.85rem',
             }}
           />
+          <div>
+            <span className="page-eyebrow">01 // Account Recovery</span>
+          </div>
           <h1 className="section-title" style={{ fontSize: '1.5rem', marginBottom: '0.4rem' }}>
             Set New Password
           </h1>
           <p className="text-muted" style={{ fontSize: '0.9rem' }}>
-            Secure your technician account
+            6th Sense Personal · Tech Support &amp; Consulting
           </p>
         </div>
 

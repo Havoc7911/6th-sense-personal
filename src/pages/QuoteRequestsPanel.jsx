@@ -18,6 +18,7 @@ import { serviceCategories } from '../lib/services';
 import DeviceLineDisplay from '../components/DeviceLineDisplay';
 import DeviceLineEditor from '../components/DeviceLineEditor';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
+import ClientAuditReportView, { extractAuditSummaryStats } from '../components/ClientAuditReportView';
 import {
   normalizeDeviceLine,
   extractChildList,
@@ -103,7 +104,27 @@ function StatusGroup({ title, quotes, onSelect, defaultOpen = false, accent }) {
                       <span className="text-xs text-muted">{q.email}</span>
                     </div>
                   </td>
-                  <td>{q.service ? formatJobType(q.service) : <span className="text-muted">—</span>}</td>
+                  <td>
+                    {(() => {
+                      const isAuditQuote =
+                        q.service === 'cost-saving-audit' ||
+                        Boolean(q.intake?.auditAnswers || q.intake?.breakdown);
+                      const stats = isAuditQuote ? extractAuditSummaryStats(q) : null;
+                      return (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{q.service ? formatJobType(q.service) : <span className="text-muted">—</span>}</span>
+                          {stats && stats.totalAnnualRecurring > 0 && (
+                            <span
+                              className="dev-badge emerald"
+                              style={{ fontSize: '0.68rem', padding: '1px 6px', whiteSpace: 'nowrap' }}
+                            >
+                              ~${Math.round(stats.totalAnnualRecurring).toLocaleString()}/yr
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td>
                     <span className={`priority-badge ${(q.priority || 'normal').toLowerCase()}`}>
                       {q.priority || 'Normal'}
@@ -741,6 +762,18 @@ export default function QuoteRequestsPanel() {
                 );
               })()}
 
+              {(() => {
+                const isAuditQuote =
+                  selectedQuote.service === 'cost-saving-audit' ||
+                  Boolean(selectedQuote.intake?.auditAnswers || selectedQuote.intake?.breakdown);
+                if (!isAuditQuote) return null;
+                return (
+                  <div className="detail-panel glass-panel">
+                    <ClientAuditReportView record={selectedQuote} isQuote forceUnlocked />
+                  </div>
+                );
+              })()}
+
               <div className="detail-panel glass-panel description-panel">
                 <div className="flex justify-between items-center mb-4">
                   <h3><ClipboardList size={18} className="panel-icon" /> Request Description</h3>
@@ -782,6 +815,22 @@ export default function QuoteRequestsPanel() {
                 <div className="action-card glass-panel">
                   <h4><MessageSquare size={16} /> Send Reply</h4>
                   <form onSubmit={handleReply} className="mt-3">
+                    <div className="quick-pick-chips" style={{ marginBottom: '0.5rem' }}>
+                      {[
+                        'Estimate sent — ready when you are!',
+                        "Let's schedule a quick call to go over this.",
+                        'Please share your current carrier & monthly bill.',
+                      ].map((reply) => (
+                        <button
+                          key={reply}
+                          type="button"
+                          className="quick-pick-chip"
+                          onClick={() => setTechResponse(reply)}
+                        >
+                          {reply}
+                        </button>
+                      ))}
+                    </div>
                     <textarea
                       className="form-input text-sm mb-2"
                       rows="3"
@@ -799,6 +848,18 @@ export default function QuoteRequestsPanel() {
                 <div className="action-card glass-panel">
                   <h4><DollarSign size={16} /> Set Estimate</h4>
                   <form onSubmit={handleSetEstimate} className="mt-3">
+                    <div className="quick-pick-chips" style={{ marginBottom: '0.5rem' }}>
+                      {['25', '35', '50', '75', '100', '150'].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          className={`quick-pick-chip${String(estimateAmount) === amt ? ' active' : ''}`}
+                          onClick={() => setEstimateAmount(amt)}
+                        >
+                          ${amt}
+                        </button>
+                      ))}
+                    </div>
                     <div className="flex gap-2 mb-2">
                       <span className="currency-prefix">$</span>
                       <input

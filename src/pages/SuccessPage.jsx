@@ -4,87 +4,7 @@ import { CheckCircle, Home, Copy, Search, UserPlus, ArrowRight } from 'lucide-re
 import { lookupByCode } from '../api/data';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatJobType } from '../lib/formatJobType';
-
-/* ── Shared detailed lookup result card ── */
-function LookupResultCard({ lookupResult }) {
-  const d = lookupResult.data;
-  const isTicket = lookupResult.type === 'ticket';
-  return (
-    <div className="animate-fade-in" style={{
-      background: 'var(--warm-stone-soft)',
-      border: '1px solid rgba(200, 194, 184, 0.16)',
-      borderRadius: '12px',
-      padding: '1.25rem',
-      marginTop: '1rem',
-      textAlign: 'left',
-    }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-        <span style={{ fontWeight: 700, color: 'var(--status-emerald-ink)', fontFamily: 'var(--font-mono)', fontSize: '1.1rem' }}>{d.ticket_code}</span>
-        <span className={`status-badge ${(d.status || 'pending').toLowerCase().replace(/ /g, '-')}`}>{d.status}</span>
-      </div>
-
-      {/* Info Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem 1rem', fontSize: '0.85rem' }}>
-        <div><span className="text-muted">Type:</span> {isTicket ? 'Service Ticket' : 'Info Request'}</div>
-        <div><span className="text-muted">Name:</span> {d.name}</div>
-        {(d.service || d.job_type) && <div><span className="text-muted">Service:</span> {formatJobType(d.service || d.job_type)}</div>}
-        <div><span className="text-muted">Submitted:</span> {new Date(d.created_at).toLocaleDateString()}</div>
-        {d.device_type && <div><span className="text-muted">Device:</span> {d.device_type}</div>}
-        {d.brand && <div><span className="text-muted">Brand/Model:</span> {d.brand}</div>}
-        {d.os && <div><span className="text-muted">OS:</span> {d.os}</div>}
-        {d.provider && <div><span className="text-muted">Provider:</span> {d.provider}</div>}
-        {d.priority && <div><span className="text-muted">Priority:</span> <span className={`priority-badge ${(d.priority || 'normal').toLowerCase()}`}>{d.priority}</span></div>}
-        {d.preferred_contact && <div><span className="text-muted">Preferred Contact:</span> {d.preferred_contact}</div>}
-        {d.imei && <div><span className="text-muted">IMEI:</span> {d.imei}</div>}
-        {d.iccid && <div><span className="text-muted">ICCID:</span> {d.iccid}</div>}
-        {d.snap_medicaid && <div><span className="text-muted">SNAP/Medicaid:</span> {d.snap_medicaid}</div>}
-        {d.hardship_financing && <div><span className="text-muted">Hardship:</span> Requested</div>}
-        {d.eligible_for_unlock != null && <div><span className="text-muted">Unlock Eligible:</span> {d.eligible_for_unlock ? 'Yes' : 'No'}</div>}
-        {d.estimate_amount && <div><span className="text-muted">Estimate:</span> <strong style={{color:'#10b981'}}>${d.estimate_amount}</strong></div>}
-        {d.accepted_at && <div><span className="text-muted">Authorized:</span> {new Date(d.accepted_at).toLocaleDateString()}</div>}
-      </div>
-
-      {/* Description (for info requests) */}
-      {d.description && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--surface-white)', border: '1px solid rgba(200, 194, 184, 0.14)', borderRadius: '8px', fontSize: '0.85rem' }}>
-          <strong className="text-muted" style={{ display: 'block', marginBottom: '0.25rem' }}>Description:</strong>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{d.description}</p>
-        </div>
-      )}
-
-      {/* Notes (for tickets) */}
-      {d.notes && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--surface-white)', border: '1px solid rgba(200, 194, 184, 0.14)', borderRadius: '8px', fontSize: '0.85rem' }}>
-          <strong className="text-muted" style={{ display: 'block', marginBottom: '0.25rem' }}>Notes:</strong>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{d.notes}</p>
-        </div>
-      )}
-
-      {/* Tech Response */}
-      {d.tech_response && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(249, 115, 22, 0.1)', border: '1px solid rgba(249, 115, 22, 0.25)', borderRadius: '8px', fontSize: '0.85rem' }}>
-          <strong style={{ color: 'var(--warm-amber-ink)' }}>Tech Response:</strong>
-          <p style={{ marginTop: '0.25rem', whiteSpace: 'pre-wrap' }}>{d.tech_response}</p>
-        </div>
-      )}
-
-      {/* Service Summary (if completed) */}
-      {d.summary && (
-        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--surface-white)', border: '1px solid rgba(200, 194, 184, 0.14)', borderRadius: '8px', fontSize: '0.85rem' }}>
-          <strong style={{ color: 'var(--muted-slate)' }}>Service Summary:</strong>
-          <pre style={{ marginTop: '0.25rem', whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{d.summary}</pre>
-        </div>
-      )}
-
-      {d.hardship_details && (
-        <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-          Hardship note: {d.hardship_details}
-        </div>
-      )}
-    </div>
-  );
-}
+import LookupResultCard from '../components/LookupResultCard';
 
 export { LookupResultCard };
 
@@ -132,7 +52,7 @@ export default function SuccessPage() {
 
   return (
     <div className="page-container animate-fade-in flex items-center justify-center" style={{ minHeight: '70vh' }}>
-      <div className="glass-panel text-center" style={{ maxWidth: '640px', padding: '3rem' }}>
+      <div className="glass-panel text-center" style={{ maxWidth: lookupResult ? '940px' : '640px', width: '100%', padding: '3rem', transition: 'max-width 0.28s ease' }}>
         {/* ── Success Header ── */}
         <div className="flex justify-center mb-6">
           <div style={{ 

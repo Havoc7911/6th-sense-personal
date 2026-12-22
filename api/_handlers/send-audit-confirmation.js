@@ -120,7 +120,7 @@ export default async function handler(req, res) {
           <!-- Footer -->
           <tr>
             <td style="border-top: 1px solid #E5E0D8; padding-top: 16px; font-size: 11px; color: #5B6470; text-align: center;">
-              6th Sense Personal · Local Home Tech Consulting · Confluence, PA<br>
+              6th Sense Personal · Tech Support &amp; Consulting · Confluence, PA<br>
               Direct questions or need help? Reply directly to this email or access your ticket online.
             </td>
           </tr>

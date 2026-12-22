@@ -775,6 +775,18 @@ export async function fetchTicketEvents(ticketId) {
   return data || [];
 }
 
+export async function fetchTicketEventsForTickets(ticketIds = []) {
+  if (!Array.isArray(ticketIds) || ticketIds.length === 0) return [];
+  const sb = assertSupabase();
+  const { data, error } = await sb
+    .from('ticket_events')
+    .select('*')
+    .in('ticket_id', ticketIds)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
 export async function fetchAllScheduledMeetings() {
   const sb = getSupabase();
   if (!sb) return [];
@@ -2519,7 +2531,7 @@ export function buildServiceSummaryPrintHtml(
   <div class="report-header">
     <div>
       <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Local Home Tech Consulting</p>
+      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Tech Support &amp; Consulting</p>
       <p style="font-size:13px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
     </div>
     <div class="report-meta">
@@ -2607,7 +2619,7 @@ export function buildServiceSummaryPrintHtml(
   </div>
 
   <div class="footer">
-    6th Sense Personal • Local Home Tech Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
+    6th Sense Personal • Tech Support &amp; Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
     For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
   </div>
 
@@ -2788,7 +2800,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   <div class="report-header">
     <div>
       <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Local Home Technology Consulting &amp; Bill Audit</p>
+      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Tech Support, Consulting &amp; Cost-Saving Audit</p>
       <p style="font-size:13px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
     </div>
     <div class="report-meta">
@@ -2938,7 +2950,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   </div>
 
   <div class="footer">
-    6th Sense Personal • Local Home Tech Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
+    6th Sense Personal • Tech Support &amp; Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
     For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
   </div>
 

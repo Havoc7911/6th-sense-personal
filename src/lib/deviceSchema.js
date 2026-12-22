@@ -1,16 +1,58 @@
 export const DEVICE_TYPES = ['Smartphone', 'Tablet', 'Laptop', 'Desktop', 'Other'];
 
 export const CARRIER_OPTIONS = [
+  'Verizon',
+  'AT&T',
+  'T-Mobile',
+  'Xfinity Mobile',
+  'Spectrum Mobile',
   'StraightTalk',
   'TracFone',
   'Total Wireless',
+  'US Mobile',
+  'Visible',
+  'Mint Mobile',
+  'Cricket',
+  'Metro by T-Mobile',
+  'Boost Mobile',
+  'Other',
+];
+
+export const LANDLINE_PROVIDER_OPTIONS = [
+  'Xfinity',
+  'Frontier',
+  'Armstrong',
+  'Verizon',
+  'Windstream',
+  'AT&T',
+  'Ooma',
+  'MagicJack',
+  'Other',
+];
+
+export const DEVICE_BRAND_SUGGESTIONS = {
+  mobile: ['Apple', 'Samsung', 'Google', 'Motorola', 'OnePlus', 'TCL', 'Other'],
+  computer: ['Apple', 'Dell', 'HP', 'Lenovo', 'ASUS', 'Acer', 'Microsoft Surface', 'Custom / Other'],
+  tablet: ['Apple', 'Samsung', 'Amazon Fire', 'Lenovo', 'Microsoft Surface', 'Other'],
+};
+
+export const DEVICE_OS_SUGGESTIONS = {
+  mobile: ['iOS', 'Android'],
+  computer: ['Windows 11', 'Windows 10', 'macOS', 'ChromeOS', 'Linux'],
+  tablet: ['iPadOS', 'Android', 'Fire OS', 'Windows 11'],
+};
+
+export const ACCOUNT_NAME_SUGGESTIONS = [
+  'Apple ID',
+  'Google / Gmail',
+  'Xfinity Mobile',
   'Verizon',
   'AT&T',
-  'US Mobile',
-  'Cricket',
-  'Visible',
   'T-Mobile',
-  'Other',
+  'Microsoft',
+  'Amazon',
+  'Wi-Fi Router',
+  'Bank / Financial',
 ];
 
 export const MANAGED_OPTIONS = [

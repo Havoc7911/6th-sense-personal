@@ -497,12 +497,17 @@ function DynamicFieldsForm({
           : null;
         const clientDisplayName = String(ticket?.client || ticket?.name || ticket?.raw?.name || '').trim();
 
+        const suggestionListId = Array.isArray(field.suggestions) && field.suggestions.length > 0
+          ? `slog-suggest-${eventType.replace(/\W+/g, '-')}-${field.key}`
+          : undefined;
+
         return (
           <div key={field.key} className={`form-group ${field.spanFull ? 'slog-span-full' : ''}`} style={{ marginBottom: 0 }}>
             <label className="form-label text-xs">{label}</label>
             <input
               type={field.type || 'text'}
               className={`form-input text-xs ${field.monospace ? 'monospace' : ''}`}
+              list={suggestionListId}
               placeholder={placeholder || ''}
               value={meta[field.key] || ''}
               required={isRequired}
@@ -521,6 +526,27 @@ function DynamicFieldsForm({
                 onMetaChange({ ...meta, [field.key]: val });
               }}
             />
+            {suggestionListId && (
+              <>
+                <datalist id={suggestionListId}>
+                  {field.suggestions.map((opt) => (
+                    <option key={opt} value={opt} />
+                  ))}
+                </datalist>
+                <div className="quick-pick-chips">
+                  {field.suggestions.slice(0, 8).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className={`quick-pick-chip${meta[field.key] === opt ? ' active' : ''}`}
+                      onClick={() => onMetaChange({ ...meta, [field.key]: opt === 'Other' ? '' : opt })}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {field.peoplePicker && knownIndividuals.length > 0 && (
               <div className="slog-people-picker">
                 <div className="slog-people-picker-header">

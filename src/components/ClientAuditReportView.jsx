@@ -1,0 +1,476 @@
+import { useState, useEffect, useMemo } from 'react';
+import {
+  TrendingUp, Printer, LayoutGrid, Table as TableIcon,
+  ExternalLink, Copy, Check, FileCheck, Gift, Sparkles,
+} from 'lucide-react';
+import { calculateAuditSavings } from '../lib/auditSchema';
+import { fetchAuditPrograms, DEFAULT_PROGRAMS, AUDIT_PILLARS } from '../lib/auditPrograms';
+import { generateCostSavingAuditPrint } from '../api/data';
+import { formatTicketId } from '../lib/ticketId';
+
+function parseLegacyAuditNumbers(text = '') {
+  const s = String(text || '');
+  const monthlyMatch = s.match(/(?:Monthly(?:\s+Recurring)?\s+Savings|Est\.\s*Monthly)[:\s]*~?\$([\d,]+(?:\.\d+)?)/i)
+    || s.match(/\$([\d,]+(?:\.\d+)?)\s*\/\s*mo/i);
+  const annualMatch = s.match(/(?:Annual(?:\s+Recurring)?\s+Savings|Yearly\s+Savings|Year-1\s+(?:Value|Total))[:\s]*~?\$([\d,]+(?:\.\d+)?)/i)
+    || s.match(/\$([\d,]+(?:\.\d+)?)\s*\/\s*(?:yr|year)/i);
+  const upfrontMatch = s.match(/(?:Immediate|Upfront|Bonuses)[^\n$]*\$([\d,]+(?:\.\d+)?)/i);
+
+  const monthly = monthlyMatch ? Number(monthlyMatch[1].replace(/,/g, '')) : 0;
+  const annual = annualMatch ? Number(annualMatch[1].replace(/,/g, '')) : Math.round(monthly * 12);
+  const upfront = upfrontMatch ? Number(upfrontMatch[1].replace(/,/g, '')) : 0;
+  return { monthly, annual, upfront };
+}
+
+export function extractAuditSummaryStats(record) {
+  if (!record) return { totalMonthly: 0, totalAnnualRecurring: 0, totalUpfront: 0, totalYearOne: 0 };
+  const intakeObj = record.intake?.rawIntake || record.raw?.intake || record.intake || {};
+  const hasStructured =
+    intakeObj.totalMonthly !== undefined ||
+    intakeObj.totalAnnualRecurring !== undefined ||
+    intakeObj.totalAnnual !== undefined ||
+    Array.isArray(intakeObj.breakdown);
+
+  if (hasStructured) {
+    const totalMonthly = Number(intakeObj.totalMonthly || 0);
+    const totalAnnualRecurring = Number(intakeObj.totalAnnualRecurring ?? Math.round(totalMonthly * 12));
+    const totalUpfront = Number(intakeObj.totalUpfrontAndHardware || 0);
+    const totalYearOne = Number(intakeObj.totalAnnual ?? totalAnnualRecurring + totalUpfront);
+    return { totalMonthly, totalAnnualRecurring, totalUpfront, totalYearOne };
+  }
+
+  const parsed = parseLegacyAuditNumbers(record.description || record.notes || '');
+  return {
+    totalMonthly: parsed.monthly,
+    totalAnnualRecurring: parsed.annual,
+    totalUpfront: parsed.upfront,
+    totalYearOne: parsed.annual + parsed.upfront,
+  };
+}
+
+export default function ClientAuditReportView({ record, isQuote = false, forceUnlocked = false }) {
+  const [programs, setPrograms] = useState(DEFAULT_PROGRAMS);
+  const [programView, setProgramView] = useState('cards'); // 'cards' | 'table'
+  const [copiedKey, setCopiedKey] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetchAuditPrograms()
+      .then((list) => {
+        if (active && Array.isArray(list) && list.length > 0) setPrograms(list);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const reportData = useMemo(() => {
+    if (!record) return null;
+    const intakeObj = record.intake?.rawIntake || record.raw?.intake || record.intake || {};
+    const answers = intakeObj.auditAnswers || {};
+    const hasAnswers = Object.keys(answers).length > 0;
+    const screened = hasAnswers ? calculateAuditSavings(answers, programs) : null;
+
+    const matchedPrograms =
+      Array.isArray(intakeObj.matchedProgramsSnapshot) && intakeObj.matchedProgramsSnapshot.length > 0
+        ? intakeObj.matchedProgramsSnapshot
+        : screened?.matchedPrograms || [];
+
+    const breakdown =
+      Array.isArray(intakeObj.breakdown) && intakeObj.breakdown.length > 0
+        ? intakeObj.breakdown
+        : screened?.breakdown || [];
+
+    const legacy = parseLegacyAuditNumbers(record.description || record.notes || '');
+
+    const totalMonthly = Number(
+      intakeObj.totalMonthly ?? screened?.totalMonthlyRecurring ?? legacy.monthly ?? 0
+    );
+    const totalAnnualRecurring = Number(
+      intakeObj.totalAnnualRecurring ?? screened?.totalAnnualRecurring ?? (legacy.annual || Math.round(totalMonthly * 12))
+    );
+    const totalUpfront = Number(
+      intakeObj.totalUpfrontAndHardware ?? screened?.totalUpfrontAndHardware ?? legacy.upfront ?? 0
+    );
+    const totalYearOne = Number(
+      intakeObj.totalAnnual ?? totalAnnualRecurring + totalUpfront
+    );
+    const threeYearProjected = totalAnnualRecurring * 3 + totalUpfront;
+
+    const isUnlocked = Boolean(
+      forceUnlocked ||
+      intakeObj.reportUnlocked ||
+      record.status === 'Authorized' ||
+      record.status === 'Completed' ||
+      record.status === 'Converted' ||
+      record.accepted_at
+    );
+
+    return {
+      answers,
+      hasAnswers,
+      matchedPrograms,
+      breakdown,
+      totalMonthly,
+      totalAnnualRecurring,
+      totalUpfront,
+      totalYearOne,
+      threeYearProjected,
+      isUnlocked,
+      auditRef: `AUD-${record.ticket_code || formatTicketId(record.id) || 'REPORT'}`,
+    };
+  }, [record, programs, forceUnlocked]);
+
+  if (!reportData) return null;
+
+  const {
+    answers,
+    hasAnswers,
+    matchedPrograms,
+    breakdown,
+    totalMonthly,
+    totalAnnualRecurring,
+    totalUpfront,
+    totalYearOne,
+    threeYearProjected,
+    auditRef,
+  } = reportData;
+
+  const handleCopy = (key, text) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(''), 2000);
+  };
+
+  return (
+    <div className="client-audit-report-wrap">
+      {/* Header */}
+      <div className="client-panel-header-row" style={{ marginBottom: '1rem' }}>
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="dev-badge orange" style={{ fontSize: '0.68rem' }}>
+              <Sparkles size={11} /> Cost Saving Audit Report
+            </span>
+            <span className="monospace text-xs text-muted">{auditRef}</span>
+          </div>
+          <h3 className="text-lg font-semibold m-0 mt-1 flex items-center gap-2">
+            <TrendingUp size={19} style={{ color: '#34D399' }} />
+            Potential Savings &amp; Benefits Breakdown
+          </h3>
+        </div>
+        <button
+          type="button"
+          className="button secondary small-btn"
+          style={{ fontSize: '0.75rem' }}
+          onClick={() => generateCostSavingAuditPrint(record, null, programs)}
+        >
+          <Printer size={14} /> Print / Save PDF Report
+        </button>
+      </div>
+
+      {/* Executive Savings KPI Cards */}
+      <div className="client-audit-kpi-grid">
+        <div className="client-audit-kpi-card emerald">
+          <span className="client-audit-kpi-label">Potential Monthly Savings</span>
+          <strong className="client-audit-kpi-value emerald">
+            ~${Math.round(totalMonthly).toLocaleString()}
+            <small>/mo</small>
+          </strong>
+          <span className="client-audit-kpi-sub">Estimated recurring bill reduction</span>
+        </div>
+
+        <div className="client-audit-kpi-card cyan">
+          <span className="client-audit-kpi-label">Potential Yearly Savings</span>
+          <strong className="client-audit-kpi-value cyan">
+            ${Math.round(totalAnnualRecurring).toLocaleString()}
+            <small>/yr</small>
+          </strong>
+          <span className="client-audit-kpi-sub">12-month recurring savings</span>
+        </div>
+
+        {totalUpfront > 0 && (
+          <div className="client-audit-kpi-card orange">
+            <span className="client-audit-kpi-label">Immediate Bonuses &amp; Credits</span>
+            <strong className="client-audit-kpi-value orange">
+              +${Math.round(totalUpfront).toLocaleString()}
+            </strong>
+            <span className="client-audit-kpi-sub">One-time promos, grants &amp; buyouts</span>
+          </div>
+        )}
+
+        <div className="client-audit-kpi-card silver">
+          <span className="client-audit-kpi-label">Year-1 Total Impact</span>
+          <strong className="client-audit-kpi-value">
+            ${Math.round(totalYearOne).toLocaleString()}
+          </strong>
+          <span className="client-audit-kpi-sub">
+            3-Yr Projected: ${Math.round(threeYearProjected).toLocaleString()}
+          </span>
+        </div>
+      </div>
+
+      {/* Audit Scope Snapshot */}
+      {hasAnswers && (
+        <div className="dev-card" style={{ marginTop: '1rem' }}>
+          <div className="dev-card-header">
+            <span className="dev-card-title">
+              <FileCheck size={15} /> Audit Scope &amp; Screening Profile
+            </span>
+            <span className="dev-badge blue" style={{ fontSize: '0.68rem' }}>
+              {isQuote ? 'Information Request' : 'Service Ticket'}
+            </span>
+          </div>
+          <div className="dev-card-body">
+            <div className="dev-spec-grid-3">
+              <div>
+                <span className="text-muted block text-xs">State</span>
+                <strong>{answers.state || 'PA'}</strong>
+              </div>
+              <div>
+                <span className="text-muted block text-xs">Active Mobile Lines</span>
+                <strong>{answers.lines_count || 1}</strong>
+              </div>
+              <div>
+                <span className="text-muted block text-xs">Current Carrier</span>
+                <strong style={{ textTransform: 'capitalize' }}>
+                  {(answers.current_carrier || 'Unspecified').replace(/_/g, ' ')}
+                </strong>
+              </div>
+              <div>
+                <span className="text-muted block text-xs">Device Status</span>
+                <strong style={{ textTransform: 'capitalize' }}>
+                  {(answers.device_status || answers.financing_status || 'Evaluated').replace(/_/g, ' ')}
+                </strong>
+              </div>
+              <div>
+                <span className="text-muted block text-xs">Wireless Spend</span>
+                <strong style={{ textTransform: 'capitalize' }}>
+                  {(answers.wireless_spend_bracket || 'Evaluated').replace(/_/g, ' ')}
+                </strong>
+              </div>
+              <div>
+                <span className="text-muted block text-xs">Qualified Programs</span>
+                <strong style={{ color: '#34D399' }}>{matchedPrograms.length} matched</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Categorized Savings Breakdown Table */}
+      {breakdown.length > 0 && (
+        <div className="dev-card" style={{ marginTop: '1rem' }}>
+          <div className="dev-card-header">
+            <span className="dev-card-title">
+              <TrendingUp size={15} /> Categorized Savings Breakdown
+            </span>
+          </div>
+          <div className="dev-table-wrap">
+            <table className="dev-spec-table">
+              <thead>
+                <tr>
+                  <th>Service Category</th>
+                  <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Est. Monthly</th>
+                  <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Est. Yearly</th>
+                  <th>Optimization &amp; Action Plan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {breakdown.map((item, idx) => (
+                  <tr key={idx}>
+                    <td style={{ fontWeight: 700, color: '#F8FAFC' }}>{item.category}</td>
+                    <td className="monospace" style={{ textAlign: 'right', color: '#34D399', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      +${Math.round(Number(item.monthly || 0)).toLocaleString()}/mo
+                    </td>
+                    <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      +${Math.round(Number(item.annual || 0)).toLocaleString()}/yr
+                    </td>
+                    <td style={{ fontSize: '0.78rem', color: '#CBD5E1' }}>{item.insight}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr style={{ background: 'rgba(52, 211, 153, 0.08)' }}>
+                  <td style={{ fontWeight: 800, color: '#F8FAFC' }}>Total Potential Savings</td>
+                  <td className="monospace" style={{ textAlign: 'right', color: '#34D399', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                    +${Math.round(totalMonthly).toLocaleString()}/mo
+                  </td>
+                  <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                    +${Math.round(totalAnnualRecurring).toLocaleString()}/yr
+                  </td>
+                  <td className="text-xs text-muted">
+                    {totalUpfront > 0 ? `Plus +$${Math.round(totalUpfront).toLocaleString()} upfront bonuses/credits` : 'Recurring annual projection'}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Qualified Programs & Credits (Cards / Table Toggle) */}
+      {matchedPrograms.length > 0 && (
+        <div className="dev-card" style={{ marginTop: '1rem' }}>
+          <div className="dev-card-header">
+            <span className="dev-card-title">
+              <Gift size={15} style={{ color: '#FB923C' }} /> Qualified Programs &amp; Credits ({matchedPrograms.length})
+            </span>
+            <div className="client-view-toggle" role="group" aria-label="Programs view mode">
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${programView === 'cards' ? 'active' : ''}`}
+                onClick={() => setProgramView('cards')}
+              >
+                <LayoutGrid size={12} /> Cards
+              </button>
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${programView === 'table' ? 'active' : ''}`}
+                onClick={() => setProgramView('table')}
+              >
+                <TableIcon size={12} /> Table
+              </button>
+            </div>
+          </div>
+
+          {programView === 'cards' ? (
+            <div className="dev-card-body">
+              <div className="client-audit-programs-grid">
+                {matchedPrograms.map((prog, idx) => {
+                  const key = prog.id || prog.program_code || `prog-${idx}`;
+                  const canShowLink = reportData.isUnlocked || prog.unlock_immediately;
+                  return (
+                    <div key={key} className="client-audit-program-card">
+                      <div className="flex justify-between items-start gap-2 flex-wrap mb-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="dev-badge blue" style={{ fontSize: '0.65rem' }}>
+                            {AUDIT_PILLARS[prog.pillar] || prog.category || 'Benefit'}
+                          </span>
+                          {prog.program_code && (
+                            <span className="monospace text-muted" style={{ fontSize: '0.66rem' }}>
+                              {prog.program_code}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div className="monospace" style={{ fontWeight: 800, color: '#34D399', fontSize: '0.88rem' }}>
+                            {prog.benefit_amount}
+                          </div>
+                          {prog.timeframe && (
+                            <div className="text-muted" style={{ fontSize: '0.65rem' }}>{prog.timeframe}</div>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.9rem', marginBottom: '0.25rem' }}>
+                        {prog.name}
+                      </div>
+                      {(prog.matchReason || prog.inclusion_criteria) && (
+                        <div className="text-xs" style={{ color: '#CBD5E1', lineHeight: 1.45 }}>
+                          {prog.matchReason || prog.inclusion_criteria}
+                        </div>
+                      )}
+                      {prog.verification_channel && (
+                        <div className="text-xs mt-1.5" style={{ color: '#7DD3FC' }}>
+                          Verify via: <strong>{prog.verification_channel}</strong>
+                        </div>
+                      )}
+                      {Array.isArray(prog.required_client_docs) && prog.required_client_docs.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {prog.required_client_docs.map((doc, di) => (
+                            <span key={di} className="dev-badge" style={{ fontSize: '0.65rem' }}>
+                              {doc}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {canShowLink && (prog.referral_url || prog.promo_code) && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {prog.referral_url && (
+                            <a
+                              href={prog.referral_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="button secondary small-btn"
+                              style={{ fontSize: '0.7rem', padding: '0.28rem 0.6rem', textDecoration: 'none' }}
+                            >
+                              Claim Link <ExternalLink size={11} />
+                            </a>
+                          )}
+                          {prog.promo_code && (
+                            <button
+                              type="button"
+                              className="slog-mini-btn"
+                              onClick={() => handleCopy(key, prog.promo_code)}
+                            >
+                              {copiedKey === key ? <Check size={10} /> : <Copy size={10} />} Code: {prog.promo_code}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="dev-table-wrap">
+              <table className="dev-spec-table">
+                <thead>
+                  <tr>
+                    <th>Program / Credit</th>
+                    <th>Category</th>
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Benefit Value</th>
+                    <th>Qualification &amp; Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {matchedPrograms.map((prog, idx) => {
+                    const key = prog.id || prog.program_code || `prog-row-${idx}`;
+                    const canShowLink = reportData.isUnlocked || prog.unlock_immediately;
+                    return (
+                      <tr key={key}>
+                        <td>
+                          <div style={{ fontWeight: 700, color: '#F8FAFC' }}>{prog.name}</div>
+                          {prog.program_code && (
+                            <div className="monospace text-muted" style={{ fontSize: '0.68rem' }}>{prog.program_code}</div>
+                          )}
+                        </td>
+                        <td>
+                          <span className="dev-badge blue" style={{ fontSize: '0.66rem' }}>
+                            {AUDIT_PILLARS[prog.pillar] || prog.category || 'Benefit'}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div className="monospace" style={{ fontWeight: 700, color: '#34D399' }}>{prog.benefit_amount}</div>
+                          {prog.timeframe && <div className="text-muted" style={{ fontSize: '0.66rem' }}>{prog.timeframe}</div>}
+                        </td>
+                        <td style={{ fontSize: '0.78rem', color: '#CBD5E1' }}>
+                          <div>{prog.matchReason || prog.inclusion_criteria || '—'}</div>
+                          {prog.verification_channel && (
+                            <div className="text-xs mt-0.5" style={{ color: '#7DD3FC' }}>
+                              Verify: {prog.verification_channel}
+                            </div>
+                          )}
+                          {canShowLink && prog.referral_url && (
+                            <a
+                              href={prog.referral_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ color: '#34D399', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '3px' }}
+                            >
+                              Open Claim Link <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

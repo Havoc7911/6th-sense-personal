@@ -35,9 +35,9 @@ export default function TechLogin() {
       className="page-container animate-fade-in"
       style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '78vh' }}
     >
-      <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem' }}>
+      <div className="glass-panel" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem', borderTop: '3px solid var(--warm-amber)' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-            <img
+          <img
             src="/logo.png"
             alt="6th Sense Personal"
             style={{
@@ -46,14 +46,17 @@ export default function TechLogin() {
               objectFit: 'contain',
               background: 'transparent',
               border: 'none',
-              marginBottom: '1rem',
+              marginBottom: '0.85rem',
             }}
           />
+          <div>
+            <span className="page-eyebrow">01 // Staff Access</span>
+          </div>
           <h1 className="section-title" style={{ fontSize: '1.55rem', marginBottom: '0.4rem' }}>
             Tech Portal
           </h1>
           <p className="text-muted" style={{ fontSize: '0.9rem' }}>
-            Authorized staff access for 6th Sense Personal
+            6th Sense Personal · Tech Support &amp; Consulting
           </p>
         </div>
 

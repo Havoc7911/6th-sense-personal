@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Tag, ChevronRight, Search } from 'lucide-react';
+import { Tag, ChevronRight, ChevronDown, Search } from 'lucide-react';
 import { getSupabase } from '../lib/supabase';
 import { serviceCategories } from '../lib/services';
 import './Services.css';
@@ -9,6 +9,7 @@ export default function Services() {
   const [promotions, setPromotions] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedCategories, setExpandedCategories] = useState({});
 
   useEffect(() => {
     const sb = getSupabase();
@@ -66,14 +67,40 @@ export default function Services() {
       .filter((cat) => cat.items.length > 0);
   }, [allCategories, selectedCategory, searchQuery]);
 
+  const isFilteredView = searchQuery.trim().length > 0 || selectedCategory !== 'All';
+  const isCategoryExpanded = (catName) =>
+    isFilteredView || Boolean(expandedCategories[catName]);
+  const allExpanded =
+    visibleCategories.length > 0 &&
+    visibleCategories.every((cat) => Boolean(expandedCategories[cat.name]));
+
+  const toggleCategory = (catName) => {
+    setExpandedCategories((prev) => ({
+      ...prev,
+      [catName]: !prev[catName],
+    }));
+  };
+
+  const handleToggleAllCategories = () => {
+    if (allExpanded) {
+      setExpandedCategories({});
+    } else {
+      const next = {};
+      visibleCategories.forEach((cat) => {
+        next[cat.name] = true;
+      });
+      setExpandedCategories(next);
+    }
+  };
+
   return (
     <div className="page-container animate-fade-in">
       <div className="services-top-bar">
         <div>
-          <span className="services-eyebrow">Transparent Flat-Rate Menu</span>
+          <span className="services-eyebrow">01 // Transparent Flat-Rate Menu</span>
           <h1 className="services-page-title">Our Services</h1>
           <p className="services-subtitle">
-            Calm, transparent home tech support right here in Confluence, PA — no gimmicks or upsells.
+            Practical, flat-rate tech support &amp; consulting in Confluence, PA — no gimmicks or upsells.
           </p>
         </div>
 
@@ -90,20 +117,31 @@ export default function Services() {
       </div>
 
       {/* Category Filter Pills */}
-      <div className="services-filter-pills">
-        {filterNames.map((name) => (
+      <div className="services-filter-bar">
+        <div className="services-filter-pills">
+          {filterNames.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className={`services-pill ${selectedCategory === name ? 'active' : ''}`}
+              onClick={() => setSelectedCategory(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        {!isFilteredView && visibleCategories.length > 0 && (
           <button
-            key={name}
             type="button"
-            className={`services-pill ${selectedCategory === name ? 'active' : ''}`}
-            onClick={() => setSelectedCategory(name)}
+            className="services-expand-all-btn"
+            onClick={handleToggleAllCategories}
           >
-            {name}
+            {allExpanded ? 'Collapse All' : 'Expand All'}
           </button>
-        ))}
+        )}
       </div>
 
-      {/* Scannable Category Sections */}
+      {/* Collapsible Scannable Category Sections */}
       <div className="services-sections-list">
         {visibleCategories.length === 0 ? (
           <div className="glass-panel services-empty-state">
@@ -122,41 +160,57 @@ export default function Services() {
         ) : (
           visibleCategories.map((cat) => {
             const CatIcon = cat.icon;
+            const isExpanded = isCategoryExpanded(cat.name);
             return (
-              <section key={cat.name} className="services-cat-section">
-                <div className="services-cat-header">
+              <section key={cat.name} className={`services-cat-section ${isExpanded ? 'open' : 'collapsed'}`}>
+                <button
+                  type="button"
+                  className="services-cat-header-btn"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleCategory(cat.name)}
+                >
                   <div className="services-cat-title">
-                    <CatIcon size={17} className="category-icon" />
+                    <span className={`orb-medallion orb-sm ${cat.name === 'Current Promotions' ? 'orb-orange' : 'orb-cyan'}`}>
+                      <CatIcon size={15} />
+                    </span>
                     <h2>{cat.name}</h2>
                   </div>
-                  <span className="unit-count">
-                    {cat.items.length} {cat.items.length === 1 ? 'service' : 'services'}
-                  </span>
-                </div>
+                  <div className="services-cat-meta">
+                    <span className="unit-count">
+                      {cat.items.length} {cat.items.length === 1 ? 'service' : 'services'}
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      className={`services-cat-chevron ${isExpanded ? 'open' : ''}`}
+                    />
+                  </div>
+                </button>
 
-                <div className="services-cards-grid">
-                  {cat.items.map((item) => (
-                    <Link
-                      key={item.id}
-                      to={`/intake?service=${item.id}`}
-                      className="glass-panel service-grid-card"
-                    >
-                      <div className="service-grid-card-top">
-                        <h3>{item.title}</h3>
-                        {item.price && (
-                          <span className="service-price">{item.price}</span>
+                {isExpanded && (
+                  <div className="services-cards-grid animate-fade-in">
+                    {cat.items.map((item) => (
+                      <Link
+                        key={item.id}
+                        to={`/intake?service=${item.id}`}
+                        className="glass-panel service-grid-card"
+                      >
+                        <div className="service-grid-card-top">
+                          <h3>{item.title}</h3>
+                          {item.price && (
+                            <span className="service-price">{item.price}</span>
+                          )}
+                        </div>
+                        {item.detail && (
+                          <p className="service-detail">{item.detail}</p>
                         )}
-                      </div>
-                      {item.detail && (
-                        <p className="service-detail">{item.detail}</p>
-                      )}
-                      <div className="service-grid-card-footer">
-                        <span>Start Intake</span>
-                        <ChevronRight size={15} className="service-arrow" />
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+                        <div className="service-grid-card-footer">
+                          <span>Start Intake</span>
+                          <ChevronRight size={14} className="service-arrow" />
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </section>
             );
           })
