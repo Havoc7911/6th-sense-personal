@@ -54,6 +54,8 @@ export function getIntegrationHealth() {
   const twilioConfigured = Boolean(hasTwilioAccountSid && hasTwilioAuthToken && hasTwilioFromNumber);
 
   const smsProvider = textbeeConfigured ? 'textbee' : (twilioConfigured ? 'twilio' : 'logged');
+  const rawTextbeeFrom = String(process.env.TEXTBEE_FROM_NUMBER || '').trim();
+  const smsFromNumber = textbeeConfigured ? (rawTextbeeFrom || rawFrom || '') : (rawFrom || '');
 
   return {
     hasGeminiKey: Boolean(getGeminiApiKey()),
@@ -71,7 +73,7 @@ export function getIntegrationHealth() {
     hasTwilioFromNumber,
     smsProvider,
     smsConfigured: Boolean(textbeeConfigured || twilioConfigured),
-    smsFromNumber: rawFrom || '',
+    smsFromNumber,
     adminEmail: getAdminTechEmail(),
   };
 }
