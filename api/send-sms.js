@@ -204,7 +204,7 @@ export default async function handler(req, res) {
       });
       const mode = att?.deliveryMode || classification.mode;
 
-      if (mode === 'mms' && /^https?:\/\//i.test(url) && mediaUrls.length < 10) {
+      if (providerCfg.provider === 'twilio' && mode === 'mms' && /^https?:\/\//i.test(url) && mediaUrls.length < 10) {
         mediaUrls.push(url);
         mediaItems.push({
           id: att?.id || null,

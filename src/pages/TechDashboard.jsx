@@ -1792,18 +1792,22 @@ function SettingsPanel() {
         )}
       </form>
 
-      {/* 5. Two-Way SMS & MMS (Twilio) Configuration & Webhook Status */}
+      {/* 5. SMS & MMS Client Updates (TextBee / Twilio) Configuration & Webhook Status */}
       <div className="glass-panel p-6" style={{ maxWidth: '720px', marginTop: '1.5rem' }}>
         <div className="flex justify-between items-center flex-wrap gap-2 mb-1">
           <h3 className="text-emerald-400 m-0" style={{ fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-            <Smartphone size={17} /> Two-Way SMS &amp; MMS Messaging (Twilio)
+            <Smartphone size={17} /> SMS &amp; MMS Client Updates (TextBee / Twilio)
           </h3>
           <span className={`dev-badge ${smsHealth?.smsConfigured ? 'emerald' : 'orange'}`} style={{ fontSize: '0.7rem' }}>
-            {smsHealth?.smsConfigured ? `Live (${smsHealth.publicSmsNumber || 'Twilio'})` : 'Logged Fallback Mode'}
+            {smsHealth?.provider === 'textbee'
+              ? 'Live (TextBee)'
+              : smsHealth?.smsConfigured
+                ? `Live (${smsHealth.publicSmsNumber || 'Twilio'})`
+                : 'Logged Fallback Mode'}
           </span>
         </div>
         <p className="text-muted text-sm mb-4">
-          Configure <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, and <code>TWILIO_FROM_NUMBER</code> in Vercel environment variables for live SMS/MMS delivery, or test end-to-end in Logged Fallback Mode right now.
+          Configure <code>TEXTBEE_API_KEY</code> and <code>TEXTBEE_DEVICE_ID</code> (preferred) or Twilio env vars (<code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_FROM_NUMBER</code>) in Vercel environment variables for live SMS delivery, or test end-to-end in Logged Fallback Mode right now.
         </p>
 
         {smsHealthErr && <p className="text-xs" style={{ color: '#FCA5A5' }}>{smsHealthErr}</p>}
@@ -1811,14 +1815,20 @@ function SettingsPanel() {
         {smsHealth && (
           <div className="flex flex-col gap-3 mb-4">
             <div className="cal-provider-pills">
+              <span className={`cal-provider-pill ${smsHealth.hasTextbeeApiKey ? 'cal-status-clear' : 'cal-status-error'}`}>
+                TextBee API Key: {smsHealth.hasTextbeeApiKey ? 'Set' : 'Not Set'}
+              </span>
+              <span className={`cal-provider-pill ${smsHealth.hasTextbeeDeviceId ? 'cal-status-clear' : 'cal-status-error'}`}>
+                TextBee Device ID: {smsHealth.hasTextbeeDeviceId ? 'Set' : 'Not Set'}
+              </span>
               <span className={`cal-provider-pill ${smsHealth.hasTwilioAccountSid ? 'cal-status-clear' : 'cal-status-error'}`}>
-                Account SID: {smsHealth.hasTwilioAccountSid ? 'Set' : 'Not Set'}
+                Twilio SID: {smsHealth.hasTwilioAccountSid ? 'Set' : 'Not Set'}
               </span>
               <span className={`cal-provider-pill ${smsHealth.hasTwilioAuthToken ? 'cal-status-clear' : 'cal-status-error'}`}>
-                Auth Token: {smsHealth.hasTwilioAuthToken ? 'Set' : 'Not Set'}
+                Twilio Token: {smsHealth.hasTwilioAuthToken ? 'Set' : 'Not Set'}
               </span>
               <span className={`cal-provider-pill ${smsHealth.hasTwilioFromNumber ? 'cal-status-clear' : 'cal-status-error'}`}>
-                From Number: {smsHealth.publicSmsNumber || (smsHealth.hasTwilioFromNumber ? 'Set' : 'Not Set')}
+                Twilio From: {smsHealth.publicSmsNumber || (smsHealth.hasTwilioFromNumber ? 'Set' : 'Not Set')}
               </span>
             </div>
 
@@ -1858,13 +1868,13 @@ function SettingsPanel() {
               try {
                 const res = await sendClientSmsUpdate({
                   toPhone: testSmsPhone,
-                  body: '6th Sense Personal: Test SMS from Tech Portal Settings. Two-way SMS/MMS integration is working!',
+                  body: '6th Sense Personal: Test SMS from Tech Portal Settings. SMS client updates are working!',
                   postToChat: false,
                   updateEventMetadata: false,
                   testMode: true,
                 });
                 setTestSmsResult(
-                  `✓ Test SMS ${res?.provider === 'logged' ? 'logged cleanly (configure Twilio env vars for live carrier delivery)' : `dispatched to ${res?.to} (SID: ${res?.sid})`}.`
+                  `✓ Test SMS ${res?.provider === 'logged' ? 'logged cleanly (configure TextBee or Twilio env vars for live carrier delivery)' : `dispatched via ${res?.provider || 'SMS'} to ${res?.to} (ID: ${res?.sid})`}.`
                 );
               } catch (err) {
                 setTestSmsResult(`Failed: ${err?.message || 'Error sending test SMS'}`);

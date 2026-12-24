@@ -9,6 +9,7 @@ import {
 export { normalizePhoneE164, formatPhoneDisplay, classifySmsAttachmentDelivery, buildWelcomeSmsText };
 
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
+const DEFAULT_TEXTBEE_ENDPOINT = 'https://api.textbee.dev/api/v1/gateway/send-sms';
 
 const MIME_TO_EXT = {
   'image/jpeg': 'jpg',
@@ -41,26 +42,61 @@ function isAllowedMediaMime(mime = '') {
 }
 
 export function getSmsProviderConfig() {
+  const textbeeApiKey = String(process.env.TEXTBEE_API_KEY || '').trim();
+  const textbeeDeviceId = String(process.env.TEXTBEE_DEVICE_ID || '').trim();
+  const textbeeEndpoint = String(process.env.TEXTBEE_API_URL || DEFAULT_TEXTBEE_ENDPOINT).trim();
+  const textbeeFromRaw = String(process.env.TEXTBEE_FROM_NUMBER || '').trim();
+  const textbeeFromNumber = normalizePhoneE164(textbeeFromRaw) || textbeeFromRaw;
+
   const accountSid = String(process.env.TWILIO_ACCOUNT_SID || '').trim();
   const authToken = String(process.env.TWILIO_AUTH_TOKEN || '').trim();
   const fromNumberRaw = String(process.env.TWILIO_FROM_NUMBER || '').trim();
-  const fromNumber = normalizePhoneE164(fromNumberRaw) || fromNumberRaw;
+  const twilioFromNumber = normalizePhoneE164(fromNumberRaw) || fromNumberRaw;
   const messagingServiceSid = String(process.env.TWILIO_MESSAGING_SERVICE_SID || '').trim();
-  const publicBaseUrl = String(process.env.SMS_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
-  const enableIcsMms = String(process.env.SMS_ENABLE_ICS_MMS ?? 'true').trim().toLowerCase() !== 'false';
 
-  const configured = Boolean(accountSid && authToken && (fromNumber || messagingServiceSid));
+  const publicBaseUrl = String(process.env.SMS_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  const enableIcsMmsEnv = String(process.env.SMS_ENABLE_ICS_MMS ?? 'true').trim().toLowerCase() !== 'false';
+  const requestedProvider = String(process.env.SMS_PROVIDER || '').trim().toLowerCase();
+
+  const textbeeConfigured = Boolean(textbeeApiKey);
+  const twilioConfigured = Boolean(accountSid && authToken && (twilioFromNumber || messagingServiceSid));
+
+  let provider = 'logged';
+  if (requestedProvider === 'textbee' && textbeeConfigured) {
+    provider = 'textbee';
+  } else if (requestedProvider === 'twilio' && twilioConfigured) {
+    provider = 'twilio';
+  } else if (textbeeConfigured) {
+    provider = 'textbee';
+  } else if (twilioConfigured) {
+    provider = 'twilio';
+  }
+
+  const fromNumber =
+    provider === 'textbee'
+      ? (textbeeFromNumber || (textbeeDeviceId ? `TextBee (${textbeeDeviceId.slice(-6)})` : 'TextBee'))
+      : twilioFromNumber;
+
+  const fromNumberDisplay =
+    provider === 'textbee'
+      ? (textbeeFromNumber ? formatPhoneDisplay(textbeeFromNumber) : '')
+      : formatPhoneDisplay(twilioFromNumber);
 
   return {
-    provider: configured ? 'twilio' : 'logged',
-    configured,
+    provider,
+    configured: provider !== 'logged',
+    textbeeConfigured,
+    twilioConfigured,
+    textbeeApiKey,
+    textbeeDeviceId,
+    textbeeEndpoint,
     accountSid,
     authToken,
     fromNumber,
-    fromNumberDisplay: formatPhoneDisplay(fromNumber),
+    fromNumberDisplay,
     messagingServiceSid,
     publicBaseUrl,
-    enableIcsMms,
+    enableIcsMms: provider === 'twilio' ? enableIcsMmsEnv : false,
   };
 }
 
@@ -101,6 +137,71 @@ export async function sendProviderSms({ to, body = '', mediaUrls = [], statusCal
       status: 'logged',
       from: config.fromNumber || 'LOGGED_MODE',
       mediaUrls: cleanMedia,
+    };
+  }
+
+  if (config.provider === 'textbee') {
+    const baseText = String(body || '').trim();
+    const extraLinks = cleanMedia.filter((url) => !baseText.includes(url));
+    const finalMessage = [baseText, ...extraLinks].filter(Boolean).join('\n\n').trim();
+
+    if (!finalMessage) {
+      return {
+        ok: false,
+        provider: 'textbee',
+        sid: null,
+        status: 'failed',
+        from: config.fromNumber || 'TextBee',
+        error: 'Message body is required for TextBee SMS.',
+      };
+    }
+
+    const payload = {
+      recipients: [toE164],
+      message: finalMessage,
+    };
+    if (config.textbeeDeviceId) {
+      payload.deviceId = config.textbeeDeviceId;
+    }
+
+    const resp = await fetch(config.textbeeEndpoint, {
+      method: 'POST',
+      headers: {
+        'x-api-key': config.textbeeApiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data?.success === false) {
+      return {
+        ok: false,
+        provider: 'textbee',
+        sid: null,
+        status: 'failed',
+        from: config.fromNumber || 'TextBee',
+        error: data?.message || data?.error || `TextBee HTTP ${resp.status}`,
+        errorCode: data?.code || resp.status,
+      };
+    }
+
+    const sid =
+      data?.data?.smsBatchId ||
+      data?.data?._id ||
+      data?.data?.id ||
+      data?.smsBatchId ||
+      data?._id ||
+      data?.id ||
+      `TXB-${Date.now().toString(36).toUpperCase()}`;
+
+    return {
+      ok: true,
+      provider: 'textbee',
+      sid,
+      status: 'sent',
+      from: config.fromNumber || 'TextBee',
+      mediaUrls: [],
     };
   }
 

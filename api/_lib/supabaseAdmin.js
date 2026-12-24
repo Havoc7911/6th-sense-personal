@@ -43,10 +43,18 @@ export function resolveGeminiModel(requestedModel) {
 
 export function getIntegrationHealth() {
   const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
+  const hasTextbeeApiKey = Boolean(process.env.TEXTBEE_API_KEY);
+  const hasTextbeeDeviceId = Boolean(process.env.TEXTBEE_DEVICE_ID);
+  const textbeeConfigured = hasTextbeeApiKey;
+
   const hasTwilioAccountSid = Boolean(process.env.TWILIO_ACCOUNT_SID);
   const hasTwilioAuthToken = Boolean(process.env.TWILIO_AUTH_TOKEN);
   const rawFrom = String(process.env.TWILIO_FROM_NUMBER || '').trim();
   const hasTwilioFromNumber = Boolean(rawFrom || process.env.TWILIO_MESSAGING_SERVICE_SID);
+  const twilioConfigured = Boolean(hasTwilioAccountSid && hasTwilioAuthToken && hasTwilioFromNumber);
+
+  const smsProvider = textbeeConfigured ? 'textbee' : (twilioConfigured ? 'twilio' : 'logged');
+
   return {
     hasGeminiKey: Boolean(getGeminiApiKey()),
     geminiModel: getDefaultGeminiModel(),
@@ -55,10 +63,14 @@ export function getIntegrationHealth() {
     hasServiceRoleKey: Boolean(serviceRoleKey),
     hasMcpApiKey: Boolean(process.env.TECH_MCP_API_KEY),
     hasResendKey: Boolean(process.env.RESEND_API_KEY),
+    hasTextbeeApiKey,
+    hasTextbeeDeviceId,
+    textbeeConfigured,
     hasTwilioAccountSid,
     hasTwilioAuthToken,
     hasTwilioFromNumber,
-    smsConfigured: Boolean(hasTwilioAccountSid && hasTwilioAuthToken && hasTwilioFromNumber),
+    smsProvider,
+    smsConfigured: Boolean(textbeeConfigured || twilioConfigured),
     smsFromNumber: rawFrom || '',
     adminEmail: getAdminTechEmail(),
   };
