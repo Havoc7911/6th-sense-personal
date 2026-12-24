@@ -1,5 +1,30 @@
 export const BUSINESS_SETTINGS_KEY = '6s_business_rep_settings';
 export const LEGACY_SIGNATURE_KEY = 'tech_signature_img';
+export const DEFAULT_REPRESENTATIVE_NAME = 'Jonathan McCulley';
+
+export function normalizeRepresentativeName(val) {
+  const raw = String(val ?? '').trim();
+  if (!raw) return DEFAULT_REPRESENTATIVE_NAME;
+  return raw
+    .replace(/jonathan\s+mcauley/gi, 'Jonathan McCulley')
+    .replace(/\bmcauley\b/gi, 'McCulley');
+}
+
+function normalizeCertificateNames(cert) {
+  if (!cert || typeof cert !== 'object') return cert;
+  const next = { ...cert };
+  if (typeof next.subject === 'string') {
+    next.subject = next.subject
+      .replace(/jonathan\s+mcauley/gi, 'Jonathan McCulley')
+      .replace(/\bmcauley\b/gi, 'McCulley');
+  }
+  if (typeof next.label === 'string') {
+    next.label = next.label
+      .replace(/jonathan\s+mcauley/gi, 'Jonathan McCulley')
+      .replace(/\bmcauley\b/gi, 'McCulley');
+  }
+  return next;
+}
 
 export function escapeHtmlRep(val) {
   return String(val ?? '')
@@ -32,7 +57,7 @@ export function getDefaultCertificate() {
 
 export function getDefaultBusinessSettings() {
   return {
-    representativeName: 'Jonathan McAuley',
+    representativeName: DEFAULT_REPRESENTATIVE_NAME,
     businessName: '6th Sense Personal',
     signatureDataUrl: '',
     signatureMethod: 'none', // 'none' | 'uploaded' | 'drawn'
@@ -75,7 +100,7 @@ export function loadBusinessSettings() {
   return {
     representativeName:
       parsed?.representativeName !== undefined
-        ? String(parsed.representativeName)
+        ? normalizeRepresentativeName(parsed.representativeName)
         : defaults.representativeName,
     businessName:
       parsed?.businessName !== undefined
@@ -84,10 +109,10 @@ export function loadBusinessSettings() {
     signatureDataUrl: sigUrl,
     signatureMethod: sigMethod,
     signatureUpdatedAt: parsed?.signatureUpdatedAt || '',
-    certificate: {
+    certificate: normalizeCertificateNames({
       ...getDefaultCertificate(),
       ...(parsed?.certificate && typeof parsed.certificate === 'object' ? parsed.certificate : {}),
-    },
+    }),
   };
 }
 
@@ -96,12 +121,17 @@ export function saveBusinessSettings(nextSettings) {
   const merged = {
     ...defaults,
     ...(nextSettings || {}),
-    certificate: {
+    representativeName: normalizeRepresentativeName(
+      nextSettings?.representativeName !== undefined
+        ? nextSettings.representativeName
+        : defaults.representativeName
+    ),
+    certificate: normalizeCertificateNames({
       ...getDefaultCertificate(),
       ...(nextSettings?.certificate && typeof nextSettings.certificate === 'object'
         ? nextSettings.certificate
         : {}),
-    },
+    }),
   };
 
   if (!merged.signatureDataUrl) {
@@ -133,24 +163,25 @@ export function saveBusinessSettings(nextSettings) {
 export function buildPublicBusinessRepSnapshot(settingsOverride = null) {
   const s = settingsOverride || loadBusinessSettings();
   const cert = s?.certificate;
+  const normalizedCert = normalizeCertificateNames(cert);
   const publicCert =
-    cert && (cert.fingerprintSha256 || cert.label || cert.subject || cert.fileName)
+    normalizedCert && (normalizedCert.fingerprintSha256 || normalizedCert.label || normalizedCert.subject || normalizedCert.fileName)
       ? {
-          enabled: cert.enabled !== false,
-          type: cert.type || '',
-          label: cert.label || '',
-          subject: cert.subject || '',
-          issuer: cert.issuer || '',
-          serialNumber: cert.serialNumber || '',
-          validFrom: cert.validFrom || '',
-          validTo: cert.validTo || '',
-          fingerprintSha256: cert.fingerprintSha256 || '',
-          algorithm: cert.algorithm || '',
+          enabled: normalizedCert.enabled !== false,
+          type: normalizedCert.type || '',
+          label: normalizedCert.label || '',
+          subject: normalizedCert.subject || '',
+          issuer: normalizedCert.issuer || '',
+          serialNumber: normalizedCert.serialNumber || '',
+          validFrom: normalizedCert.validFrom || '',
+          validTo: normalizedCert.validTo || '',
+          fingerprintSha256: normalizedCert.fingerprintSha256 || '',
+          algorithm: normalizedCert.algorithm || '',
         }
       : null;
 
   return {
-    representativeName: String(s?.representativeName || 'Jonathan McAuley').trim(),
+    representativeName: normalizeRepresentativeName(s?.representativeName || DEFAULT_REPRESENTATIVE_NAME),
     businessName: String(s?.businessName || '6th Sense Personal').trim(),
     signatureDataUrl: String(s?.signatureDataUrl || ''),
     signatureMethod: s?.signatureMethod || 'none',
@@ -590,10 +621,10 @@ export async function parseCertificateFile(file) {
 }
 
 export async function generateLocalSigningCertificate({
-  representativeName = 'Jonathan McAuley',
+  representativeName = DEFAULT_REPRESENTATIVE_NAME,
   businessName = '6th Sense Personal',
 } = {}) {
-  const rep = String(representativeName || 'Jonathan McAuley').trim();
+  const rep = normalizeRepresentativeName(representativeName || DEFAULT_REPRESENTATIVE_NAME);
   const biz = String(businessName || '6th Sense Personal').trim();
 
   if (typeof window === 'undefined' || !window.crypto?.subtle) {
@@ -749,9 +780,9 @@ export function formatRepresentativeInfo({ formType = '', ticket = null, setting
     ticket?.intake?.rawIntake?.businessRepSnapshot ||
     null;
 
-  const name = String(
-    local?.representativeName || snapshot?.representativeName || 'Jonathan McAuley'
-  ).trim();
+  const name = normalizeRepresentativeName(
+    local?.representativeName || snapshot?.representativeName || DEFAULT_REPRESENTATIVE_NAME
+  );
   const businessName = String(
     local?.businessName || snapshot?.businessName || '6th Sense Personal'
   ).trim();
@@ -760,11 +791,12 @@ export function formatRepresentativeInfo({ formType = '', ticket = null, setting
     local?.signatureDataUrl || snapshot?.signatureDataUrl || ''
   );
 
-  const localCert = local?.certificate;
+  const localCert = normalizeCertificateNames(local?.certificate);
+  const snapshotCert = normalizeCertificateNames(snapshot?.certificate);
   const certificate = isCertificateConfigured(localCert)
     ? localCert
-    : isCertificateConfigured(snapshot?.certificate)
-      ? snapshot.certificate
+    : isCertificateConfigured(snapshotCert)
+      ? snapshotCert
       : null;
 
   const title = resolveRepresentativeTitle(formType, ticket);

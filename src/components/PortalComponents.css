@@ -2435,3 +2435,377 @@
   color: #34D399;
   margin-left: 0.35rem;
 }
+
+/* ─── Shared Portal Panel Headers, View Toggles & Formatted Report Styles ─── */
+.client-panel-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.client-panel-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.client-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(11, 15, 25, 0.75);
+  border: 1px solid rgba(226, 232, 240, 0.2);
+  gap: 2px;
+}
+
+.client-view-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.32rem 0.68rem;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted-slate, #94A3B8);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.client-view-toggle-btn:hover {
+  color: var(--crisp-frost, #F8FAFC);
+}
+
+.client-view-toggle-btn.active {
+  background: rgba(59, 130, 246, 0.26);
+  color: var(--crisp-frost, #F8FAFC);
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.35);
+}
+
+.client-live-sync-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--muted-slate, #94A3B8);
+  margin-top: 0.25rem;
+}
+
+.client-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--status-emerald, #34D399);
+  flex-shrink: 0;
+}
+
+.client-empty-box {
+  padding: 1.25rem;
+  text-align: center;
+  border-radius: 10px;
+  background: rgba(11, 15, 25, 0.45);
+  border: 1px dashed rgba(226, 232, 240, 0.2);
+  color: var(--muted-slate, #94A3B8);
+  font-size: 0.84rem;
+}
+
+/* ── Service Log Highlight Cards ── */
+.client-slog-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.client-slog-highlight-card {
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.client-slog-highlight-card.outcome {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  border-left: 3px solid #34D399;
+}
+
+.client-slog-highlight-card.recs {
+  background: rgba(168, 85, 247, 0.1);
+  border: 1px solid rgba(192, 132, 252, 0.32);
+  border-left: 3px solid #C084FC;
+}
+
+.client-slog-highlight-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.4rem;
+}
+
+.client-slog-highlight-card.outcome .client-slog-highlight-title { color: #34D399; }
+.client-slog-highlight-card.recs .client-slog-highlight-title { color: #C084FC; }
+
+.client-slog-highlight-body + .client-slog-highlight-body {
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed rgba(226, 232, 240, 0.14);
+}
+
+.slog-table-row-clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.slog-table-row-clickable:hover {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+/* ── Meetings Calendar View ── */
+.client-cal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.client-cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.client-cal-month-label {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  color: var(--crisp-frost, #F8FAFC);
+}
+
+.client-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.client-cal-weekday {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted-slate, #94A3B8);
+  padding: 0.3rem 0;
+  text-transform: uppercase;
+}
+
+.client-cal-cell {
+  min-height: 70px;
+  border-radius: 8px;
+  padding: 0.35rem;
+  background: rgba(11, 15, 25, 0.55);
+  border: 1px solid rgba(226, 232, 240, 0.12);
+  color: var(--soft-frost, #E2E8F0);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.client-cal-cell.empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+
+.client-cal-cell:not(.empty):hover {
+  border-color: rgba(125, 211, 252, 0.4);
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.client-cal-cell.today {
+  border-color: rgba(249, 115, 22, 0.6);
+}
+
+.client-cal-cell.selected {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: var(--ice-cyan, #7DD3FC);
+}
+
+.client-cal-day-num {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.client-cal-events-dots {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.client-cal-event-pill {
+  font-size: 0.6rem;
+  line-height: 1.25;
+  padding: 1px 4px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.client-cal-event-pill.emerald { background: rgba(52, 211, 153, 0.2); color: #34D399; }
+.client-cal-event-pill.orange { background: rgba(249, 115, 22, 0.2); color: #FB923C; }
+.client-cal-event-pill.danger { background: rgba(239, 68, 68, 0.2); color: #FCA5A5; }
+
+.client-cal-more {
+  font-size: 0.6rem;
+  color: var(--muted-slate, #94A3B8);
+}
+
+.client-cal-selected-panel {
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: rgba(11, 15, 25, 0.55);
+  border: 1px solid rgba(226, 232, 240, 0.16);
+}
+
+.client-cal-selected-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--soft-frost, #E2E8F0);
+}
+
+/* ── Cost Saving Audit Report Detail Cards ── */
+.client-audit-report-wrap {
+  margin-bottom: 1.5rem;
+}
+
+.client-audit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.client-audit-kpi-card {
+  padding: 0.95rem 1.05rem;
+  border-radius: 12px;
+  background: rgba(14, 22, 36, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.client-audit-kpi-card.emerald { border-color: rgba(52, 211, 153, 0.36); background: rgba(16, 185, 129, 0.08); }
+.client-audit-kpi-card.cyan { border-color: rgba(125, 211, 252, 0.36); background: rgba(59, 130, 246, 0.08); }
+.client-audit-kpi-card.orange { border-color: rgba(249, 115, 22, 0.4); background: rgba(249, 115, 22, 0.08); }
+
+.client-audit-kpi-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-slate, #94A3B8);
+}
+
+.client-audit-kpi-value {
+  font-family: var(--font-mono);
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--crisp-frost, #F8FAFC);
+  line-height: 1.15;
+}
+
+.client-audit-kpi-value small {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.8;
+  margin-left: 2px;
+}
+
+.client-audit-kpi-value.emerald { color: #34D399; }
+.client-audit-kpi-value.cyan { color: #7DD3FC; }
+.client-audit-kpi-value.orange { color: #FB923C; }
+
+.client-audit-kpi-sub {
+  font-size: 0.72rem;
+  color: var(--muted-slate, #94A3B8);
+}
+
+.client-audit-programs-grid,
+.client-audit-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+}
+
+.client-audit-program-card {
+  padding: 0.85rem 0.95rem;
+  border-radius: 10px;
+  background: rgba(14, 22, 36, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.18);
+  border-left: 3px solid #34D399;
+}
+
+.client-audit-breakdown-card {
+  padding: 0.85rem 0.95rem;
+  border-radius: 10px;
+  background: rgba(14, 22, 36, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  border-left: 3px solid #7DD3FC;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.client-audit-breakdown-total {
+  margin-top: 0.75rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: 10px;
+  background: rgba(52, 211, 153, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .client-cal-cell {
+    min-height: 48px;
+    padding: 0.2rem;
+  }
+  .client-cal-event-pill {
+    font-size: 0;
+    height: 6px;
+    padding: 0;
+    border-radius: 9999px;
+  }
+}

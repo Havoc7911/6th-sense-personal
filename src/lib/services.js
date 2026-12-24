@@ -10,7 +10,8 @@ export const serviceCategories = [
         id: "consulting",
         title: "Consulting/Custom",
         detail: "Flexible technical consulting for custom jobs outside our standard service list or projects combining multiple services. Pricing is tailored to scope following consultation.",
-        price: "Consult / Custom"
+        price: "Request Info",
+        actionRoute: "/request-info?service=consulting"
       }
     ]
   },

@@ -4,6 +4,7 @@ import {
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
   Sparkles, DollarSign, Search, Camera, Tag, RefreshCw, Smartphone, Monitor, HardDrive, FileText, MessageSquare, Cpu,
   Download, ExternalLink, CalendarCheck, Eye, Copy, Check, Link2, Mail, Send, AlertTriangle, ShieldCheck,
+  LayoutGrid, Table as TableIcon,
 } from 'lucide-react';
 import {
   EVENT_TYPES,
@@ -1087,6 +1088,31 @@ export default function ServiceLogPanel({
   const [eventsOpen, setEventsOpen] = useState(true);
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'summary' | 'sms'
   const [filterType, setFilterType] = useState('ALL');
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('6s_tech_slog_view');
+      return saved === 'table' ? 'table' : 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const changeViewMode = (mode) => {
+    setViewMode(mode);
+    try { localStorage.setItem('6s_tech_slog_view', mode); } catch { /* ignore */ }
+  };
+  const outcomeEvents = useMemo(
+    () => events.filter((e) => e.event_type === 'Outcome' || e.event_type === 'Resolution'),
+    [events]
+  );
+  const recEvents = useMemo(
+    () => events.filter((e) => e.event_type === 'Recommendations'),
+    [events]
+  );
+  const getHighlightBodyText = (ev) => {
+    const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
+    if (hasMetaNotes) return ev.metadata.notes;
+    return stripLegacyPrefixes(ev.note || '');
+  };
   const [copiedKey, setCopiedKey] = useState(null);
   const [calendarNotice, setCalendarNotice] = useState('');
   const [dispatchingEventId, setDispatchingEventId] = useState(null);
@@ -1589,20 +1615,309 @@ export default function ServiceLogPanel({
                 SMS Updates ({events.filter(isSmsRelatedEvent).length})
               </button>
             </div>
-            <select
-              className="form-input text-xs"
-              style={{ width: '175px', padding: '0.35rem 0.65rem' }}
-              value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
-            >
-              <option value="ALL">All Entry Types</option>
-              {EVENT_TYPES.map((t) => (
-                <option key={t} value={t}>{t}</option>
-              ))}
-            </select>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="client-view-toggle" role="group" aria-label="Service log view mode">
+                <button
+                  type="button"
+                  className={`client-view-toggle-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                  onClick={() => changeViewMode('cards')}
+                >
+                  <LayoutGrid size={13} /> Cards
+                </button>
+                <button
+                  type="button"
+                  className={`client-view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`}
+                  onClick={() => changeViewMode('table')}
+                >
+                  <TableIcon size={13} /> Table
+                </button>
+              </div>
+              <select
+                className="form-input text-xs"
+                style={{ width: '175px', padding: '0.35rem 0.65rem' }}
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+              >
+                <option value="ALL">All Entry Types</option>
+                {EVENT_TYPES.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {/* Redesigned Color-Coded Card List (No Status Column, No Timestamp Column) */}
+          {/* Outcome / Recommendations Highlight Cards (matching Client Portal) */}
+          {(outcomeEvents.length > 0 || recEvents.length > 0) && (
+            <div className="client-slog-highlights">
+              {outcomeEvents.length > 0 && (
+                <div className="client-slog-highlight-card outcome">
+                  <div className="client-slog-highlight-title">
+                    <CheckCircle size={14} /> Outcome &amp; Resolution
+                  </div>
+                  {outcomeEvents.map((ev) => (
+                    <div key={ev.id} className="client-slog-highlight-body">
+                      {deriveCardHeadline(ev) && (
+                        <strong>{deriveCardHeadline(ev)}</strong>
+                      )}
+                      <BulletTree text={getHighlightBodyText(ev)} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {recEvents.length > 0 && (
+                <div className="client-slog-highlight-card recs">
+                  <div className="client-slog-highlight-title">
+                    <Sparkles size={14} /> Recommendations &amp; Next Steps
+                  </div>
+                  {recEvents.map((ev) => (
+                    <div key={ev.id} className="client-slog-highlight-body">
+                      {deriveCardHeadline(ev) && (
+                        <strong>{deriveCardHeadline(ev)}</strong>
+                      )}
+                      <BulletTree text={getHighlightBodyText(ev)} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Redesigned Color-Coded Cards / Table View */}
+          {viewMode === 'table' ? (
+            <div style={{ marginBottom: '1.25rem' }}>
+              {editingId && (() => {
+                const ev = events.find((item) => item.id === editingId);
+                if (!ev) return null;
+                const cfg = getEventTypeConfig(ev.event_type);
+                return (
+                  <div
+                    className="slog-composer animate-fade-in"
+                    style={{ borderLeft: `4px solid ${cfg.color}`, borderColor: cfg.border, marginBottom: '0.85rem' }}
+                  >
+                    <form onSubmit={(e) => handleSaveEdit(e, ev.id)}>
+                      <div className="slog-composer-top">
+                        <span className="text-xs font-bold" style={{ color: cfg.color }}>Edit Entry:</span>
+                        <select
+                          className="form-input text-xs"
+                          style={{ width: '165px' }}
+                          value={editType}
+                          onChange={(e) => {
+                            const nextT = e.target.value;
+                            const nextDef = buildDefaultMeta(nextT);
+                            setEditType(nextT);
+                            setEditMeta({
+                              ...nextDef,
+                              entryDate: editMeta.entryDate || nextDef.entryDate,
+                              entryTime: editMeta.entryTime !== undefined ? editMeta.entryTime : nextDef.entryTime,
+                              attachments: Array.isArray(editMeta.attachments) ? editMeta.attachments : [],
+                              links: {
+                                ...nextDef.links,
+                                ...(editMeta.links || {}),
+                              },
+                              notes: editMeta.notes || '',
+                            });
+                          }}
+                        >
+                          {EVENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                        <select
+                          className="form-input text-xs"
+                          style={{ width: '125px' }}
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value)}
+                        >
+                          {EVENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <label className="checkbox-label text-xs" style={{ gap: '0.4rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={editIncludeInSummary}
+                            onChange={(e) => setEditIncludeInSummary(e.target.checked)}
+                            style={{ width: '15px', height: '15px' }}
+                          />
+                          <span>Include in Summary</span>
+                        </label>
+                      </div>
+                      <DynamicFieldsForm
+                        eventType={editType}
+                        meta={editMeta}
+                        onMetaChange={setEditMeta}
+                        knownAccounts={knownAccounts}
+                        knownIndividuals={knownIndividuals}
+                        ticketId={ticket?.id}
+                        ticket={ticket}
+                        ticketDevices={ticketDevices}
+                        eventId={ev.id}
+                        events={events}
+                        ticketFiles={ticketFiles}
+                        onStatusSuggest={(s) => setEditStatus(s)}
+                        onFileUploaded={onFilesChanged}
+                      />
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
+                        <button type="submit" className="button small-btn" disabled={updating}>
+                          {updating ? 'Saving...' : 'Save Changes'}
+                        </button>
+                        <button type="button" className="button secondary small-btn" onClick={() => setEditingId(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                );
+              })()}
+              {filteredEvents.length === 0 ? (
+                <div className="client-empty-box">
+                  {events.length === 0 ? 'No service log entries yet.' : 'No entries match the current filter.'}
+                </div>
+              ) : (
+                <div className="dev-table-wrap">
+                  <table className="dev-spec-table client-slog-table">
+                    <thead>
+                      <tr>
+                        <th style={{ whiteSpace: 'nowrap' }}>Date / Time</th>
+                        <th style={{ whiteSpace: 'nowrap' }}>Category</th>
+                        <th>Details &amp; Notes</th>
+                        <th style={{ whiteSpace: 'nowrap' }}>Status</th>
+                        <th style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredEvents.map((ev) => {
+                        const cfg = getEventTypeConfig(ev.event_type);
+                        const status = getEventStatus(ev);
+                        const isSummary = isEventIncludedInSummary(ev);
+                        const headline = deriveCardHeadline(ev);
+                        const chips = getMetadataChips(ev);
+                        const hasMetaNotes = Boolean(ev.metadata?.notes && String(ev.metadata.notes).trim());
+                        const nonMetaKeys = Object.keys(ev.metadata || {}).filter(
+                          (k) => ![
+                            'includeInSummary', 'entryDate', 'entryTime', 'attachments', 'dateTime', 'links',
+                            'sendToClientSms', 'smsSent', 'smsInbound', 'smsDeliveryStatus', 'smsMessageId',
+                            'smsSid', 'smsProvider', 'smsSentAt', 'smsTo', 'smsFrom', 'smsHasIcs',
+                            'smsAttachmentCount', 'smsCustomBody', 'smsError', 'direction', 'linkedResourceCode',
+                          ].includes(k)
+                        );
+                        const bodyText = hasMetaNotes
+                          ? ev.metadata.notes
+                          : (nonMetaKeys.length > 0 ? '' : ev.note);
+                        const displayDateTime = formatEntryDateTime(
+                          ev.metadata?.entryDate,
+                          ev.metadata?.entryTime,
+                          ev.metadata?.dateTime,
+                          ev.created_at
+                        ) || '—';
+
+                        return (
+                          <tr
+                            key={ev.id}
+                            className="slog-table-row-clickable"
+                            style={{ background: cfg.bg }}
+                            onClick={(e) => {
+                              if (e.target.closest('button, a, input, select, textarea, label')) return;
+                              startEdit(ev);
+                            }}
+                          >
+                            <td
+                              className="monospace"
+                              style={{
+                                fontSize: '0.75rem',
+                                whiteSpace: 'nowrap',
+                                color: '#94A3B8',
+                                verticalAlign: 'top',
+                                borderLeft: `3px solid ${cfg.color}`,
+                              }}
+                            >
+                              {displayDateTime}
+                            </td>
+                            <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                              <span
+                                className="slog-type-pill"
+                                style={{
+                                  color: cfg.color,
+                                  background: 'rgba(0, 0, 0, 0.35)',
+                                  borderColor: cfg.border,
+                                  fontSize: '0.68rem',
+                                }}
+                              >
+                                {renderEventIcon(cfg.icon, 11)}
+                                {ev.event_type}
+                              </span>
+                            </td>
+                            <td style={{ verticalAlign: 'top' }}>
+                              {headline && <div style={{ fontWeight: 700, color: '#F8FAFC', marginBottom: '0.25rem' }}>{headline}</div>}
+                              {chips.length > 0 && (
+                                <div className="slog-meta-chips" style={{ marginBottom: bodyText ? '0.35rem' : 0 }}>
+                                  {chips.map((c, idx) => {
+                                    const isCopyable = ['User ID', 'Password/PIN', 'Security PIN', 'Recovery', 'URL'].includes(c.label);
+                                    const chipCopyKey = `tbl-${ev.id}-${c.label}-${idx}`;
+                                    return (
+                                      <span key={idx} className="slog-chip" style={{ fontSize: '0.7rem' }}>
+                                        <strong>{c.label}:</strong> {c.value}
+                                        {isCopyable && (
+                                          <button
+                                            type="button"
+                                            className="slog-mini-btn"
+                                            style={{ marginLeft: '0.3rem', padding: '1px 4px', fontSize: '0.62rem' }}
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(String(c.value || ''));
+                                              setCopiedKey(chipCopyKey);
+                                              setTimeout(() => setCopiedKey(null), 1500);
+                                            }}
+                                            title={`Copy ${c.label}`}
+                                          >
+                                            {copiedKey === chipCopyKey ? <Check size={9} /> : <Copy size={9} />}
+                                          </button>
+                                        )}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              {bodyText && <BulletTree text={bodyText} />}
+                            </td>
+                            <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                              <div className="flex flex-col gap-1 items-start">
+                                {status && (
+                                  <span className={`status-badge event-status-${String(status).toLowerCase().replace(/\s+/g, '-')}`} style={{ fontSize: '0.68rem', padding: '0.18rem 0.52rem' }}>
+                                    {status}
+                                  </span>
+                                )}
+                                {isSummary && (
+                                  <span className="summary-indicator-badge" style={{ fontSize: '0.62rem' }}>
+                                    Summary
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap', textAlign: 'right' }}>
+                              <div className="flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEdit(ev)}
+                                  className="slog-icon-btn"
+                                  title="Edit entry"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(ev.id)}
+                                  className="slog-icon-btn danger"
+                                  title="Delete entry"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="slog-list">
             {filteredEvents.length === 0 ? (
               <p className="text-muted text-sm" style={{ textAlign: 'center', padding: '1.5rem 0' }}>
@@ -2107,6 +2422,7 @@ export default function ServiceLogPanel({
               })
             )}
           </div>
+          )}
 
           {/* ── New Entry Composer ── */}
           <form onSubmit={handleAddEntry} className="slog-composer">

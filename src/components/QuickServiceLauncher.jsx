@@ -212,7 +212,7 @@ export default function QuickServiceLauncher() {
                       {cat.items.map((item) => (
                         <Link
                           key={item.id}
-                          to={`/intake?service=${item.id}`}
+                          to={item.actionRoute || `/intake?service=${item.id}`}
                           className="qsl-service-item"
                           onClick={handleNavigate}
                         >

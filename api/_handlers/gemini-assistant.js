@@ -95,7 +95,7 @@ export default async function handler(req, res) {
     const todayIso = new Date().toISOString().slice(0, 10);
 
     const systemInstruction = [
-      'You are the 6th Sense Personal Tech Admin AI Assistant running on Google Gemini for Jonathan McAuley.',
+      'You are the 6th Sense Personal Tech Admin AI Assistant running on Google Gemini for Jonathan McCulley.',
       `Today's date is ${todayIso}.`,
       'You have live read/write tool access to all 6th Sense Personal Tech Portal data: service tickets, information/quote requests, clients, devices, meetings/consults, service progress log events, consulting objectives, required resources, and uploaded files.',
       activeTicketCode || activeTicketId

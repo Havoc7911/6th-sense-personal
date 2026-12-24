@@ -191,7 +191,7 @@ export default function Services() {
                     {cat.items.map((item) => (
                       <Link
                         key={item.id}
-                        to={`/intake?service=${item.id}`}
+                        to={item.actionRoute || `/intake?service=${item.id}`}
                         className="glass-panel service-grid-card"
                       >
                         <div className="service-grid-card-top">
@@ -204,7 +204,7 @@ export default function Services() {
                           <p className="service-detail">{item.detail}</p>
                         )}
                         <div className="service-grid-card-footer">
-                          <span>Start Intake</span>
+                          <span>{item.actionRoute ? 'Request Info' : 'Start Intake'}</span>
                           <ChevronRight size={14} className="service-arrow" />
                         </div>
                       </Link>

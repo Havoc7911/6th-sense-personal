@@ -12,6 +12,7 @@ import {
   formatEntryDateTime,
   deriveCardHeadline,
 } from '../lib/serviceLogSchema';
+import './PortalComponents.css';
 
 const STORAGE_KEY = '6s_meetings_view_mode';
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

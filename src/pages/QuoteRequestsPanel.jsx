@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, ShieldCheck, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone, Pencil, CheckCircle } from 'lucide-react';
+import { Search, ClipboardList, MessageSquare, DollarSign, Ticket, FileInput, X, ArrowRight, User, Phone, Mail, Clock, Shield, ShieldCheck, Zap, ChevronDown, ChevronRight, Unlock, Hash, Pause, Ban, Trash2, TrendingUp, MapPin, Smartphone, Pencil, CheckCircle, LayoutGrid, Table as TableIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   fetchAllQuotes,
@@ -43,7 +43,7 @@ const REQUEST_TYPE_ACCENTS = {
   status_update: '#F97316',
 };
 
-function StatusGroup({ title, quotes, onSelect, defaultOpen = false, accent }) {
+function StatusGroup({ title, quotes, onSelect, defaultOpen = false, accent, viewMode = 'cards' }) {
   const [open, setOpen] = useState(defaultOpen);
   if (!quotes.length) return null;
   return (
@@ -61,87 +61,150 @@ function StatusGroup({ title, quotes, onSelect, defaultOpen = false, accent }) {
         <span className="text-muted text-sm">{open ? 'Collapse' : 'Expand'}</span>
       </button>
       {open && (
-        <div className="quotes-table-wrap glass-panel">
-          <table className="quotes-table">
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Date</th>
-                <th>Status</th>
-                <th>Client</th>
-                <th>Service</th>
-                <th>Priority</th>
-                <th>Estimate</th>
-              </tr>
-            </thead>
-            <tbody>
-              {quotes.map((q) => (
-                <tr
+        viewMode === 'cards' ? (
+          <div className="ticket-grid animate-fade-in">
+            {quotes.map((q) => {
+              const isAuditQuote =
+                q.service === 'cost-saving-audit' ||
+                Boolean(q.intake?.auditAnswers || q.intake?.breakdown);
+              const stats = isAuditQuote ? extractAuditSummaryStats(q) : null;
+              const desc = String(q.description || '').trim();
+              const snippet = desc.length > 110 ? `${desc.slice(0, 110)}…` : desc;
+              return (
+                <div
                   key={q.id}
+                  className="ticket-card glass-panel"
+                  style={{ borderLeft: `3px solid ${accent}` }}
                   onClick={() => onSelect(q)}
-                  className="clickable-row"
+                  onKeyDown={(e) => e.key === 'Enter' && onSelect(q)}
+                  role="button"
+                  tabIndex={0}
                 >
-                  <td>
-                    {q.ticket_code ? (
-                      <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981', fontSize: '0.85rem' }}>
-                        {q.ticket_code}
-                      </span>
-                    ) : (
-                      <span className="text-muted">—</span>
-                    )}
-                  </td>
-                  <td className="text-muted text-sm whitespace-nowrap">
-                    {new Date(q.created_at).toLocaleDateString()}
-                  </td>
-                  <td>
+                  <div className="ticket-card-header">
+                    <span className="ticket-id" style={{ fontFamily: 'monospace', color: q.ticket_code ? '#34D399' : undefined }}>
+                      {q.ticket_code || 'No Code'}
+                    </span>
                     <span className={`status-badge ${(q.status || 'pending').toLowerCase().replace(/ /g, '-')}`}>
-                      {q.status}
+                      {q.status || 'Pending'}
                     </span>
-                  </td>
-                  <td>
-                    <div className="flex flex-col">
-                      <span>{q.name}</span>
-                      <span className="text-xs text-muted">{q.email}</span>
+                  </div>
+                  <div className="ticket-card-body">
+                    <h3 className="ticket-client" style={{ marginBottom: '0.15rem' }}>{q.name}</h3>
+                    {q.email && <p className="text-xs text-muted" style={{ margin: '0 0 0.5rem' }}>{q.email}</p>}
+                    <div className="flex items-center gap-2 flex-wrap mb-2">
+                      <span className="ticket-service" style={{ margin: 0, fontWeight: 600 }}>
+                        {q.service ? formatJobType(q.service) : 'General Inquiry'}
+                      </span>
+                      {stats && stats.totalAnnualRecurring > 0 && (
+                        <span className="dev-badge emerald" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                          ~${Math.round(stats.totalAnnualRecurring).toLocaleString()}/yr
+                        </span>
+                      )}
+                      {q.estimate_amount && (
+                        <span className="dev-badge orange monospace" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                          Est: ${q.estimate_amount}
+                        </span>
+                      )}
                     </div>
-                  </td>
-                  <td>
-                    {(() => {
-                      const isAuditQuote =
-                        q.service === 'cost-saving-audit' ||
-                        Boolean(q.intake?.auditAnswers || q.intake?.breakdown);
-                      const stats = isAuditQuote ? extractAuditSummaryStats(q) : null;
-                      return (
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span>{q.service ? formatJobType(q.service) : <span className="text-muted">—</span>}</span>
-                          {stats && stats.totalAnnualRecurring > 0 && (
-                            <span
-                              className="dev-badge emerald"
-                              style={{ fontSize: '0.68rem', padding: '1px 6px', whiteSpace: 'nowrap' }}
-                            >
-                              ~${Math.round(stats.totalAnnualRecurring).toLocaleString()}/yr
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </td>
-                  <td>
+                    {snippet && (
+                      <p className="text-xs text-muted" style={{ margin: 0, lineHeight: 1.45 }}>
+                        {snippet}
+                      </p>
+                    )}
+                  </div>
+                  <div className="ticket-card-footer">
+                    <span className="text-muted text-sm">{new Date(q.created_at).toLocaleDateString()}</span>
                     <span className={`priority-badge ${(q.priority || 'normal').toLowerCase()}`}>
-                      {q.priority || 'Normal'}
+                      {q.priority || 'Normal'} Priority
                     </span>
-                  </td>
-                  <td>{q.estimate_amount ? `$${q.estimate_amount}` : '—'}</td>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="quotes-table-wrap glass-panel">
+            <table className="quotes-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Client</th>
+                  <th>Service</th>
+                  <th>Priority</th>
+                  <th>Estimate</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {quotes.map((q) => (
+                  <tr
+                    key={q.id}
+                    onClick={() => onSelect(q)}
+                    className="clickable-row"
+                  >
+                    <td style={{ borderLeft: `3px solid ${accent}` }}>
+                      {q.ticket_code ? (
+                        <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981', fontSize: '0.85rem' }}>
+                          {q.ticket_code}
+                        </span>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
+                    </td>
+                    <td className="text-muted text-sm whitespace-nowrap">
+                      {new Date(q.created_at).toLocaleDateString()}
+                    </td>
+                    <td>
+                      <span className={`status-badge ${(q.status || 'pending').toLowerCase().replace(/ /g, '-')}`}>
+                        {q.status}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="flex flex-col">
+                        <span>{q.name}</span>
+                        <span className="text-xs text-muted">{q.email}</span>
+                      </div>
+                    </td>
+                    <td>
+                      {(() => {
+                        const isAuditQuote =
+                          q.service === 'cost-saving-audit' ||
+                          Boolean(q.intake?.auditAnswers || q.intake?.breakdown);
+                        const stats = isAuditQuote ? extractAuditSummaryStats(q) : null;
+                        return (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span>{q.service ? formatJobType(q.service) : <span className="text-muted">—</span>}</span>
+                            {stats && stats.totalAnnualRecurring > 0 && (
+                              <span
+                                className="dev-badge emerald"
+                                style={{ fontSize: '0.68rem', padding: '1px 6px', whiteSpace: 'nowrap' }}
+                              >
+                                ~${Math.round(stats.totalAnnualRecurring).toLocaleString()}/yr
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </td>
+                    <td>
+                      <span className={`priority-badge ${(q.priority || 'normal').toLowerCase()}`}>
+                        {q.priority || 'Normal'}
+                      </span>
+                    </td>
+                    <td>{q.estimate_amount ? `$${q.estimate_amount}` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
       )}
     </div>
   );
 }
 
-function RequestTypeGroup({ requestType, quotes, onSelect }) {
+function RequestTypeGroup({ requestType, quotes, onSelect, viewMode = 'cards' }) {
   const [open, setOpen] = useState(true);
   const label = REQUEST_TYPE_LABELS[requestType] || requestType;
   const accent = REQUEST_TYPE_ACCENTS[requestType] || '#94a3b8';
@@ -179,13 +242,13 @@ function RequestTypeGroup({ requestType, quotes, onSelect }) {
 
       {open && (
         <div style={{ paddingLeft: '0.5rem' }}>
-          <StatusGroup title="Needs Action" quotes={actionQuotes} onSelect={onSelect} defaultOpen={true} accent="#F97316" />
-          <StatusGroup title="Replied" quotes={repliedQuotes} onSelect={onSelect} defaultOpen={false} accent="#888888" />
-          <StatusGroup title="Converted" quotes={convertedQuotes} onSelect={onSelect} defaultOpen={false} accent="#10b981" />
-          <StatusGroup title="On Hold" quotes={onHoldQuotes} onSelect={onSelect} defaultOpen={false} accent="#FB923C" />
-          <StatusGroup title="Cancelled" quotes={cancelledQuotes} onSelect={onSelect} defaultOpen={false} accent="#FCA5A5" />
+          <StatusGroup title="Needs Action" quotes={actionQuotes} onSelect={onSelect} defaultOpen={true} accent="#F97316" viewMode={viewMode} />
+          <StatusGroup title="Replied" quotes={repliedQuotes} onSelect={onSelect} defaultOpen={false} accent="#888888" viewMode={viewMode} />
+          <StatusGroup title="Converted" quotes={convertedQuotes} onSelect={onSelect} defaultOpen={false} accent="#10b981" viewMode={viewMode} />
+          <StatusGroup title="On Hold" quotes={onHoldQuotes} onSelect={onSelect} defaultOpen={false} accent="#FB923C" viewMode={viewMode} />
+          <StatusGroup title="Cancelled" quotes={cancelledQuotes} onSelect={onSelect} defaultOpen={false} accent="#FCA5A5" viewMode={viewMode} />
           {otherQuotes.length > 0 && (
-            <StatusGroup title="Other" quotes={otherQuotes} onSelect={onSelect} defaultOpen={false} accent="#94A3B8" />
+            <StatusGroup title="Other" quotes={otherQuotes} onSelect={onSelect} defaultOpen={false} accent="#94A3B8" viewMode={viewMode} />
           )}
         </div>
       )}
@@ -200,6 +263,18 @@ export default function QuoteRequestsPanel() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedQuote, setSelectedQuote] = useState(null);
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('6s_tech_quotes_view');
+      return saved === 'table' ? 'table' : 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const changeViewMode = (mode) => {
+    setViewMode(mode);
+    try { localStorage.setItem('6s_tech_quotes_view', mode); } catch { /* ignore */ }
+  };
 
   // Action states
   const [techResponse, setTechResponse] = useState('');
@@ -454,6 +529,22 @@ export default function QuoteRequestsPanel() {
               <p className="text-muted text-sm">Public requests for quotes and info (live updates). Grouped by request type.</p>
             </div>
             <div className="tech-actions">
+              <div className="client-view-toggle" role="group" aria-label="Information requests view mode">
+                <button
+                  type="button"
+                  className={`client-view-toggle-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                  onClick={() => changeViewMode('cards')}
+                >
+                  <LayoutGrid size={13} /> Cards
+                </button>
+                <button
+                  type="button"
+                  className={`client-view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`}
+                  onClick={() => changeViewMode('table')}
+                >
+                  <TableIcon size={13} /> Table
+                </button>
+              </div>
               <div className="search-bar">
                 <Search size={16} className="search-icon" />
                 <input
@@ -479,6 +570,7 @@ export default function QuoteRequestsPanel() {
               requestType={type}
               quotes={groupedByType[type]}
               onSelect={setSelectedQuote}
+              viewMode={viewMode}
             />
           ))}
           {otherType.length > 0 && (
@@ -486,6 +578,7 @@ export default function QuoteRequestsPanel() {
               requestType="Other"
               quotes={otherType}
               onSelect={setSelectedQuote}
+              viewMode={viewMode}
             />
           )}
         </>

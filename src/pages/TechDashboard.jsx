@@ -6,7 +6,8 @@ import {
   Pencil, Trash2, ToggleLeft, ToggleRight, User, ArrowRight, Printer, CreditCard,
   BadgePercent, TrendingUp, Settings, MapPin, Laptop, Monitor, Tablet, Cpu,
   Eye, EyeOff, Copy, Check, Key, Calendar, Layers, Link2,
-  ShieldCheck, PenTool, RotateCcw, Upload, Award, FileKey, CheckCircle, Mail, Send, Sparkles
+  ShieldCheck, PenTool, RotateCcw, Upload, Award, FileKey, CheckCircle, Mail, Send, Sparkles,
+  LayoutGrid, Table as TableIcon
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
@@ -19,6 +20,8 @@ import InvoiceScheduleEditor from '../components/InvoiceScheduleEditor';
 import FilePreviewModal from '../components/FilePreviewModal';
 import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import ClientAuditReportView, { extractAuditSummaryStats } from '../components/ClientAuditReportView';
+import ClientServiceLogView from '../components/ClientServiceLogView';
+import ClientMeetingsCard from '../components/ClientMeetingsCard';
 import GeminiAssistantPanel from '../components/GeminiAssistantPanel';
 import SmsConsentModal from '../components/SmsConsentModal';
 import SmsComposerModal from '../components/SmsComposerModal';
@@ -500,9 +503,25 @@ function parseIntakeData(ticket) {
 }
 
 // ─── Ticket Group Component ──────────────────────────────────────────────────
-function TicketGroup({ title, items, onSelect, defaultOpen = true, accent = '#10b981' }) {
+function TicketGroup({ title, items, onSelect, defaultOpen = true, accent = '#10b981', viewMode = 'cards' }) {
   const [open, setOpen] = useState(defaultOpen);
   if (!items.length) return null;
+
+  const getAuditSavings = (ticket) => {
+    const isAudit =
+      ticket.rawService === 'cost-saving-audit' ||
+      ticket.raw?.service === 'cost-saving-audit' ||
+      ticket.raw?.job_type === 'cost-saving-audit' ||
+      Boolean(
+        ticket.intake?.rawIntake?.auditAnswers ||
+        ticket.intake?.rawIntake?.breakdown ||
+        ticket.raw?.intake?.auditAnswers ||
+        ticket.raw?.intake?.breakdown
+      );
+    if (!isAudit) return null;
+    const stats = extractAuditSummaryStats(ticket);
+    return stats.totalAnnualRecurring > 0 ? stats.totalAnnualRecurring : null;
+  };
 
   return (
     <div className="ticket-group" style={{ marginBottom: '1.5rem' }}>
@@ -519,67 +538,139 @@ function TicketGroup({ title, items, onSelect, defaultOpen = true, accent = '#10
         <span className="text-muted text-sm">{open ? 'Collapse' : 'Expand'}</span>
       </button>
       {open && (
-        <div className="ticket-grid animate-fade-in">
-          {items.map((ticket) => {
-            const Icon = ticket.icon;
-            return (
-              <div
-                key={ticket.id}
-                className="ticket-card glass-panel"
-                onClick={() => onSelect(ticket)}
-                onKeyDown={(e) => e.key === 'Enter' && onSelect(ticket)}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="ticket-card-header">
-                  <span className="ticket-id">{ticket.ticket_code || ticket.displayId}</span>
-                  <div className="flex gap-2 items-center text-xs">
-                    {ticket.magicLinkRequested && <span className="status-badge" style={{background: '#818cf8', color: '#fff', border: 'none', padding: '2px 6px'}} title="Client has an account">👤 Account</span>}
-                    <span className={`status-badge ${(ticket.status || 'pending').replace(/ /g, '-').toLowerCase()}`}>{ticket.status || 'Pending'}</span>
-                  </div>
-                </div>
-                <div className="ticket-card-body">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className="service-icon-small"><Icon size={20} /></div>
-                    <div>
-                      <h3 className="ticket-client">{ticket.client}</h3>
-                      <p className="ticket-service">{ticket.service}</p>
+        viewMode === 'table' ? (
+          <div className="quotes-table-wrap glass-panel animate-fade-in">
+            <table className="quotes-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Client</th>
+                  <th>Service</th>
+                  <th>Device</th>
+                  <th>Priority</th>
+                  <th>Estimate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((ticket) => {
+                  const annualSavings = getAuditSavings(ticket);
+                  const estimate = ticket.raw?.estimate_amount;
+                  return (
+                    <tr
+                      key={ticket.id}
+                      className="clickable-row"
+                      onClick={() => onSelect(ticket)}
+                    >
+                      <td style={{ borderLeft: `3px solid ${accent}` }}>
+                        <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#34D399', fontSize: '0.85rem' }}>
+                          {ticket.ticket_code || ticket.displayId}
+                        </span>
+                      </td>
+                      <td className="text-muted text-sm whitespace-nowrap">{ticket.date}</td>
+                      <td>
+                        <span className={`status-badge ${(ticket.status || 'pending').replace(/ /g, '-').toLowerCase()}`}>
+                          {ticket.status || 'Pending'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex flex-col">
+                          <span style={{ fontWeight: 600 }}>{ticket.client}</span>
+                          {ticket.magicLinkRequested && (
+                            <span className="text-xs" style={{ color: '#A5B4FC' }}>Account</span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{ticket.service}</span>
+                          {annualSavings && (
+                            <span className="dev-badge emerald" style={{ fontSize: '0.68rem', padding: '1px 6px', whiteSpace: 'nowrap' }}>
+                              ~${Math.round(annualSavings).toLocaleString()}/yr
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="text-sm text-muted">
+                        {ticket.intake.brand || ticket.intake.deviceType || '—'}
+                      </td>
+                      <td>
+                        <span className={`priority-badge ${(ticket.priority || 'normal').toLowerCase()}`}>
+                          {ticket.priority || 'Normal'}
+                        </span>
+                      </td>
+                      <td className="monospace">
+                        {estimate ? (
+                          <span className="dev-badge orange" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                            ${estimate}
+                          </span>
+                        ) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="ticket-grid animate-fade-in">
+            {items.map((ticket) => {
+              const Icon = ticket.icon;
+              const annualSavings = getAuditSavings(ticket);
+              const estimate = ticket.raw?.estimate_amount;
+              return (
+                <div
+                  key={ticket.id}
+                  className="ticket-card glass-panel"
+                  style={{ borderLeft: `3px solid ${accent}` }}
+                  onClick={() => onSelect(ticket)}
+                  onKeyDown={(e) => e.key === 'Enter' && onSelect(ticket)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div className="ticket-card-header">
+                    <span className="ticket-id">{ticket.ticket_code || ticket.displayId}</span>
+                    <div className="flex gap-2 items-center text-xs">
+                      {ticket.magicLinkRequested && <span className="status-badge" style={{background: '#818cf8', color: '#fff', border: 'none', padding: '2px 6px'}} title="Client has an account">👤 Account</span>}
+                      <span className={`status-badge ${(ticket.status || 'pending').replace(/ /g, '-').toLowerCase()}`}>{ticket.status || 'Pending'}</span>
                     </div>
                   </div>
-                  <p className="ticket-device">
-                    <Smartphone size={14} /> {ticket.intake.brand || ticket.intake.deviceType || '—'}
-                  </p>
-                  {(() => {
-                    const isAudit =
-                      ticket.rawService === 'cost-saving-audit' ||
-                      ticket.raw?.service === 'cost-saving-audit' ||
-                      ticket.raw?.job_type === 'cost-saving-audit' ||
-                      Boolean(
-                        ticket.intake?.rawIntake?.auditAnswers ||
-                        ticket.intake?.rawIntake?.breakdown ||
-                        ticket.raw?.intake?.auditAnswers ||
-                        ticket.raw?.intake?.breakdown
-                      );
-                    if (!isAudit) return null;
-                    const stats = extractAuditSummaryStats(ticket);
-                    if (!stats.totalAnnualRecurring) return null;
-                    return (
-                      <div style={{ marginTop: '-0.5rem', marginBottom: '0.75rem' }}>
-                        <span className="dev-badge emerald" style={{ fontSize: '0.72rem' }}>
-                          <TrendingUp size={12} /> ~${Math.round(stats.totalAnnualRecurring).toLocaleString()}/yr est. savings
-                        </span>
+                  <div className="ticket-card-body">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="service-icon-small"><Icon size={20} /></div>
+                      <div>
+                        <h3 className="ticket-client">{ticket.client}</h3>
+                        <p className="ticket-service">{ticket.service}</p>
                       </div>
-                    );
-                  })()}
+                    </div>
+                    <p className="ticket-device">
+                      <Smartphone size={14} /> {ticket.intake.brand || ticket.intake.deviceType || '—'}
+                    </p>
+                    {(annualSavings || estimate) && (
+                      <div className="flex items-center gap-2 flex-wrap" style={{ marginTop: '-0.35rem', marginBottom: '0.65rem' }}>
+                        {annualSavings && (
+                          <span className="dev-badge emerald" style={{ fontSize: '0.72rem' }}>
+                            <TrendingUp size={12} /> ~${Math.round(annualSavings).toLocaleString()}/yr est. savings
+                          </span>
+                        )}
+                        {estimate && (
+                          <span className="dev-badge orange monospace" style={{ fontSize: '0.72rem' }}>
+                            Est: ${estimate}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="ticket-card-footer">
+                    <span className="text-muted text-sm">{ticket.date}</span>
+                    <span className={`priority-badge ${(ticket.priority || 'normal').toLowerCase()}`}>{ticket.priority} Priority</span>
+                  </div>
                 </div>
-                <div className="ticket-card-footer">
-                  <span className="text-muted text-sm">{ticket.date}</span>
-                  <span className={`priority-badge ${(ticket.priority || 'normal').toLowerCase()}`}>{ticket.priority} Priority</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )
       )}
     </div>
   );
@@ -669,6 +760,7 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
   const generated = buildSummaryFromEvents(ticket, events);
   const defaultText = hasExistingSummary ? ticket.raw.summary : generated;
   const [text, setText] = useState(defaultText);
+  const [modalMode, setModalMode] = useState('preview'); // 'preview' | 'edit'
   const [saving, setSaving] = useState(false);
   const [includePortalAccess, setIncludePortalAccess] = useState(() =>
     Boolean(
@@ -694,26 +786,58 @@ function SummaryModal({ ticket, events, files = [], onClose, onSave }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-panel glass-panel" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="flex items-center gap-2" style={{ color: 'var(--primary)' }}>
+      <div
+        className="modal-panel glass-panel"
+        style={{ maxWidth: '920px', width: '95%', maxHeight: '90vh', overflowY: 'auto' }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex justify-between items-center flex-wrap gap-3 mb-4">
+          <h3 className="flex items-center gap-2 m-0" style={{ color: 'var(--primary)' }}>
             <FileCheck size={20} /> Service Summary
           </h3>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="client-view-toggle" role="group" aria-label="Summary view mode">
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${modalMode === 'preview' ? 'active' : ''}`}
+                onClick={() => setModalMode('preview')}
+              >
+                <LayoutGrid size={13} /> Formatted Report
+              </button>
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${modalMode === 'edit' ? 'active' : ''}`}
+                onClick={() => setModalMode('edit')}
+              >
+                <Pencil size={13} /> Edit Text
+              </button>
+            </div>
             <button onClick={regenerate} className="button secondary small-btn" title="Re-generate from event log" style={{fontSize:'0.78rem'}}>
               ↺ Re-generate
             </button>
             <button onClick={onClose} className="icon-button"><X size={20} /></button>
           </div>
         </div>
-        <p className="text-muted text-sm mb-3">This summary will be visible to the client in their portal.</p>
-        <textarea
-          className="form-input"
-          rows="12"
-          value={text}
-          onChange={e => setText(e.target.value)}
-          style={{ fontFamily: 'monospace', fontSize: '0.875rem' }}
-        />
+        <p className="text-muted text-sm mb-3">
+          {modalMode === 'preview'
+            ? 'Live preview formatted identically to the Client Portal report (with Cards & Table toggle).'
+            : 'Edit the raw summary text below. This summary will be visible to the client in their portal.'}
+        </p>
+        {modalMode === 'preview' ? (
+          <ClientServiceLogView
+            ticket={{ ...ticket, summary: text }}
+            events={events}
+            onPrintSummary={() => generateServiceSummaryPrint(ticket, text, events, null, files, { includePortalAccess })}
+          />
+        ) : (
+          <textarea
+            className="form-input"
+            rows="12"
+            value={text}
+            onChange={e => setText(e.target.value)}
+            style={{ fontFamily: 'monospace', fontSize: '0.875rem' }}
+          />
+        )}
         <label className="checkbox-label text-xs mt-3" style={{ gap: '0.45rem' }}>
           <input
             type="checkbox"
@@ -899,7 +1023,7 @@ function SettingsPanel() {
     e.preventDefault();
     const updated = saveBusinessSettings({
       ...bizSettings,
-      representativeName: bizSettings.representativeName.trim() || 'Jonathan McAuley',
+      representativeName: bizSettings.representativeName.trim() || 'Jonathan McCulley',
       businessName: bizSettings.businessName.trim() || '6th Sense Personal',
     });
     setBizSettings(updated);
@@ -919,7 +1043,7 @@ function SettingsPanel() {
         ...bizSettings,
         certificate: {
           ...parsedCert,
-          subject: parsedCert.subject || bizSettings.representativeName || 'Jonathan McAuley',
+          subject: parsedCert.subject || bizSettings.representativeName || 'Jonathan McCulley',
           issuer: parsedCert.issuer || parsedCert.algorithm || 'Uploaded Certificate Authority',
         },
       });
@@ -1165,7 +1289,7 @@ function SettingsPanel() {
               className="form-input text-sm"
               value={bizSettings.representativeName}
               onChange={(e) => setBizSettings({ ...bizSettings, representativeName: e.target.value })}
-              placeholder="Jonathan McAuley"
+              placeholder="Jonathan McCulley"
               required
             />
           </div>
@@ -1771,6 +1895,18 @@ export default function TechDashboard() {
   const [statusTagFilter, setStatusTagFilter] = useState('ALL');
   const [priorityTagFilter, setPriorityTagFilter] = useState('ALL');
   const [serviceTagFilter, setServiceTagFilter] = useState('ALL');
+  const [ticketsViewMode, setTicketsViewMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('6s_tech_tickets_view');
+      return saved === 'table' ? 'table' : 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const changeTicketsViewMode = (mode) => {
+    setTicketsViewMode(mode);
+    try { localStorage.setItem('6s_tech_tickets_view', mode); } catch { /* ignore */ }
+  };
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -2991,6 +3127,22 @@ export default function TechDashboard() {
                           </p>
                         </div>
                         <div className="tech-actions">
+                          <div className="client-view-toggle" role="group" aria-label="Service queue view mode">
+                            <button
+                              type="button"
+                              className={`client-view-toggle-btn ${ticketsViewMode === 'cards' ? 'active' : ''}`}
+                              onClick={() => changeTicketsViewMode('cards')}
+                            >
+                              <LayoutGrid size={13} /> Cards
+                            </button>
+                            <button
+                              type="button"
+                              className={`client-view-toggle-btn ${ticketsViewMode === 'table' ? 'active' : ''}`}
+                              onClick={() => changeTicketsViewMode('table')}
+                            >
+                              <TableIcon size={13} /> Table
+                            </button>
+                          </div>
                           <div className="search-bar">
                             <Search size={16} className="search-icon" />
                             <input
@@ -3102,9 +3254,9 @@ export default function TechDashboard() {
 
                   return (
                     <div className="ticket-groups">
-                      <TicketGroup title="Needs Action" items={needsAction} onSelect={setSelectedTicket} accent="#FCA5A5" />
-                      <TicketGroup title="In Progress" items={inProgress} onSelect={setSelectedTicket} accent="#FB923C" />
-                      <TicketGroup title="Closed" items={closed} onSelect={setSelectedTicket} defaultOpen={false} accent="#9ca3af" />
+                      <TicketGroup title="Needs Action" items={needsAction} onSelect={setSelectedTicket} accent="#FCA5A5" viewMode={ticketsViewMode} />
+                      <TicketGroup title="In Progress" items={inProgress} onSelect={setSelectedTicket} accent="#FB923C" viewMode={ticketsViewMode} />
+                      <TicketGroup title="Closed" items={closed} onSelect={setSelectedTicket} defaultOpen={false} accent="#9ca3af" viewMode={ticketsViewMode} />
                     </div>
                   );
                 })()}
@@ -3324,6 +3476,15 @@ export default function TechDashboard() {
                     return (
                       <div className="detail-panel glass-panel span-3">
                         <ClientAuditReportView record={selectedTicket} forceUnlocked />
+                      </div>
+                    );
+                  })()}
+                  {(() => {
+                    const scheduledMeetings = events.filter((e) => isScheduledEventType(e.event_type));
+                    if (scheduledMeetings.length === 0) return null;
+                    return (
+                      <div className="detail-panel glass-panel span-3">
+                        <ClientMeetingsCard meetings={scheduledMeetings} />
                       </div>
                     );
                   })()}

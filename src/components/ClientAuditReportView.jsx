@@ -7,6 +7,7 @@ import { calculateAuditSavings } from '../lib/auditSchema';
 import { fetchAuditPrograms, DEFAULT_PROGRAMS, AUDIT_PILLARS } from '../lib/auditPrograms';
 import { generateCostSavingAuditPrint } from '../api/data';
 import { formatTicketId } from '../lib/ticketId';
+import './PortalComponents.css';
 
 function parseLegacyAuditNumbers(text = '') {
   const s = String(text || '');
@@ -50,6 +51,7 @@ export function extractAuditSummaryStats(record) {
 
 export default function ClientAuditReportView({ record, isQuote = false, forceUnlocked = false }) {
   const [programs, setPrograms] = useState(DEFAULT_PROGRAMS);
+  const [breakdownView, setBreakdownView] = useState('cards'); // 'cards' | 'table'
   const [programView, setProgramView] = useState('cards'); // 'cards' | 'table'
   const [copiedKey, setCopiedKey] = useState('');
 
@@ -257,54 +259,117 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
         </div>
       )}
 
-      {/* Categorized Savings Breakdown Table */}
+      {/* Categorized Savings Breakdown (Cards / Table Toggle) */}
       {breakdown.length > 0 && (
         <div className="dev-card" style={{ marginTop: '1rem' }}>
           <div className="dev-card-header">
             <span className="dev-card-title">
               <TrendingUp size={15} /> Categorized Savings Breakdown
             </span>
+            <div className="client-view-toggle" role="group" aria-label="Savings breakdown view mode">
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${breakdownView === 'cards' ? 'active' : ''}`}
+                onClick={() => setBreakdownView('cards')}
+              >
+                <LayoutGrid size={12} /> Cards
+              </button>
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${breakdownView === 'table' ? 'active' : ''}`}
+                onClick={() => setBreakdownView('table')}
+              >
+                <TableIcon size={12} /> Table
+              </button>
+            </div>
           </div>
-          <div className="dev-table-wrap">
-            <table className="dev-spec-table">
-              <thead>
-                <tr>
-                  <th>Service Category</th>
-                  <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Est. Monthly</th>
-                  <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Est. Yearly</th>
-                  <th>Optimization &amp; Action Plan</th>
-                </tr>
-              </thead>
-              <tbody>
+          {breakdownView === 'cards' ? (
+            <div className="dev-card-body">
+              <div className="client-audit-breakdown-grid">
                 {breakdown.map((item, idx) => (
-                  <tr key={idx}>
-                    <td style={{ fontWeight: 700, color: '#F8FAFC' }}>{item.category}</td>
-                    <td className="monospace" style={{ textAlign: 'right', color: '#34D399', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                      +${Math.round(Number(item.monthly || 0)).toLocaleString()}/mo
-                    </td>
-                    <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                      +${Math.round(Number(item.annual || 0)).toLocaleString()}/yr
-                    </td>
-                    <td style={{ fontSize: '0.78rem', color: '#CBD5E1' }}>{item.insight}</td>
-                  </tr>
+                  <div key={idx} className="client-audit-breakdown-card">
+                    <div className="flex justify-between items-start gap-2 flex-wrap">
+                      <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.9rem' }}>
+                        {item.category}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="dev-badge emerald monospace" style={{ fontSize: '0.72rem' }}>
+                          +${Math.round(Number(item.monthly || 0)).toLocaleString()}/mo
+                        </span>
+                        <span className="dev-badge orange monospace" style={{ fontSize: '0.72rem' }}>
+                          +${Math.round(Number(item.annual || 0)).toLocaleString()}/yr
+                        </span>
+                      </div>
+                    </div>
+                    {item.insight && (
+                      <div className="text-xs" style={{ color: '#CBD5E1', lineHeight: 1.45 }}>
+                        {item.insight}
+                      </div>
+                    )}
+                  </div>
                 ))}
-              </tbody>
-              <tfoot>
-                <tr style={{ background: 'rgba(52, 211, 153, 0.08)' }}>
-                  <td style={{ fontWeight: 800, color: '#F8FAFC' }}>Total Potential Savings</td>
-                  <td className="monospace" style={{ textAlign: 'right', color: '#34D399', fontWeight: 800, whiteSpace: 'nowrap' }}>
+              </div>
+              <div className="client-audit-breakdown-total">
+                <div>
+                  <strong style={{ color: '#F8FAFC', fontSize: '0.88rem' }}>Total Potential Savings</strong>
+                  {totalUpfront > 0 && (
+                    <div className="text-xs text-muted">
+                      Plus +${Math.round(totalUpfront).toLocaleString()} upfront bonuses/credits
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="dev-badge emerald monospace" style={{ fontSize: '0.82rem', fontWeight: 800 }}>
                     +${Math.round(totalMonthly).toLocaleString()}/mo
-                  </td>
-                  <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                  </span>
+                  <span className="dev-badge orange monospace" style={{ fontSize: '0.82rem', fontWeight: 800 }}>
                     +${Math.round(totalAnnualRecurring).toLocaleString()}/yr
-                  </td>
-                  <td className="text-xs text-muted">
-                    {totalUpfront > 0 ? `Plus +$${Math.round(totalUpfront).toLocaleString()} upfront bonuses/credits` : 'Recurring annual projection'}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="dev-table-wrap">
+              <table className="dev-spec-table">
+                <thead>
+                  <tr>
+                    <th>Service Category</th>
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Est. Monthly</th>
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Est. Yearly</th>
+                    <th>Optimization &amp; Action Plan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {breakdown.map((item, idx) => (
+                    <tr key={idx}>
+                      <td style={{ fontWeight: 700, color: '#F8FAFC' }}>{item.category}</td>
+                      <td className="monospace" style={{ textAlign: 'right', color: '#34D399', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        +${Math.round(Number(item.monthly || 0)).toLocaleString()}/mo
+                      </td>
+                      <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        +${Math.round(Number(item.annual || 0)).toLocaleString()}/yr
+                      </td>
+                      <td style={{ fontSize: '0.78rem', color: '#CBD5E1' }}>{item.insight}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr style={{ background: 'rgba(52, 211, 153, 0.08)' }}>
+                    <td style={{ fontWeight: 800, color: '#F8FAFC' }}>Total Potential Savings</td>
+                    <td className="monospace" style={{ textAlign: 'right', color: '#34D399', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                      +${Math.round(totalMonthly).toLocaleString()}/mo
+                    </td>
+                    <td className="monospace" style={{ textAlign: 'right', color: '#FB923C', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                      +${Math.round(totalAnnualRecurring).toLocaleString()}/yr
+                    </td>
+                    <td className="text-xs text-muted">
+                      {totalUpfront > 0 ? `Plus +$${Math.round(totalUpfront).toLocaleString()} upfront bonuses/credits` : 'Recurring annual projection'}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
