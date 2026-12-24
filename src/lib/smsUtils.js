@@ -213,7 +213,8 @@ export function buildEventSmsDraft(eventType, meta = {}, ticket = null, options 
   const ticketCode = String(
     ticket?.ticket_code || ticket?.displayId || ticket?.raw?.ticket_code || ''
   ).trim();
-  const prefix = ticketCode ? `[6th Sense · ${ticketCode}] ` : '[6th Sense] ';
+  const prefix = ticketCode ? `6th Sense Personal (${ticketCode}): ` : '6th Sense Personal: ';
+  const includePortalLink = Boolean(options?.includePortalLink);
 
   if (isSensitiveEventType(eventType)) {
     const label =
@@ -221,8 +222,10 @@ export function buildEventSmsDraft(eventType, meta = {}, ticket = null, options 
         ? meta.institution || meta.payAppProvider || 'Financial Account'
         : meta.appSite || meta.accountName || 'Account';
     const actionLabel = meta.accountStatus || meta.action || 'Updated';
-    const base = `${prefix}Security & account update logged for ${label} (${actionLabel}). Sensitive details are stored securely in your Client Portal.`;
-    return options.portalUrl ? `${base}\nPortal: ${options.portalUrl}` : base;
+    const base = includePortalLink && options.portalUrl
+      ? `${prefix}Security & account update logged for ${label} (${actionLabel}). Sensitive details are stored securely in your Client Portal.`
+      : `${prefix}Security & account update logged for ${label} (${actionLabel}). Check your Client Portal for details.`;
+    return includePortalLink && options.portalUrl ? `${base}\nPortal: ${options.portalUrl}` : base;
   }
 
   if (eventType === 'Meeting' || eventType === 'Consult') {
@@ -270,7 +273,7 @@ export function buildEventSmsDraft(eventType, meta = {}, ticket = null, options 
 
   const noteSnippet = rawNotes ? (rawNotes.length > 180 ? `${rawNotes.slice(0, 177)}...` : rawNotes) : '';
   const lines = [`${prefix}${headline}`, noteSnippet].filter(Boolean);
-  if (options.portalUrl) {
+  if (includePortalLink && options.portalUrl) {
     lines.push(`Portal: ${options.portalUrl}`);
   }
   return lines.join('\n');

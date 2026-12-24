@@ -977,9 +977,11 @@ function SmsPreviewTray({
   customBody,
   bodyDirty,
   includeIcs,
+  includePortalLink = false,
   onBodyChange,
   onResetBody,
   onIncludeIcsChange,
+  onIncludePortalLinkChange = null,
   onOpenConsentModal,
 }) {
   const consent = getTicketSmsConsent(ticket, clientProfile);
@@ -987,8 +989,8 @@ function SmsPreviewTray({
     const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
     const code = ticket?.ticket_code || '';
     const portalUrl = portalOrigin ? `${portalOrigin}/portal${code ? `?code=${encodeURIComponent(code)}` : ''}` : '';
-    return buildEventSmsDraft(eventType, meta, ticket, { portalUrl });
-  }, [eventType, meta, ticket]);
+    return buildEventSmsDraft(eventType, meta, ticket, { portalUrl, includePortalLink });
+  }, [eventType, meta, ticket, includePortalLink]);
 
   const effectiveBody = bodyDirty ? customBody : autoDraft;
   const seg = calculateSmsSegments(effectiveBody);
@@ -1048,6 +1050,17 @@ function SmsPreviewTray({
       />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', fontSize: '0.72rem', color: '#94A3B8' }}>
+        {onIncludePortalLinkChange && (
+          <label className="checkbox-label text-xs" style={{ gap: '0.35rem', marginBottom: 0 }}>
+            <input
+              type="checkbox"
+              checked={includePortalLink}
+              onChange={(e) => onIncludePortalLinkChange(e.target.checked)}
+              style={{ width: '14px', height: '14px' }}
+            />
+            <span>Include clickable portal link (off by default; carriers may filter .vercel.app links)</span>
+          </label>
+        )}
         {isScheduled && (
           <label className="checkbox-label text-xs" style={{ gap: '0.35rem', marginBottom: 0 }}>
             <input
@@ -1129,6 +1142,7 @@ export default function ServiceLogPanel({
   const [addSmsBody, setAddSmsBody] = useState('');
   const [addSmsBodyDirty, setAddSmsBodyDirty] = useState(false);
   const [addSmsIncludeIcs, setAddSmsIncludeIcs] = useState(true);
+  const [addSmsIncludePortalLink, setAddSmsIncludePortalLink] = useState(false);
 
   // Edit State
   const [editingId, setEditingId] = useState(null);
@@ -1141,6 +1155,7 @@ export default function ServiceLogPanel({
   const [editSmsBody, setEditSmsBody] = useState('');
   const [editSmsBodyDirty, setEditSmsBodyDirty] = useState(false);
   const [editSmsIncludeIcs, setEditSmsIncludeIcs] = useState(true);
+  const [editSmsIncludePortalLink, setEditSmsIncludePortalLink] = useState(false);
 
   const knownAccounts = useMemo(
     () => collectKnownAccounts(ticket, events, clientProfile),
@@ -1308,7 +1323,7 @@ export default function ServiceLogPanel({
     };
   };
 
-  const dispatchEventSmsFromComposer = async ({ type, m, evId, customBody, bodyDirty, includeIcs }) => {
+  const dispatchEventSmsFromComposer = async ({ type, m, evId, customBody, bodyDirty, includeIcs, includePortalLink = false }) => {
     const consent = getTicketSmsConsent(ticket, clientProfile);
     if (!consent.authorized || consent.optedOut) {
       return { skipped: true, reason: consent.optedOut ? 'Client opted out (STOP)' : 'Client SMS consent not authorized' };
@@ -1316,7 +1331,7 @@ export default function ServiceLogPanel({
     const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
     const code = ticket?.ticket_code || '';
     const portalUrl = portalOrigin ? `${portalOrigin}/portal${code ? `?code=${encodeURIComponent(code)}` : ''}` : '';
-    const finalBody = (bodyDirty && customBody.trim()) ? customBody.trim() : buildEventSmsDraft(type, m, ticket, { portalUrl });
+    const finalBody = (bodyDirty && customBody.trim()) ? customBody.trim() : buildEventSmsDraft(type, m, ticket, { portalUrl, includePortalLink });
     const { icsSpec, googleCalendarUrl } = includeIcs ? buildScheduledIcsInfo(type, m, evId) : { icsSpec: null, googleCalendarUrl: '' };
 
     const smsRes = await sendClientSmsUpdate({
@@ -1383,6 +1398,7 @@ export default function ServiceLogPanel({
             customBody: addSmsBody,
             bodyDirty: addSmsBodyDirty,
             includeIcs: isScheduledEventType(eventType) ? (addSmsIncludeIcs || Boolean(cleanMeta.sendToClientSms)) : false,
+            includePortalLink: addSmsIncludePortalLink,
           });
           if (smsRes?.skipped) {
             setCalendarNotice(`Log saved. SMS skipped: ${smsRes.reason}.`);
@@ -1401,6 +1417,7 @@ export default function ServiceLogPanel({
       setAddSmsBody('');
       setAddSmsBodyDirty(false);
       setAddSmsIncludeIcs(true);
+      setAddSmsIncludePortalLink(false);
       if (onEventsChanged) await onEventsChanged();
     } catch (err) {
       alert(err.message || 'Failed to add service log entry');
@@ -1468,6 +1485,7 @@ export default function ServiceLogPanel({
     setEditSmsBody('');
     setEditSmsBodyDirty(false);
     setEditSmsIncludeIcs(true);
+    setEditSmsIncludePortalLink(false);
   };
 
   const handleSaveEdit = async (e, id) => {
@@ -1513,6 +1531,7 @@ export default function ServiceLogPanel({
             customBody: editSmsBody,
             bodyDirty: editSmsBodyDirty,
             includeIcs: isScheduledEventType(editType) ? (editSmsIncludeIcs || Boolean(cleanedEditMeta.sendToClientSms)) : false,
+            includePortalLink: editSmsIncludePortalLink,
           });
           if (smsRes?.skipped) {
             setCalendarNotice(`Changes saved. SMS skipped: ${smsRes.reason}.`);
@@ -1737,6 +1756,21 @@ export default function ServiceLogPanel({
                           />
                           <span>Include in Summary</span>
                         </label>
+                        <label className="checkbox-label text-xs" style={{ gap: '0.4rem', color: '#34D399' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(sendSmsOnEdit || (isScheduledEventType(editType) && editMeta.sendToClientSms))}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setSendSmsOnEdit(checked);
+                              if (isScheduledEventType(editType)) {
+                                setEditMeta({ ...editMeta, sendToClientSms: checked });
+                              }
+                            }}
+                            style={{ width: '15px', height: '15px' }}
+                          />
+                          <span>Send SMS Update</span>
+                        </label>
                       </div>
                       <DynamicFieldsForm
                         eventType={editType}
@@ -1753,6 +1787,29 @@ export default function ServiceLogPanel({
                         onStatusSuggest={(s) => setEditStatus(s)}
                         onFileUploaded={onFilesChanged}
                       />
+                      {(sendSmsOnEdit || (isScheduledEventType(editType) && editMeta.sendToClientSms)) && (
+                        <SmsPreviewTray
+                          eventType={editType}
+                          meta={editMeta}
+                          ticket={ticket}
+                          clientProfile={clientProfile}
+                          customBody={editSmsBody}
+                          bodyDirty={editSmsBodyDirty}
+                          includeIcs={editSmsIncludeIcs}
+                          includePortalLink={editSmsIncludePortalLink}
+                          onBodyChange={(val) => {
+                            setEditSmsBody(val);
+                            setEditSmsBodyDirty(true);
+                          }}
+                          onResetBody={() => {
+                            setEditSmsBody('');
+                            setEditSmsBodyDirty(false);
+                          }}
+                          onIncludeIcsChange={setEditSmsIncludeIcs}
+                          onIncludePortalLinkChange={setEditSmsIncludePortalLink}
+                          onOpenConsentModal={() => setShowSmsConsentModal(true)}
+                        />
+                      )}
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
                         <button type="submit" className="button small-btn" disabled={updating}>
                           {updating ? 'Saving...' : 'Save Changes'}
@@ -2022,6 +2079,7 @@ export default function ServiceLogPanel({
                             customBody={editSmsBody}
                             bodyDirty={editSmsBodyDirty}
                             includeIcs={editSmsIncludeIcs}
+                            includePortalLink={editSmsIncludePortalLink}
                             onBodyChange={(val) => {
                               setEditSmsBody(val);
                               setEditSmsBodyDirty(true);
@@ -2031,6 +2089,7 @@ export default function ServiceLogPanel({
                               setEditSmsBodyDirty(false);
                             }}
                             onIncludeIcsChange={setEditSmsIncludeIcs}
+                            onIncludePortalLinkChange={setEditSmsIncludePortalLink}
                             onOpenConsentModal={() => setShowSmsConsentModal(true)}
                           />
                         )}
@@ -2502,6 +2561,7 @@ export default function ServiceLogPanel({
                 customBody={addSmsBody}
                 bodyDirty={addSmsBodyDirty}
                 includeIcs={addSmsIncludeIcs}
+                includePortalLink={addSmsIncludePortalLink}
                 onBodyChange={(val) => {
                   setAddSmsBody(val);
                   setAddSmsBodyDirty(true);
@@ -2511,6 +2571,7 @@ export default function ServiceLogPanel({
                   setAddSmsBodyDirty(false);
                 }}
                 onIncludeIcsChange={setAddSmsIncludeIcs}
+                onIncludePortalLinkChange={setAddSmsIncludePortalLink}
                 onOpenConsentModal={() => setShowSmsConsentModal(true)}
               />
             )}

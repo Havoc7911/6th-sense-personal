@@ -88,12 +88,12 @@ export default function SmsComposerModal({
       const portalOrigin = typeof window !== 'undefined' ? window.location.origin : '';
       const code = ticket?.ticket_code || '';
       const portalUrl = portalOrigin ? `${portalOrigin}/portal${code ? `?code=${encodeURIComponent(code)}` : ''}` : '';
-      setBody(buildEventSmsDraft(initialEvent.event_type, initialEvent.metadata || {}, ticket, { portalUrl }));
+      setBody(buildEventSmsDraft(initialEvent.event_type, initialEvent.metadata || {}, ticket, { portalUrl, includePortalLink: false }));
     } else {
-      const code = ticket?.ticket_code ? `[6th Sense · ${ticket.ticket_code}] ` : '[6th Sense] ';
+      const code = ticket?.ticket_code ? `6th Sense Personal (${ticket.ticket_code}): ` : '6th Sense Personal: ';
       setBody(
         initialFiles.length > 0
-          ? `${code}Sharing ${initialFiles.length === 1 ? (initialFiles[0].fileName || initialFiles[0].file_name || 'a document') : `${initialFiles.length} files`} for your ticket:`
+          ? `${code}Sharing ${initialFiles.length === 1 ? (initialFiles[0].fileName || initialFiles[0].file_name || 'a document') : `${initialFiles.length} files`} for your ticket.`
           : `${code}Ticket update: `
       );
     }
