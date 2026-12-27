@@ -6,6 +6,30 @@ import {
 } from '../lib/credentialSchema';
 import './PortalComponents.css';
 
+const BANK_INSTITUTION_SUGGESTIONS = [
+  'Chase',
+  'PNC',
+  'First National Bank',
+  'Somerset Trust',
+  'Bank of America',
+  'Wells Fargo',
+  'Chime',
+  'SoFi',
+  'Capital One',
+  'Discover',
+];
+
+const CARD_ISSUER_SUGGESTIONS = [
+  'Chase',
+  'Capital One',
+  'Discover',
+  'Amex',
+  'PNC',
+  'Chime',
+  'Visa',
+  'Mastercard',
+];
+
 export default function FinancialCredentialFields({
   value = {},
   onChange,
@@ -88,10 +112,28 @@ export default function FinancialCredentialFields({
               <input
                 type="text"
                 className={inputClass}
+                list="fin-bank-suggestions"
                 placeholder="e.g. Chase, PNC, Bank of America"
                 value={value.institution || ''}
                 onChange={(e) => update({ institution: e.target.value })}
               />
+              <datalist id="fin-bank-suggestions">
+                {BANK_INSTITUTION_SUGGESTIONS.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+              <div className="quick-pick-chips">
+                {BANK_INSTITUTION_SUGGESTIONS.slice(0, 6).map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    className={`quick-pick-chip${value.institution === b ? ' active' : ''}`}
+                    onClick={() => update({ institution: b })}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label text-xs">Account Type</label>
@@ -171,10 +213,28 @@ export default function FinancialCredentialFields({
               <input
                 type="text"
                 className={inputClass}
+                list="fin-card-suggestions"
                 placeholder={subType === 'Debit Card' ? 'e.g. Chase Debit, Chime Visa' : 'e.g. Chase Sapphire, Capital One'}
                 value={value.institution || ''}
                 onChange={(e) => update({ institution: e.target.value })}
               />
+              <datalist id="fin-card-suggestions">
+                {CARD_ISSUER_SUGGESTIONS.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              <div className="quick-pick-chips">
+                {CARD_ISSUER_SUGGESTIONS.slice(0, 6).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`quick-pick-chip${value.institution === c ? ' active' : ''}`}
+                    onClick={() => update({ institution: c })}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label text-xs">Cardholder Name</label>

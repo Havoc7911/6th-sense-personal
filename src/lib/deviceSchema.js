@@ -62,6 +62,172 @@ export const MANAGED_OPTIONS = [
   { value: 'Parental', label: 'Parental Managed (Child)' },
 ];
 
+export const DEVICE_MODEL_SUGGESTIONS = {
+  apple_mobile: ['iPhone 16 Pro Max', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15 Pro', 'iPhone 15', 'iPhone 14', 'iPhone 13', 'iPhone SE'],
+  samsung_mobile: ['Galaxy S25 Ultra', 'Galaxy S24 Ultra', 'Galaxy S24', 'Galaxy S23', 'Galaxy A55 / A54', 'Galaxy A15', 'Galaxy Z Flip / Fold'],
+  google_mobile: ['Pixel 9 Pro', 'Pixel 9', 'Pixel 8 Pro', 'Pixel 8a', 'Pixel 7 / 7a'],
+  motorola_mobile: ['Moto G Power', 'Moto G Stylus', 'Moto G Play', 'Edge / Razr'],
+  apple_tablet: ['iPad Pro', 'iPad Air', 'iPad (10th Gen)', 'iPad mini'],
+  samsung_tablet: ['Galaxy Tab S9', 'Galaxy Tab S9 FE', 'Galaxy Tab A9+', 'Galaxy Tab A8'],
+  amazon_tablet: ['Fire HD 10', 'Fire HD 8', 'Fire 7', 'Fire Kids'],
+  apple_computer: ['MacBook Air M3/M2', 'MacBook Pro 14"', 'MacBook Pro 16"', 'iMac 24"', 'Mac mini'],
+  windows_computer: ['Dell XPS / Inspiron', 'HP Pavilion / Envy', 'Lenovo ThinkPad / IdeaPad', 'ASUS Zenbook / VivoBook', 'Acer Aspire', 'Microsoft Surface Laptop'],
+};
+
+export function getModelSuggestions(type = 'Smartphone', brand = '') {
+  const b = String(brand || '').toLowerCase();
+  if (type === 'Tablet') {
+    if (b.includes('apple')) return DEVICE_MODEL_SUGGESTIONS.apple_tablet;
+    if (b.includes('samsung')) return DEVICE_MODEL_SUGGESTIONS.samsung_tablet;
+    if (b.includes('amazon') || b.includes('fire')) return DEVICE_MODEL_SUGGESTIONS.amazon_tablet;
+    return [...DEVICE_MODEL_SUGGESTIONS.apple_tablet.slice(0, 3), ...DEVICE_MODEL_SUGGESTIONS.samsung_tablet.slice(0, 2)];
+  }
+  if (type === 'Laptop' || type === 'Desktop') {
+    if (b.includes('apple')) return DEVICE_MODEL_SUGGESTIONS.apple_computer;
+    return DEVICE_MODEL_SUGGESTIONS.windows_computer;
+  }
+  if (b.includes('apple')) return DEVICE_MODEL_SUGGESTIONS.apple_mobile;
+  if (b.includes('samsung')) return DEVICE_MODEL_SUGGESTIONS.samsung_mobile;
+  if (b.includes('google')) return DEVICE_MODEL_SUGGESTIONS.google_mobile;
+  if (b.includes('motorola')) return DEVICE_MODEL_SUGGESTIONS.motorola_mobile;
+  return ['iPhone 15 / 16', 'Galaxy S24 / S25', 'Galaxy A15 / A54', 'Pixel 8 / 9', 'Moto G Power'];
+}
+
+export const RAM_OPTIONS = ['4 GB', '8 GB', '16 GB', '24 GB', '32 GB', '64 GB', '128 GB+', 'Unsure'];
+
+export const STORAGE_OPTIONS = [
+  '64 GB',
+  '128 GB',
+  '256 GB',
+  '512 GB SSD',
+  '1 TB SSD',
+  '2 TB SSD',
+  '4 TB+',
+  'HDD + SSD',
+  'Unsure',
+];
+
+export const CPU_SUGGESTIONS = [
+  'Apple M1 / M2 / M3 / M4',
+  'Intel Core i3 / i5',
+  'Intel Core i7 / i9',
+  'Intel Core Ultra 5 / 7',
+  'AMD Ryzen 5',
+  'AMD Ryzen 7 / 9',
+  'Qualcomm Snapdragon X',
+  'Unsure',
+];
+
+export const GPU_SUGGESTIONS = [
+  'Integrated Graphics',
+  'Apple Integrated GPU',
+  'NVIDIA RTX 3060 / 4060',
+  'NVIDIA RTX 4070+',
+  'AMD Radeon',
+  'Unsure',
+];
+
+export const PORTS_SUGGESTIONS = [
+  'USB-C / Thunderbolt',
+  'USB-A + USB-C',
+  'HDMI + USB',
+  'SD Card Slot',
+  'Ethernet (RJ-45)',
+  '3.5mm Audio Jack',
+];
+
+export const NETWORKING_SUGGESTIONS = [
+  'Wi-Fi 6 / 6E',
+  'Wi-Fi 5',
+  'Ethernet',
+  'Bluetooth 5.x',
+  '5G / LTE',
+  'Zigbee / Matter / Thread',
+];
+
+export const AMOUNT_OWED_OPTIONS = [
+  '$0 (Paid Off)',
+  'Under $100',
+  '$100–$250',
+  '$250–$500',
+  '$500–$800',
+  '$800+',
+  'Unsure',
+];
+
+export const DATA_ALLOWANCE_OPTIONS = [
+  'Unlimited',
+  'Unlimited Plus / Premium',
+  '1 GB',
+  '5 GB',
+  '10 GB',
+  '15 GB',
+  '20–30 GB',
+  '50 GB+',
+  'Talk & Text Only',
+  'Unsure',
+];
+
+export const PLAN_PRICE_OPTIONS = [
+  'Free / Lifeline',
+  'Under $20/mo',
+  '$20–$35/mo',
+  '$35–$50/mo',
+  '$50–$75/mo',
+  '$75–$100/mo',
+  '$100–$150/mo',
+  '$150+/mo',
+  'Unsure',
+];
+
+export const PLAN_NAME_SUGGESTIONS = [
+  'Unlimited Starter / Welcome',
+  'Unlimited Plus / Extra',
+  'By the Gig (Xfinity / Spectrum)',
+  'Prepaid Monthly',
+  'Senior 55+ Plan',
+  'Family / Shared Plan',
+  'Lifeline / Essential',
+];
+
+export const SERVICE_CARD_DENOM_SUGGESTIONS = [
+  '$25 Talk/Text/Data',
+  '$35 Silver Unlimited',
+  '$45 Gold Unlimited',
+  '$55 Platinum Unlimited',
+  '$30 Basic Prepaid',
+  '$40 Prepaid',
+  '$50 Prepaid',
+];
+
+export const LOCAL_TOWN_PRESETS = [
+  'Confluence, PA 15424',
+  'Somerset, PA 15501',
+  'Ohiopyle, PA 15470',
+  'Meyersdale, PA 15552',
+  'Ursina, PA 15485',
+  'Addison, PA 15411',
+  'Remote / Virtual Only',
+];
+
+export const HARDSHIP_PRESET_CHIPS = [
+  'Split into 2 payments',
+  'Pay on next payday / 1st of month',
+  'Fixed income (SSI / SSDI)',
+  'SNAP / Medicaid discount request',
+  'Temporary financial hardship',
+];
+
+export const US_STATE_OPTIONS = [
+  'Pennsylvania (PA)',
+  'West Virginia (WV)',
+  'Maryland (MD)',
+  'Ohio (OH)',
+  'Virginia (VA)',
+  'New York (NY)',
+  'Other US State',
+];
+
 export function isMobileDeviceType(type) {
   return type === 'Smartphone' || type === 'Tablet';
 }

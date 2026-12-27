@@ -117,6 +117,47 @@ export default function ClientObjectivesIntake({
 
             <div className="form-group" style={{ marginBottom: '1rem' }}>
               <label className="form-label">
+                Quick-pick a common goal <span className="optional-label">(saves typing)</span>
+              </label>
+              <select
+                className="form-input"
+                value=""
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  if (!chosen) return;
+                  const ex = CLIENT_GOAL_EXAMPLES.find((c) => c.title === chosen);
+                  if (ex) {
+                    onChange(
+                      safeList.map((row) =>
+                        row.id === item.id
+                          ? {
+                              ...row,
+                              title: ex.title,
+                              details: row.details || ex.details || '',
+                              obstaclesOrNeeds: row.obstaclesOrNeeds || ex.obstaclesOrNeeds || '',
+                            }
+                          : row
+                      )
+                    );
+                  } else {
+                    updateItem(item.id, 'title', chosen);
+                  }
+                }}
+              >
+                <option value="">Select a goal from the list (or type below)...</option>
+                {CLIENT_GOAL_EXAMPLES.map((ex) => (
+                  <option key={ex.label} value={ex.title}>{ex.label}</option>
+                ))}
+                <option value="Lower my monthly mobile, internet, or subscription bills">Lower monthly mobile, internet, or subscription bills</option>
+                <option value="Set up a new smartphone, tablet, or computer and move my data">Set up new device &amp; transfer data</option>
+                <option value="Organize email, passwords, backups, and cloud storage">Organize email, passwords &amp; backups</option>
+                <option value="Help fixing a slow computer, Wi-Fi, or smart home issue">Fix slow computer, Wi-Fi, or smart home issue</option>
+                <option value="Custom consulting project (describe below)">Custom consulting project</option>
+              </select>
+            </div>
+
+            <div className="form-group" style={{ marginBottom: '1rem' }}>
+              <label className="form-label">
                 What would you like to accomplish or get help with? {required && idx === 0 ? '*' : ''}
               </label>
               <input
@@ -167,6 +208,31 @@ export default function ClientObjectivesIntake({
                 <HelpCircle size={14} style={{ color: 'var(--primary)' }} />
                 Anything you already have or might also need help with? <span className="optional-label">(optional)</span>
               </label>
+              <div className="quick-pick-chips" style={{ marginBottom: '0.45rem' }}>
+                {[
+                  'Need a ride / transportation',
+                  'Need help creating an account or email',
+                  'Need help printing or scanning documents',
+                  'Need help calling a provider together',
+                  'Already have ID & documents ready',
+                ].map((chip) => {
+                  const isIncluded = (item.obstaclesOrNeeds || '').includes(chip);
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      className={`quick-pick-chip${isIncluded ? ' active' : ''}`}
+                      onClick={() => {
+                        if (isIncluded) return;
+                        const cur = String(item.obstaclesOrNeeds || '').trim();
+                        updateItem(item.id, 'obstaclesOrNeeds', cur ? `${cur}; ${chip}` : chip);
+                      }}
+                    >
+                      {isIncluded ? '✓ ' : '+ '}{chip}
+                    </button>
+                  );
+                })}
+              </div>
               <input
                 type="text"
                 className="form-input"

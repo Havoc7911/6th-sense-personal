@@ -34,6 +34,10 @@ import {
   CARRIER_OPTIONS,
   LANDLINE_PROVIDER_OPTIONS,
   ACCOUNT_NAME_SUGGESTIONS,
+  LOCAL_TOWN_PRESETS,
+  HARDSHIP_PRESET_CHIPS,
+  PLAN_PRICE_OPTIONS,
+  US_STATE_OPTIONS,
   createInitialDeviceLine,
   normalizeDeviceLine,
   extractChildList,
@@ -713,12 +717,31 @@ export default function IntakeForm() {
             {(showAddress || Boolean(formData.address)) && (
               <div className="animate-fade-in" style={{ marginTop: '0.65rem' }}>
                 <label className="form-label">Service Address / Location</label>
+                <div className="quick-pick-chips" style={{ marginBottom: '0.45rem' }}>
+                  {LOCAL_TOWN_PRESETS.map((town) => (
+                    <button
+                      key={town}
+                      type="button"
+                      className={`quick-pick-chip${(formData.address || '').includes(town) ? ' active' : ''}`}
+                      onClick={() => {
+                        if (town === 'Remote / Virtual Only') {
+                          set('address', town);
+                        } else {
+                          const cur = String(formData.address || '').trim();
+                          set('address', cur && cur !== 'Remote / Virtual Only' && !cur.includes(town) ? `${cur}, ${town}` : town);
+                        }
+                      }}
+                    >
+                      {town}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   className="form-input"
                   value={formData.address || ''}
                   onChange={e => set('address', e.target.value)}
-                  placeholder="e.g. 123 Main St, Confluence, PA 15424"
+                  placeholder="Street number + pick town above (e.g. 123 Main St, Confluence, PA 15424)"
                 />
               </div>
             )}
@@ -1282,6 +1305,25 @@ export default function IntakeForm() {
                       {formData.hardshipFinancing && (
                         <div className="hardship-details animate-fade-in">
                           <label className="form-label">Please briefly describe your situation (optional)</label>
+                          <div className="quick-pick-chips" style={{ marginBottom: '0.45rem' }}>
+                            {HARDSHIP_PRESET_CHIPS.map((chip) => {
+                              const isIncluded = (formData.hardshipDetails || '').includes(chip);
+                              return (
+                                <button
+                                  key={chip}
+                                  type="button"
+                                  className={`quick-pick-chip${isIncluded ? ' active' : ''}`}
+                                  onClick={() => {
+                                    if (isIncluded) return;
+                                    const cur = String(formData.hardshipDetails || '').trim();
+                                    set('hardshipDetails', cur ? `${cur}\n• ${chip}` : `• ${chip}`);
+                                  }}
+                                >
+                                  {isIncluded ? '✓ ' : '+ '}{chip}
+                                </button>
+                              );
+                            })}
+                          </div>
                           <textarea className="form-input form-textarea" rows="3" placeholder="Any details that may help us accommodate your request..." value={formData.hardshipDetails} onChange={e => set('hardshipDetails', e.target.value)}></textarea>
                         </div>
                       )}
@@ -1347,15 +1389,42 @@ export default function IntakeForm() {
 
                 <div className="form-group">
                   <label className="form-label">Number of Lines</label>
-                  <input type="number" className="form-input" value={auditData.numLines} onChange={e => updateAudit('numLines', e.target.value)} />
+                  <select className="form-input" value={auditData.numLines || '1'} onChange={e => updateAudit('numLines', e.target.value)}>
+                    {['1', '2', '3', '4', '5', '6+'].map(n => (
+                      <option key={n} value={n}>{n} {n === '1' ? 'line' : 'lines'}</option>
+                    ))}
+                  </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Contract Length / End Date</label>
-                  <input type="text" className="form-input" placeholder="e.g. 24 months, Ends Dec 2024" value={auditData.contractLength} onChange={e => updateAudit('contractLength', e.target.value)} />
+                  <select className="form-input" value={auditData.contractLength || ''} onChange={e => updateAudit('contractLength', e.target.value)}>
+                    <option value="">Select contract status...</option>
+                    <option value="Month-to-Month / No Contract">Month-to-Month / No Contract</option>
+                    <option value="Under 6 Months Left">Under 6 Months Left</option>
+                    <option value="6–12 Months Left">6–12 Months Left</option>
+                    <option value="12–24 Months Left">12–24 Months Left</option>
+                    <option value="24–36 Months (Device Financing)">24–36 Months (Device Financing)</option>
+                    <option value="Unsure">Unsure</option>
+                  </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Current Service Plan/Price</label>
-                  <input type="text" className="form-input" placeholder="e.g. Unlimited Starter - $65/mo" value={auditData.planPrice} onChange={e => updateAudit('planPrice', e.target.value)} />
+                  <select className="form-input" value={PLAN_PRICE_OPTIONS.includes(auditData.planPrice) ? auditData.planPrice : (auditData.planPrice ? 'Other' : '')} onChange={e => updateAudit('planPrice', e.target.value)}>
+                    <option value="">Select monthly cost...</option>
+                    {PLAN_PRICE_OPTIONS.map(p => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                    <option value="Other">Other</option>
+                  </select>
+                  {(auditData.planPrice === 'Other' || (auditData.planPrice && !PLAN_PRICE_OPTIONS.includes(auditData.planPrice))) && (
+                    <input
+                      type="text"
+                      className="form-input mt-2"
+                      placeholder="Enter plan name / monthly price"
+                      value={auditData.planPrice === 'Other' ? '' : auditData.planPrice}
+                      onChange={e => updateAudit('planPrice', e.target.value)}
+                    />
+                  )}
                 </div>
                 <div className="form-group">
                   <label className="form-label">Is Service Currently Active?</label>
@@ -1460,11 +1529,20 @@ export default function IntakeForm() {
                 </div>
                 <div className="form-group">
                   <label className="form-label">State of Residence</label>
-                  <input type="text" className="form-input" placeholder="e.g. Pennsylvania" value={auditData.state} onChange={e => updateAudit('state', e.target.value)} />
+                  <select className="form-input" value={US_STATE_OPTIONS.includes(auditData.state) ? auditData.state : (auditData.state ? 'Other US State' : '')} onChange={e => updateAudit('state', e.target.value)}>
+                    <option value="">Select state...</option>
+                    {US_STATE_OPTIONS.map(st => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Household Size</label>
-                  <input type="number" className="form-input" value={auditData.householdSize} onChange={e => updateAudit('householdSize', e.target.value)} />
+                  <select className="form-input" value={auditData.householdSize || '1'} onChange={e => updateAudit('householdSize', e.target.value)}>
+                    {['1', '2', '3', '4', '5', '6', '7+'].map(n => (
+                      <option key={n} value={n}>{n} {n === '1' ? 'person' : 'people'}</option>
+                    ))}
+                  </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Veteran / Military Status?</label>

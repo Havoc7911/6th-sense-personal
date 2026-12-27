@@ -24,6 +24,8 @@ import {
 } from '../lib/consultingSchema';
 import {
   LANDLINE_PROVIDER_OPTIONS,
+  LOCAL_TOWN_PRESETS,
+  HARDSHIP_PRESET_CHIPS,
   createInitialDeviceLine,
   normalizeDeviceLine,
   extractChildList,
@@ -439,12 +441,31 @@ export default function QuoteRequest() {
             {(showAddress || Boolean(formData.address)) && (
               <div className="animate-fade-in" style={{ marginTop: '0.65rem' }}>
                 <label className="form-label">Service Address / Location</label>
+                <div className="quick-pick-chips" style={{ marginBottom: '0.45rem' }}>
+                  {LOCAL_TOWN_PRESETS.map((town) => (
+                    <button
+                      key={town}
+                      type="button"
+                      className={`quick-pick-chip${(formData.address || '').includes(town) ? ' active' : ''}`}
+                      onClick={() => {
+                        if (town === 'Remote / Virtual Only') {
+                          set('address', town);
+                        } else {
+                          const cur = String(formData.address || '').trim();
+                          set('address', cur && cur !== 'Remote / Virtual Only' && !cur.includes(town) ? `${cur}, ${town}` : town);
+                        }
+                      }}
+                    >
+                      {town}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   className="form-input"
                   value={formData.address}
                   onChange={e => set('address', e.target.value)}
-                  placeholder="e.g. 123 Main St, Confluence, PA 15424"
+                  placeholder="Street number + pick town above (e.g. 123 Main St, Confluence, PA 15424)"
                 />
               </div>
             )}
@@ -650,15 +671,19 @@ export default function QuoteRequest() {
                   <div className="animate-fade-in" style={{ borderTop: '1px solid rgba(226, 232, 240, 0.12)', paddingTop: '1rem' }}>
                     <div className="form-group">
                       <label className="form-label">Do you currently receive SNAP or Medicaid benefits?</label>
-                      <div className="radio-group">
-                        <label className="radio-option">
-                          <input type="radio" name="snapMedicaid" value="yes" checked={formData.snapMedicaid === 'yes'} onChange={e => set('snapMedicaid', e.target.value)} />
-                          <span>Yes</span>
-                        </label>
-                        <label className="radio-option">
-                          <input type="radio" name="snapMedicaid" value="no" checked={formData.snapMedicaid === 'no'} onChange={e => set('snapMedicaid', e.target.value)} />
-                          <span>No</span>
-                        </label>
+                      <div className="pill-radio-group" role="radiogroup" aria-label="SNAP or Medicaid benefits">
+                        {[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }].map(opt => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={formData.snapMedicaid === opt.value}
+                            className={`pill-radio-btn${formData.snapMedicaid === opt.value ? ' active' : ''}`}
+                            onClick={() => set('snapMedicaid', opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
 
@@ -670,6 +695,25 @@ export default function QuoteRequest() {
                       {formData.hardshipFinancing && (
                         <div className="hardship-details animate-fade-in">
                           <label className="form-label">Please briefly describe your situation (optional)</label>
+                          <div className="quick-pick-chips" style={{ marginBottom: '0.45rem' }}>
+                            {HARDSHIP_PRESET_CHIPS.map((chip) => {
+                              const isIncluded = (formData.hardshipDetails || '').includes(chip);
+                              return (
+                                <button
+                                  key={chip}
+                                  type="button"
+                                  className={`quick-pick-chip${isIncluded ? ' active' : ''}`}
+                                  onClick={() => {
+                                    if (isIncluded) return;
+                                    const cur = String(formData.hardshipDetails || '').trim();
+                                    set('hardshipDetails', cur ? `${cur}\n• ${chip}` : `• ${chip}`);
+                                  }}
+                                >
+                                  {isIncluded ? '✓ ' : '+ '}{chip}
+                                </button>
+                              );
+                            })}
+                          </div>
                           <textarea className="form-input quote-textarea" rows="3" placeholder="Any details that may help us accommodate your request..." value={formData.hardshipDetails} onChange={e => set('hardshipDetails', e.target.value)}></textarea>
                         </div>
                       )}

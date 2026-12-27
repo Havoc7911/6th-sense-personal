@@ -6,6 +6,18 @@ import {
   MANAGED_OPTIONS,
   DEVICE_BRAND_SUGGESTIONS,
   DEVICE_OS_SUGGESTIONS,
+  getModelSuggestions,
+  RAM_OPTIONS,
+  STORAGE_OPTIONS,
+  CPU_SUGGESTIONS,
+  GPU_SUGGESTIONS,
+  PORTS_SUGGESTIONS,
+  NETWORKING_SUGGESTIONS,
+  AMOUNT_OWED_OPTIONS,
+  DATA_ALLOWANCE_OPTIONS,
+  PLAN_PRICE_OPTIONS,
+  PLAN_NAME_SUGGESTIONS,
+  SERVICE_CARD_DENOM_SUGGESTIONS,
   createInitialDeviceLine,
   isMobileDeviceType,
   isComputerDeviceType,
@@ -181,10 +193,28 @@ export default function DeviceLineEditor({
                   <input
                     type="text"
                     className="form-input text-sm"
+                    list={`dev-model-${key}`}
                     placeholder={isComputer ? 'e.g. MacBook Pro 14, XPS 15' : 'e.g. iPhone 15 Pro, Galaxy S24'}
                     value={line.model || ''}
                     onChange={(e) => updateLine(line.id, 'model', e.target.value)}
                   />
+                  <datalist id={`dev-model-${key}`}>
+                    {getModelSuggestions(line.type, line.brand).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                  <div className="quick-pick-chips">
+                    {getModelSuggestions(line.type, line.brand).slice(0, 5).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`quick-pick-chip${line.model === m ? ' active' : ''}`}
+                        onClick={() => updateLine(line.id, 'model', m)}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {(!compactMode || isComputer || !isMobile || Boolean(line.os)) && (
@@ -339,60 +369,166 @@ export default function DeviceLineEditor({
                       <input
                         type="text"
                         className="form-input text-sm"
+                        list={`dev-cpu-${key}`}
                         placeholder="e.g. Intel Core i7, Apple M3, Ryzen 7"
                         value={line.cpu || ''}
                         onChange={(e) => updateLine(line.id, 'cpu', e.target.value)}
                       />
+                      <datalist id={`dev-cpu-${key}`}>
+                        {CPU_SUGGESTIONS.map((opt) => (
+                          <option key={opt} value={opt} />
+                        ))}
+                      </datalist>
+                      <div className="quick-pick-chips">
+                        {CPU_SUGGESTIONS.slice(0, 4).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`quick-pick-chip${line.cpu === opt ? ' active' : ''}`}
+                            onClick={() => updateLine(line.id, 'cpu', opt)}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Graphics (GPU)</label>
                       <input
                         type="text"
                         className="form-input text-sm"
+                        list={`dev-gpu-${key}`}
                         placeholder="e.g. NVIDIA RTX 4060, Integrated"
                         value={line.gpu || ''}
                         onChange={(e) => updateLine(line.id, 'gpu', e.target.value)}
                       />
+                      <datalist id={`dev-gpu-${key}`}>
+                        {GPU_SUGGESTIONS.map((opt) => (
+                          <option key={opt} value={opt} />
+                        ))}
+                      </datalist>
+                      <div className="quick-pick-chips">
+                        {GPU_SUGGESTIONS.slice(0, 3).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`quick-pick-chip${line.gpu === opt ? ' active' : ''}`}
+                            onClick={() => updateLine(line.id, 'gpu', opt)}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Memory (RAM)</label>
-                      <input
-                        type="text"
+                      <select
                         className="form-input text-sm"
-                        placeholder="e.g. 16GB DDR5, 32GB Unified"
-                        value={line.ram || ''}
-                        onChange={(e) => updateLine(line.id, 'ram', e.target.value)}
-                      />
+                        value={RAM_OPTIONS.includes(line.ram) ? line.ram : (line.ram ? 'Other' : '')}
+                        onChange={(e) => updateLine(line.id, 'ram', e.target.value === 'Other' ? 'Other' : e.target.value)}
+                      >
+                        <option value="">Select RAM...</option>
+                        {RAM_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        <option value="Other">Other</option>
+                      </select>
+                      {(line.ram === 'Other' || (line.ram && !RAM_OPTIONS.includes(line.ram))) && (
+                        <input
+                          type="text"
+                          className="form-input text-sm mt-2"
+                          placeholder="Enter custom RAM (e.g. 20GB)"
+                          value={line.ram === 'Other' ? '' : line.ram}
+                          onChange={(e) => updateLine(line.id, 'ram', e.target.value)}
+                        />
+                      )}
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Disk Drives / Storage</label>
-                      <input
-                        type="text"
+                      <select
                         className="form-input text-sm"
-                        placeholder="e.g. 1TB NVMe SSD"
-                        value={line.storage || ''}
-                        onChange={(e) => updateLine(line.id, 'storage', e.target.value)}
-                      />
+                        value={STORAGE_OPTIONS.includes(line.storage) ? line.storage : (line.storage ? 'Other' : '')}
+                        onChange={(e) => updateLine(line.id, 'storage', e.target.value === 'Other' ? 'Other' : e.target.value)}
+                      >
+                        <option value="">Select Storage...</option>
+                        {STORAGE_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                        <option value="Other">Other</option>
+                      </select>
+                      {(line.storage === 'Other' || (line.storage && !STORAGE_OPTIONS.includes(line.storage))) && (
+                        <input
+                          type="text"
+                          className="form-input text-sm mt-2"
+                          placeholder="Enter custom storage"
+                          value={line.storage === 'Other' ? '' : line.storage}
+                          onChange={(e) => updateLine(line.id, 'storage', e.target.value)}
+                        />
+                      )}
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Ports &amp; Expansion</label>
                       <input
                         type="text"
                         className="form-input text-sm"
+                        list={`dev-ports-${key}`}
                         placeholder="e.g. 2x USB-C, HDMI, SD slot"
                         value={line.ports || ''}
                         onChange={(e) => updateLine(line.id, 'ports', e.target.value)}
                       />
+                      <datalist id={`dev-ports-${key}`}>
+                        {PORTS_SUGGESTIONS.map((opt) => (
+                          <option key={opt} value={opt} />
+                        ))}
+                      </datalist>
+                      <div className="quick-pick-chips">
+                        {PORTS_SUGGESTIONS.slice(0, 4).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`quick-pick-chip${(line.ports || '').includes(opt) ? ' active' : ''}`}
+                            onClick={() => {
+                              const cur = String(line.ports || '').trim();
+                              if (cur.includes(opt)) return;
+                              updateLine(line.id, 'ports', cur ? `${cur}, ${opt}` : opt);
+                            }}
+                          >
+                            + {opt}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label text-xs">Networking &amp; Connectivity</label>
                       <input
                         type="text"
                         className="form-input text-sm"
+                        list={`dev-net-${key}`}
                         placeholder="e.g. Wi-Fi 6E, Ethernet"
                         value={line.networking || ''}
                         onChange={(e) => updateLine(line.id, 'networking', e.target.value)}
                       />
+                      <datalist id={`dev-net-${key}`}>
+                        {NETWORKING_SUGGESTIONS.map((opt) => (
+                          <option key={opt} value={opt} />
+                        ))}
+                      </datalist>
+                      <div className="quick-pick-chips">
+                        {NETWORKING_SUGGESTIONS.slice(0, 4).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`quick-pick-chip${(line.networking || '').includes(opt) ? ' active' : ''}`}
+                            onClick={() => {
+                              const cur = String(line.networking || '').trim();
+                              if (cur.includes(opt)) return;
+                              updateLine(line.id, 'networking', cur ? `${cur}, ${opt}` : opt);
+                            }}
+                          >
+                            + {opt}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -579,13 +715,26 @@ export default function DeviceLineEditor({
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label text-xs">Still Owed on Device ($)</label>
-                        <input
-                          type="text"
+                        <select
                           className="form-input text-sm"
-                          placeholder="e.g. $250 or None"
-                          value={line.amountOwed || ''}
-                          onChange={(e) => updateLine(line.id, 'amountOwed', e.target.value)}
-                        />
+                          value={AMOUNT_OWED_OPTIONS.includes(line.amountOwed) ? line.amountOwed : (line.amountOwed ? 'Other' : '')}
+                          onChange={(e) => updateLine(line.id, 'amountOwed', e.target.value === 'Other' ? 'Other' : e.target.value)}
+                        >
+                          <option value="">Select amount owed...</option>
+                          {AMOUNT_OWED_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                          <option value="Other">Other</option>
+                        </select>
+                        {(line.amountOwed === 'Other' || (line.amountOwed && !AMOUNT_OWED_OPTIONS.includes(line.amountOwed))) && (
+                          <input
+                            type="text"
+                            className="form-input text-sm mt-2"
+                            placeholder="Enter exact amount owed"
+                            value={line.amountOwed === 'Other' ? '' : line.amountOwed}
+                            onChange={(e) => updateLine(line.id, 'amountOwed', e.target.value)}
+                          />
+                        )}
                       </div>
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
@@ -625,32 +774,76 @@ export default function DeviceLineEditor({
                         <input
                           type="text"
                           className="form-input text-sm"
+                          list={`dev-plan-${key}`}
                           placeholder="e.g. Unlimited Plus"
                           value={line.planName || ''}
                           onChange={(e) => updateLine(line.id, 'planName', e.target.value)}
                         />
+                        <datalist id={`dev-plan-${key}`}>
+                          {PLAN_NAME_SUGGESTIONS.map((opt) => (
+                            <option key={opt} value={opt} />
+                          ))}
+                        </datalist>
+                        <div className="quick-pick-chips">
+                          {PLAN_NAME_SUGGESTIONS.slice(0, 4).map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              className={`quick-pick-chip${line.planName === opt ? ' active' : ''}`}
+                              onClick={() => updateLine(line.id, 'planName', opt)}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label text-xs">Data Allowance</label>
-                        <input
-                          type="text"
+                        <select
                           className="form-input text-sm"
-                          placeholder="e.g. Unlimited, 15GB"
-                          value={line.dataAllowance || ''}
-                          onChange={(e) => updateLine(line.id, 'dataAllowance', e.target.value)}
-                        />
+                          value={DATA_ALLOWANCE_OPTIONS.includes(line.dataAllowance) ? line.dataAllowance : (line.dataAllowance ? 'Other' : '')}
+                          onChange={(e) => updateLine(line.id, 'dataAllowance', e.target.value === 'Other' ? 'Other' : e.target.value)}
+                        >
+                          <option value="">Select data...</option>
+                          {DATA_ALLOWANCE_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                          <option value="Other">Other</option>
+                        </select>
+                        {(line.dataAllowance === 'Other' || (line.dataAllowance && !DATA_ALLOWANCE_OPTIONS.includes(line.dataAllowance))) && (
+                          <input
+                            type="text"
+                            className="form-input text-sm mt-2"
+                            placeholder="Enter custom data amount"
+                            value={line.dataAllowance === 'Other' ? '' : line.dataAllowance}
+                            onChange={(e) => updateLine(line.id, 'dataAllowance', e.target.value)}
+                          />
+                        )}
                       </div>
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label text-xs">Cost Per Month ($)</label>
-                        <input
-                          type="text"
+                        <select
                           className="form-input text-sm"
-                          placeholder="e.g. $45/mo"
-                          value={line.planPrice || ''}
-                          onChange={(e) => updateLine(line.id, 'planPrice', e.target.value)}
-                        />
+                          value={PLAN_PRICE_OPTIONS.includes(line.planPrice) ? line.planPrice : (line.planPrice ? 'Other' : '')}
+                          onChange={(e) => updateLine(line.id, 'planPrice', e.target.value === 'Other' ? 'Other' : e.target.value)}
+                        >
+                          <option value="">Select monthly cost...</option>
+                          {PLAN_PRICE_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                          <option value="Other">Other</option>
+                        </select>
+                        {(line.planPrice === 'Other' || (line.planPrice && !PLAN_PRICE_OPTIONS.includes(line.planPrice))) && (
+                          <input
+                            type="text"
+                            className="form-input text-sm mt-2"
+                            placeholder="Enter exact monthly price"
+                            value={line.planPrice === 'Other' ? '' : line.planPrice}
+                            onChange={(e) => updateLine(line.id, 'planPrice', e.target.value)}
+                          />
+                        )}
                       </div>
 
                       <div className="form-group" style={{ marginBottom: 0 }}>
@@ -736,20 +929,56 @@ export default function DeviceLineEditor({
                             <input
                               type="text"
                               className="form-input text-sm"
+                              list={`dev-card-denom-${key}`}
                               placeholder="e.g. $45 Unlimited 30-Day"
                               value={line.servicePinPlan || ''}
                               onChange={(e) => updateLine(line.id, 'servicePinPlan', e.target.value)}
                             />
+                            <datalist id={`dev-card-denom-${key}`}>
+                              {SERVICE_CARD_DENOM_SUGGESTIONS.map((opt) => (
+                                <option key={opt} value={opt} />
+                              ))}
+                            </datalist>
+                            <div className="quick-pick-chips">
+                              {SERVICE_CARD_DENOM_SUGGESTIONS.slice(0, 4).map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  className={`quick-pick-chip${line.servicePinPlan === opt ? ' active' : ''}`}
+                                  onClick={() => updateLine(line.id, 'servicePinPlan', opt)}
+                                >
+                                  {opt}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                           <div className="form-group" style={{ marginBottom: 0 }}>
                             <label className="form-label text-xs">Purchase Price ($)</label>
                             <input
                               type="text"
                               className="form-input text-sm"
+                              list={`dev-card-price-${key}`}
                               placeholder="e.g. $45.00"
                               value={line.servicePinPrice || ''}
                               onChange={(e) => updateLine(line.id, 'servicePinPrice', e.target.value)}
                             />
+                            <datalist id={`dev-card-price-${key}`}>
+                              {['$25', '$30', '$35', '$40', '$45', '$50', '$55', '$60'].map((p) => (
+                                <option key={p} value={p} />
+                              ))}
+                            </datalist>
+                            <div className="quick-pick-chips">
+                              {['$25', '$35', '$45', '$55'].map((p) => (
+                                <button
+                                  key={p}
+                                  type="button"
+                                  className={`quick-pick-chip${line.servicePinPrice === p ? ' active' : ''}`}
+                                  onClick={() => updateLine(line.id, 'servicePinPrice', p)}
+                                >
+                                  {p}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         </div>
                       </div>

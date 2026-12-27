@@ -24,6 +24,35 @@ const DEFAULT_WIZARD_ANSWERS = {
   accepts_service_agreement: true,
 };
 
+const OTHER_US_STATES = [
+  'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut',
+  'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa',
+  'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Massachusetts', 'Michigan', 'Minnesota',
+  'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey',
+  'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon',
+  'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont',
+  'Virginia', 'Washington', 'Wisconsin', 'Wyoming',
+];
+
+const SUBSCRIPTION_BUNDLE_PRESETS = [
+  {
+    label: 'Basic Streaming',
+    keys: ['netflix', 'hulu_disney'],
+  },
+  {
+    label: 'Heavy Streaming + Music',
+    keys: ['netflix', 'hulu_disney', 'max', 'paramount_plus', 'spotify'],
+  },
+  {
+    label: 'Apple Household',
+    keys: ['icloud_plus', 'apple_music', 'apple_tv'],
+  },
+  {
+    label: 'AI + Cloud Power User',
+    keys: ['chatgpt_plus', 'claude_pro', 'google_one', 'microsoft_365'],
+  },
+];
+
 export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [programs, setPrograms] = useState(null);
@@ -215,7 +244,7 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
               return (
                 <div key={q.id} className="audit-q-block">
                   <label className="q-label">{q.label}</label>
-                  <div className="stepper-control">
+                  <div className="stepper-control" style={{ flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="stepper-btn"
@@ -235,9 +264,19 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                     >
                       +
                     </button>
-                    <span className="text-xs text-muted">
-                      {count === 1 ? 'mobile line' : 'mobile lines'}
-                    </span>
+                    <select
+                      className="form-input text-xs"
+                      style={{ width: 'auto', minWidth: '115px', padding: '0.35rem 0.6rem' }}
+                      aria-label={`Select ${q.label}`}
+                      value={count}
+                      onChange={(e) => handleSelectOption(q.id, Number(e.target.value))}
+                    >
+                      {Array.from({ length: q.max - q.min + 1 }, (_, i) => q.min + i).map((num) => (
+                        <option key={num} value={num}>
+                          {num} {num === 1 ? 'line' : 'lines'}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               );
@@ -285,6 +324,19 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       >
                         +
                       </button>
+                      <select
+                        className="form-input text-xs"
+                        style={{ width: 'auto', minWidth: '105px', padding: '0.28rem 0.5rem' }}
+                        aria-label="Select household size"
+                        value={hhSize}
+                        onChange={(e) => handleSelectOption('household_size', Number(e.target.value))}
+                      >
+                        {Array.from({ length: 10 }, (_, i) => i + 1).map((num) => (
+                          <option key={num} value={num}>
+                            {num} {num === 1 ? 'person' : 'people'}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
@@ -404,6 +456,21 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
                       );
                     })}
                   </div>
+                  {q.id === 'state' && val === 'OTHER' && (
+                    <div className="animate-fade-in" style={{ marginTop: '0.75rem', maxWidth: '300px' }}>
+                      <label className="form-label text-xs">Choose your US state:</label>
+                      <select
+                        className="form-input text-sm"
+                        value={answers.other_state || ''}
+                        onChange={(e) => handleSelectOption('other_state', e.target.value)}
+                      >
+                        <option value="">Select state...</option>
+                        {OTHER_US_STATES.map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               );
             }
@@ -414,6 +481,34 @@ export default function AuditWizard({ onComplete, onSwitchToStandardIntake }) {
               return (
                 <div key={q.id} className="audit-q-block">
                   <label className="q-label">{q.label}</label>
+                  {q.id === 'active_subscriptions' && (
+                    <div className="quick-pick-chips" style={{ marginBottom: '0.65rem' }}>
+                      <span className="text-xs text-muted" style={{ alignSelf: 'center', marginRight: '0.25rem' }}>
+                        Quick bundles:
+                      </span>
+                      {SUBSCRIPTION_BUNDLE_PRESETS.map((preset) => {
+                        const allActive = preset.keys.every((k) => selectedList.includes(k));
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className={`quick-pick-chip${allActive ? ' active' : ''}`}
+                            onClick={() => {
+                              setAnswers((prev) => {
+                                const cur = (Array.isArray(prev[q.id]) ? prev[q.id] : []).filter((v) => v !== 'none');
+                                const next = allActive
+                                  ? cur.filter((v) => !preset.keys.includes(v))
+                                  : Array.from(new Set([...cur, ...preset.keys]));
+                                return { ...prev, [q.id]: next.length === 0 ? ['none'] : next };
+                              });
+                            }}
+                          >
+                            {allActive ? '✓ ' : '+ '}{preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className="pills-flex">
                     {q.options.map((opt) => {
                       const isSelected = selectedList.includes(opt.value);

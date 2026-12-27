@@ -22,6 +22,7 @@ import {
   insertTicket,
   updateTicketInfo,
   insertTicketEvent,
+  fetchClientProfileByEmail,
   generateCostSavingAuditPrint,
 } from '../../api/data';
 import { fetchAuditPrograms, AUDIT_PILLARS } from '../../lib/auditPrograms';
@@ -64,6 +65,22 @@ export default function SavingsReport({
   const [processingPayment, setProcessingPayment] = useState(false);
   const [error, setError] = useState('');
   const [copiedCode, setCopiedCode] = useState('');
+
+  useEffect(() => {
+    if (!user?.email || !isSupabaseConfigured()) return;
+    let cancelled = false;
+    fetchClientProfileByEmail(user.email)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        setLeadForm((prev) => ({
+          name: prev.name || profile.name || user?.user_metadata?.full_name || '',
+          email: prev.email || profile.email || user.email,
+          phone: prev.phone || profile.phone || '',
+        }));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.email]);
 
   useEffect(() => {
     if (Array.isArray(propPrograms) && propPrograms.length > 0) {
@@ -621,6 +638,23 @@ export default function SavingsReport({
                 <label className="form-label text-xs">
                   Payment Confirmation / Handle / Last 4 Digits *
                 </label>
+                <div className="quick-pick-chips" style={{ marginBottom: '0.45rem' }}>
+                  {[
+                    'Paid via Card Checkout',
+                    'Paid via PayPal',
+                    'Paid via Cash App',
+                    'Paid via Venmo',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className={`quick-pick-chip${paymentRefInput === chip ? ' active' : ''}`}
+                      onClick={() => setPaymentRefInput(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   required
