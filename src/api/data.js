@@ -32,6 +32,7 @@ import {
   renderPrintFooterHtml,
 } from '../lib/printDocumentChrome';
 import { buildBenefitStepByStepGuides } from '../lib/auditStepGuide';
+import { loadWirelessDealsCatalog, isTmobileDeal } from '../lib/wirelessDealsCatalog';
 import { buildConsultingActionPlanHtml } from '../lib/consultingExport';
 import { getTicketObjectives, getTicketResources } from '../lib/consultingSchema';
 import {
@@ -2714,6 +2715,28 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
     [];
 
   const stepGuides = buildBenefitStepByStepGuides(matchedPrograms, answers);
+  const wirelessDeals = loadWirelessDealsCatalog();
+  const wantsNewPhone =
+    answers.needs_new_phone === 'free_phone' ||
+    answers.needs_new_phone === 'reduced_phone' ||
+    answers.device_status === 'want_upgrade' ||
+    matchedPrograms.some((p) => ['DEV-TOTAL-WIRELESS', 'DEV-NON-TMO-MVNO'].includes(p.program_code));
+  const isComcastXfinitySubscriber =
+    answers.home_internet_provider === 'comcast_xfinity' ||
+    matchedPrograms.some((p) => p.program_code === 'XFIN-SUBSCRIBER-EXCL');
+  const needsLaptopComputer =
+    answers.needs_laptop_computer === 'yes_work_edu_health' ||
+    answers.needs_laptop_computer === true ||
+    matchedPrograms.some((p) => p.program_code === 'GOV-SOMERSET-LAPTOP');
+  const wantsFreeMonthTrial =
+    answers.wants_free_month_trial === 'yes_free_month' ||
+    answers.wants_free_month_trial === true ||
+    matchedPrograms.some((p) => p.program_code === 'OPT-USMOBILE-FREE-MONTH');
+  const isConfluenceArea =
+    (answers.state || 'PA') === 'PA' &&
+    (answers.pa_local_area
+      ? answers.pa_local_area === 'confluence_somerset'
+      : answers.in_somerset_county !== false);
   const threeYearProjected = totalAnnualRecurring * 3 + totalUpfrontAndHardware;
   const assistanceLabel = Array.isArray(answers.assistance_programs) && answers.assistance_programs.length > 0
     ? answers.assistance_programs.map((a) => String(a).replace(/_/g, ' ')).join(', ')
@@ -2790,6 +2813,10 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
         <div><span class="doc-field-label">Device Status:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(String(answers.device_status || answers.financing_status || 'Evaluated').replace(/_/g, ' '))}</strong></div>
         <div><span class="doc-field-label">Wireless Spend:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(String(answers.wireless_spend_bracket || 'Evaluated').replace(/_/g, ' '))}</strong></div>
         <div><span class="doc-field-label">Assistance:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(assistanceLabel)}</strong></div>
+        <div><span class="doc-field-label">New Phone Need:</span> <strong>${escapeHtmlPrint(answers.needs_new_phone === 'free_phone' ? 'Free Phone ($0 / On Us)' : answers.needs_new_phone === 'reduced_phone' ? 'Reduced-Cost Upgrade' : wantsNewPhone ? 'Upgrade / Deal Screening' : 'Keeping Current Phone')}</strong></div>
+        <div><span class="doc-field-label">Home Internet:</span> <strong>${escapeHtmlPrint(answers.home_internet_provider === 'comcast_xfinity' ? 'Comcast / Xfinity (Exclusives Unlocked)' : answers.home_internet_provider === 'verizon_fios_5g' ? 'Verizon Home / Fios' : answers.home_internet_provider === 'other_isp' ? 'Other Cable / ISP' : answers.has_home_internet ? 'Active Home Internet' : 'Evaluated')}</strong></div>
+        <div style="grid-column: 1 / -1;"><span class="doc-field-label">Laptop Need:</span> <strong>${escapeHtmlPrint(needsLaptopComputer ? `Yes — Work / Education / Healthcare${answers.in_somerset_county !== false && (answers.state || 'PA') === 'PA' ? ' (Somerset County, PA Library Loan & PA Grant)' : ''}` : 'No / Already Covered')}</strong></div>
+        <div style="grid-column: 1 / -1;"><span class="doc-field-label">Free Month Trial:</span> <strong>${escapeHtmlPrint(wantsFreeMonthTrial ? 'Yes — US Mobile 30-Day Free Trial (Unlimited Talk/Text + 30GB Data + 5GB Hotspot)' : 'Not Requested')}</strong></div>
       </div>
     </div>
   </div>
@@ -2867,17 +2894,105 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
     </table>
   </div>
 
+  <!-- Live Free & Discounted Phone & MVNO Deals -->
+  ${(wantsNewPhone || isComcastXfinitySubscriber) ? `
+  <div style="margin-bottom: 26px;">
+    <div class="section-title">📱 Current Free &amp; Discounted Phone &amp; MVNO Deals — Updated ${escapeHtmlPrint(wirelessDeals.lastUpdated)}</div>
+    ${isConfluenceArea ? `<div style="margin: 0 0 10px; padding: 8px 12px; border-radius: 6px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; font-size: 11px; line-height: 1.45;"><strong>⚠ Confluence Area Coverage Note:</strong> T-Mobile does not have reliable service in the Confluence, PA area. Verizon and AT&amp;T network deals (Total Wireless, Straight Talk, Visible, Xfinity Mobile, Cricket, US Mobile Warp/Dark Star) are strongly recommended locally.</div>` : ''}
+    ${wantsNewPhone ? `
+      <div style="font-size: 12px; font-weight: 700; color: #0f172a; margin: 8px 0 6px;">Total Wireless — Available Free &amp; Reduced Phones &amp; Requirements (Verizon Network)</div>
+      <table class="doc-table" style="margin-bottom: 16px;">
+        <thead>
+          <tr>
+            <th style="width: 26%;">Phone / Offer</th>
+            <th style="width: 14%;">Promo / Reg</th>
+            <th style="width: 31%;">Eligibility Requirements</th>
+            <th style="width: 18%;">Upfront Plan Cost</th>
+            <th style="width: 11%;">Channel</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${wirelessDeals.totalWireless.map(d => `
+            <tr>
+              <td>
+                <strong style="color:#0f172a; display:block;">${escapeHtmlPrint(d.offerName)}</strong>
+                <span style="font-size:10px; font-weight:700; color:${d.isFreePhone ? '#047857' : '#c2410c'};">${escapeHtmlPrint(d.isFreePhone ? 'FREE PHONE' : d.category)}</span>
+                ${d.specs ? `<div style="font-size:10px; color:#64748b; margin-top:2px;">${escapeHtmlPrint(d.specs)}</div>` : ''}
+              </td>
+              <td>
+                <strong style="font-family:'IBM Plex Mono',monospace; color:${d.isFreePhone ? '#047857' : '#c2410c'}; display:block;">${escapeHtmlPrint(d.promoPrice)}</strong>
+                <span style="font-size:10px; color:#94a3b8; text-decoration:line-through;">${escapeHtmlPrint(d.regularPrice)}</span>
+              </td>
+              <td style="font-size:11px; color:#334155;">${escapeHtmlPrint(d.requirements)}${d.sourceUrl ? `<div style="margin-top:2px; font-family:'IBM Plex Mono',monospace; font-size:9.5px; color:#047857; word-break:break-all;">🔗 <a href="${escapeHtmlPrint(d.sourceUrl)}" style="color:#047857;">${escapeHtmlPrint(d.sourceUrl.replace(/^https?:\/\/(www\.)?/, ''))}</a></div>` : ''}</td>
+              <td style="font-size:11px; color:#1e293b;">${escapeHtmlPrint(d.upfrontPlanCost)}</td>
+              <td style="font-size:10.5px; color:#475569;">${escapeHtmlPrint(d.channel)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+
+      <div style="font-size: 12px; font-weight: 700; color: #0f172a; margin: 10px 0 6px;">Other Recommended MVNO Deals (Verizon, AT&amp;T &amp; T-Mobile Networks)</div>
+      <table class="doc-table" style="margin-bottom: 16px;">
+        <thead>
+          <tr>
+            <th style="width: 22%;">Carrier &amp; Network</th>
+            <th style="width: 28%;">Offer</th>
+            <th style="width: 16%;">Promo Price</th>
+            <th>Requirements &amp; Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${wirelessDeals.otherMvnos.map(d => {
+            const tmoWarn = isConfluenceArea && isTmobileDeal(d);
+            return `
+            <tr>
+              <td style="${tmoWarn ? 'border-left: 3px solid #f59e0b;' : ''}"><strong style="color:#0f172a; display:block;">${escapeHtmlPrint(d.carrier)}</strong><span style="font-size:10px; color:#0369a1; font-weight:700;">${escapeHtmlPrint(d.network)} Network</span>${tmoWarn ? `<div style="font-size:9.5px; color:#b45309; font-weight:700; margin-top:2px;">⚠ Unreliable in Confluence</div>` : ''}</td>
+              <td style="font-size:11.5px; font-weight:600; color:#1e293b;">${escapeHtmlPrint(d.offerName)}</td>
+              <td style="font-family:'IBM Plex Mono',monospace; font-weight:700; color:#047857; font-size:11px;">${escapeHtmlPrint(d.promoPrice)}</td>
+              <td style="font-size:11px; color:#334155;">${escapeHtmlPrint(d.requirements)}${d.sourceUrl ? `<div style="margin-top:2px; font-family:'IBM Plex Mono',monospace; font-size:9.5px; color:#047857; word-break:break-all;">🔗 <a href="${escapeHtmlPrint(d.sourceUrl)}" style="color:#047857;">${escapeHtmlPrint(d.sourceUrl.replace(/^https?:\/\/(www\.)?/, ''))}</a></div>` : ''}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
+    ${isComcastXfinitySubscriber ? `
+      <div style="font-size: 12px; font-weight: 700; color: #0f172a; margin: 10px 0 6px;">Comcast / Xfinity Internet Subscriber Exclusives (Verizon Network)</div>
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th style="width: 26%;">Exclusive Offer</th>
+            <th style="width: 18%;">Promo Price</th>
+            <th style="width: 20%;">Discount Value</th>
+            <th>Requirements</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${wirelessDeals.comcastXfinity.map(d => `
+            <tr>
+              <td><strong style="color:#0f172a; display:block;">${escapeHtmlPrint(d.offerName)}</strong><span style="font-size:10px; color:#0369a1; font-weight:700;">${escapeHtmlPrint(d.category)}</span></td>
+              <td style="font-family:'IBM Plex Mono',monospace; font-weight:700; color:#047857; font-size:11px;">${escapeHtmlPrint(d.promoPrice)}</td>
+              <td style="font-size:11px; color:#1e293b;">${escapeHtmlPrint(d.discountValue)}</td>
+              <td style="font-size:11px; color:#334155;">${escapeHtmlPrint(d.requirements)}${d.sourceUrl ? `<div style="margin-top:2px; font-family:'IBM Plex Mono',monospace; font-size:9.5px; color:#047857; word-break:break-all;">🔗 <a href="${escapeHtmlPrint(d.sourceUrl)}" style="color:#047857;">${escapeHtmlPrint(d.sourceUrl.replace(/^https?:\/\/(www\.)?/, ''))}</a></div>` : ''}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+  </div>
+  ` : ''}
+
   <!-- Auto-Generated Step-by-Step Implementation Guide -->
   ${stepGuides.length > 0 ? `
   <div style="margin-bottom: 26px;">
-    <div class="section-title">🧭 Step-by-Step Implementation Guide for Confirmed Benefits (${stepGuides.length})</div>
+    <div class="section-title">🧭 How to Claim Your Confirmed Benefits — Instructions, Websites &amp; Requirements (${stepGuides.length})</div>
     <table class="doc-table">
       <thead>
         <tr>
           <th style="width: 20%;"># / Confirmed Benefit</th>
           <th style="width: 13%;">Benefit &amp; Value</th>
-          <th style="width: 21%;">Prep &amp; Verification</th>
-          <th>Step-by-Step Instructions</th>
+          <th style="width: 23%;">Website &amp; Requirements</th>
+          <th>Brief Claim Instructions</th>
         </tr>
       </thead>
       <tbody>
@@ -2893,7 +3008,9 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
               <span style="font-size:10.5px; color:#64748b; display:block;">${escapeHtmlPrint(g.timeframe)}</span>
             </td>
             <td>
-              <div style="font-size:11px; color:#0369a1; font-weight:600; margin-bottom:4px;">Verify: ${escapeHtmlPrint(g.verificationChannel)}</div>
+              ${g.referralUrl ? `<div style="font-size:10.5px; margin-bottom:4px; word-break:break-all;"><strong style="color:#0f172a;">Website:</strong> <a href="${escapeHtmlPrint(g.referralUrl)}" style="color:#047857; font-family:'IBM Plex Mono',monospace;">${escapeHtmlPrint(g.referralUrl.replace(/^https?:\/\/(www\.)?/, ''))}</a></div>` : ''}
+              ${g.promoCode ? `<div style="font-size:10.5px; margin-bottom:4px;"><strong style="color:#0f172a;">Promo Code:</strong> <span style="font-family:'IBM Plex Mono',monospace; background:#fef3c7; padding:1px 4px; border-radius:3px;">${escapeHtmlPrint(g.promoCode)}</span></div>` : ''}
+              <div style="font-size:10.5px; color:#0369a1; font-weight:600; margin-bottom:4px;">Verify: ${escapeHtmlPrint(g.verificationChannel)}</div>
               <div>${g.requiredDocs.map(d => `<span class="doc-pill">${escapeHtmlPrint(d)}</span>`).join('')}</div>
             </td>
             <td>
@@ -2905,6 +3022,7 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
                   </li>
                 `).join('')}
               </ol>
+              ${g.tcNotes ? `<div style="margin-top:6px; padding:4px 7px; border-radius:4px; background:#fffbeb; border:1px solid #fde68a; font-size:10px; color:#92400e;"><strong>Note:</strong> ${escapeHtmlPrint(g.tcNotes)}</div>` : ''}
             </td>
           </tr>
         `).join('')}

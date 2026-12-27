@@ -8,6 +8,7 @@ export const SETTING_KEYS = {
   BUSINESS_PUBLIC: 'business_settings_public',
   CALENDAR: 'calendar_settings',
   AUDIT_PORTAL: 'audit_portal_settings',
+  WIRELESS_DEALS: 'wireless_deals_catalog',
   TECH_UI_PREFS: 'tech_ui_prefs',
 };
 
@@ -23,6 +24,7 @@ const LOCAL_KEYS = {
   LEGACY_SIGNATURE: 'tech_signature_img',
   CALENDAR: '6s_calendar_settings',
   AUDIT_PORTAL: '6s_audit_portal_settings_v2',
+  WIRELESS_DEALS: '6s_wireless_deals_catalog_v1',
 };
 
 function canUseStorage() {
@@ -189,9 +191,10 @@ export async function hydrateSiteSettingsFromCloud({
         SETTING_KEYS.BUSINESS_PUBLIC,
         SETTING_KEYS.CALENDAR,
         SETTING_KEYS.AUDIT_PORTAL,
+        SETTING_KEYS.WIRELESS_DEALS,
         SETTING_KEYS.TECH_UI_PREFS,
       ]
-    : [SETTING_KEYS.BUSINESS_PUBLIC, SETTING_KEYS.AUDIT_PORTAL];
+    : [SETTING_KEYS.BUSINESS_PUBLIC, SETTING_KEYS.AUDIT_PORTAL, SETTING_KEYS.WIRELESS_DEALS];
 
   try {
     const { data, error } = await sb
@@ -250,6 +253,13 @@ export async function hydrateSiteSettingsFromCloud({
     if (auditRow?.value && typeof auditRow.value === 'object' && Object.keys(auditRow.value).length > 0) {
       writeJsonLocal(LOCAL_KEYS.AUDIT_PORTAL, auditRow.value);
       keysUpdated.push(SETTING_KEYS.AUDIT_PORTAL);
+    }
+
+    // 3b. Wireless deals catalog (public)
+    const dealsRow = rowMap.get(SETTING_KEYS.WIRELESS_DEALS);
+    if (dealsRow?.value && typeof dealsRow.value === 'object' && Object.keys(dealsRow.value).length > 0) {
+      writeJsonLocal(LOCAL_KEYS.WIRELESS_DEALS, dealsRow.value);
+      keysUpdated.push(SETTING_KEYS.WIRELESS_DEALS);
     }
 
     // 4. Tech Portal UI view prefs (private admin-only)

@@ -18,6 +18,8 @@ import './AuditWizard.css';
 
 const DEFAULT_WIZARD_ANSWERS = {
   state: 'PA',
+  pa_local_area: 'confluence_somerset',
+  in_somerset_county: true,
   household_size: 1,
   lines_count: 1,
   device_ecosystem: 'samsung_android',

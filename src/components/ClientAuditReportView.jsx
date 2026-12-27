@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   TrendingUp, Printer, LayoutGrid, Table as TableIcon,
-  ExternalLink, Copy, Check, FileCheck, Gift, Sparkles, ListChecks,
+  ExternalLink, Copy, Check, FileCheck, Gift, Sparkles, ListChecks, Smartphone, Wifi,
 } from 'lucide-react';
 import { calculateAuditSavings } from '../lib/auditSchema';
 import { fetchAuditPrograms, DEFAULT_PROGRAMS, AUDIT_PILLARS } from '../lib/auditPrograms';
 import { buildBenefitStepByStepGuides } from '../lib/auditStepGuide';
+import { loadWirelessDealsCatalog, isTmobileDeal } from '../lib/wirelessDealsCatalog';
+import { SITE_SETTINGS_SYNC_EVENT } from '../lib/siteSettingsSync';
 import { generateCostSavingAuditPrint } from '../api/data';
 import { formatTicketId } from '../lib/ticketId';
 import './PortalComponents.css';
@@ -52,10 +54,18 @@ export function extractAuditSummaryStats(record) {
 
 export default function ClientAuditReportView({ record, isQuote = false, forceUnlocked = false }) {
   const [programs, setPrograms] = useState(DEFAULT_PROGRAMS);
+  const [wirelessDeals, setWirelessDeals] = useState(() => loadWirelessDealsCatalog());
   const [breakdownView, setBreakdownView] = useState('table'); // 'table' | 'cards'
   const [programView, setProgramView] = useState('table'); // 'table' | 'cards'
+  const [dealsView, setDealsView] = useState('table'); // 'table' | 'cards'
   const [guideView, setGuideView] = useState('table'); // 'table' | 'cards'
   const [copiedKey, setCopiedKey] = useState('');
+
+  useEffect(() => {
+    const onSynced = () => setWirelessDeals(loadWirelessDealsCatalog());
+    window.addEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -120,6 +130,27 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
       totalYearOne,
       threeYearProjected,
       isUnlocked,
+      wantsNewPhone:
+        answers.needs_new_phone === 'free_phone' ||
+        answers.needs_new_phone === 'reduced_phone' ||
+        answers.device_status === 'want_upgrade' ||
+        matchedPrograms.some((p) => ['DEV-TOTAL-WIRELESS', 'DEV-NON-TMO-MVNO'].includes(p.program_code)),
+      isComcastXfinitySubscriber:
+        answers.home_internet_provider === 'comcast_xfinity' ||
+        matchedPrograms.some((p) => p.program_code === 'XFIN-SUBSCRIBER-EXCL'),
+      needsLaptopComputer:
+        answers.needs_laptop_computer === 'yes_work_edu_health' ||
+        answers.needs_laptop_computer === true ||
+        matchedPrograms.some((p) => p.program_code === 'GOV-SOMERSET-LAPTOP'),
+      wantsFreeMonthTrial:
+        answers.wants_free_month_trial === 'yes_free_month' ||
+        answers.wants_free_month_trial === true ||
+        matchedPrograms.some((p) => p.program_code === 'OPT-USMOBILE-FREE-MONTH'),
+      isConfluenceArea:
+        (answers.state || 'PA') === 'PA' &&
+        (answers.pa_local_area
+          ? answers.pa_local_area === 'confluence_somerset'
+          : answers.in_somerset_county !== false),
       auditRef: `AUD-${record.ticket_code || formatTicketId(record.id) || 'REPORT'}`,
     };
   }, [record, programs, forceUnlocked]);
@@ -256,6 +287,54 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                   <td className="dev-lbl">Qualified Programs</td>
                   <td className="dev-val">
                     <strong style={{ color: '#34D399' }}>{matchedPrograms.length} matched</strong>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="dev-lbl">New Phone Need</td>
+                  <td className="dev-val">
+                    <strong>
+                      {answers.needs_new_phone === 'free_phone'
+                        ? 'Free Phone ($0 / On Us)'
+                        : answers.needs_new_phone === 'reduced_phone'
+                          ? 'Reduced-Cost Upgrade'
+                          : reportData.wantsNewPhone
+                            ? 'Upgrade / Deal Screening'
+                            : 'Keeping Current Phone'}
+                    </strong>
+                  </td>
+                  <td className="dev-lbl">Home Internet / ISP</td>
+                  <td className="dev-val">
+                    <strong>
+                      {answers.home_internet_provider === 'comcast_xfinity'
+                        ? 'Comcast / Xfinity (Exclusives Unlocked)'
+                        : answers.home_internet_provider === 'verizon_fios_5g'
+                          ? 'Verizon Home / Fios / 5G'
+                          : answers.home_internet_provider === 'other_isp'
+                            ? 'Other Cable / ISP'
+                            : answers.home_internet_provider === 'none'
+                              ? 'None / Subsidized'
+                              : answers.has_home_internet
+                                ? 'Active Home Internet'
+                                : 'Evaluated'}
+                    </strong>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="dev-lbl">Laptop / Computer Need</td>
+                  <td className="dev-val">
+                    <strong>
+                      {reportData.needsLaptopComputer
+                        ? `Yes — Work, Education, or Healthcare${answers.in_somerset_county !== false && (answers.state || 'PA') === 'PA' ? ' (Somerset County, PA Library Loan & PA Grant)' : ''}`
+                        : 'No / Already Have Reliable Computer Access'}
+                    </strong>
+                  </td>
+                  <td className="dev-lbl">Free Month Trial</td>
+                  <td className="dev-val">
+                    <strong style={{ color: reportData.wantsFreeMonthTrial ? '#34D399' : undefined }}>
+                      {reportData.wantsFreeMonthTrial
+                        ? 'Yes — US Mobile 30-Day Free Trial (30GB Data)'
+                        : 'Not Requested'}
+                    </strong>
                   </td>
                 </tr>
               </tbody>
@@ -542,12 +621,296 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
         </div>
       )}
 
+      {/* Live Free & Discounted Phone & MVNO Deals */}
+      {reportData.isUnlocked && (reportData.wantsNewPhone || reportData.isComcastXfinitySubscriber) && (
+        <div className="dev-card" style={{ marginTop: '1rem' }}>
+          <div className="dev-card-header">
+            <span className="dev-card-title">
+              <Smartphone size={15} style={{ color: '#FB923C' }} /> Current Free &amp; Discounted Phone &amp; MVNO Deals
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="dev-badge blue monospace" style={{ fontSize: '0.64rem' }}>
+                Updated {wirelessDeals.lastUpdated}
+              </span>
+              <div className="client-view-toggle" role="group" aria-label="Phone deals view mode">
+                <button
+                  type="button"
+                  className={`client-view-toggle-btn ${dealsView === 'table' ? 'active' : ''}`}
+                  onClick={() => setDealsView('table')}
+                >
+                  <TableIcon size={12} /> Table
+                </button>
+                <button
+                  type="button"
+                  className={`client-view-toggle-btn ${dealsView === 'cards' ? 'active' : ''}`}
+                  onClick={() => setDealsView('cards')}
+                >
+                  <LayoutGrid size={12} /> Cards
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="dev-card-body" style={{ paddingTop: '0.6rem', paddingBottom: '0.4rem' }}>
+            {reportData.isConfluenceArea && (
+              <div
+                style={{
+                  margin: '0 0 0.85rem',
+                  padding: '0.6rem 0.85rem',
+                  borderRadius: '8px',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(251, 191, 36, 0.45)',
+                  color: '#FDE68A',
+                  fontSize: '0.76rem',
+                  lineHeight: 1.45,
+                }}
+              >
+                <strong>⚠ Confluence Area Coverage Note:</strong> T-Mobile does not have reliable service in the Confluence, PA area. Verizon and AT&amp;T network deals (Total Wireless, Straight Talk, Visible, Xfinity Mobile, Cricket, US Mobile Warp/Dark Star) are strongly recommended locally.
+              </div>
+            )}
+
+            {/* 1. Total Wireless Free & Discounted Phones */}
+            {reportData.wantsNewPhone && (
+              <div style={{ marginBottom: '1rem' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <strong style={{ color: '#F8FAFC', fontSize: '0.88rem' }}>
+                    Total Wireless — Available Free &amp; Reduced Phones &amp; Requirements (Verizon Network)
+                  </strong>
+                  <a
+                    href={wirelessDeals.spreadsheetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: '0.7rem', color: '#7DD3FC', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                  >
+                    Live Deals Sheet <ExternalLink size={10} />
+                  </a>
+                </div>
+                {dealsView === 'table' ? (
+                  <div className="dev-table-wrap">
+                    <table className="dev-spec-table">
+                      <thead>
+                        <tr>
+                          <th>Phone / Offer</th>
+                          <th style={{ whiteSpace: 'nowrap' }}>Promo / Reg</th>
+                          <th>Requirements (Plan, Port-In, ID, Code)</th>
+                          <th>Upfront Plan Cost</th>
+                          <th style={{ whiteSpace: 'nowrap' }}>Channel</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {wirelessDeals.totalWireless.map((d) => (
+                          <tr key={d.id}>
+                            <td style={{ borderLeft: `3px solid ${d.isFreePhone ? '#34D399' : d.isPhoneDeal ? '#FB923C' : '#38BDF8'}` }}>
+                              <div style={{ fontWeight: 700, color: '#F8FAFC' }}>{d.offerName}</div>
+                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                <span className={`dev-badge ${d.isFreePhone ? 'emerald' : d.isPhoneDeal ? 'orange' : 'blue'}`} style={{ fontSize: '0.6rem', padding: '1px 5px' }}>
+                                  {d.isFreePhone ? 'FREE PHONE' : d.category}
+                                </span>
+                              </div>
+                              {d.specs && <div className="text-muted" style={{ fontSize: '0.68rem', marginTop: '2px' }}>{d.specs}</div>}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              <div className="monospace" style={{ fontWeight: 800, color: d.isFreePhone ? '#34D399' : '#FB923C' }}>{d.promoPrice}</div>
+                              <div className="text-muted" style={{ fontSize: '0.66rem', textDecoration: 'line-through' }}>{d.regularPrice}</div>
+                            </td>
+                            <td style={{ fontSize: '0.74rem', color: '#CBD5E1' }}>{d.requirements}</td>
+                            <td style={{ fontSize: '0.73rem', color: '#E2E8F0' }}>{d.upfrontPlanCost}</td>
+                            <td style={{ fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                              <div>{d.channel}</div>
+                              {d.sourceUrl && (
+                                <a href={d.sourceUrl} target="_blank" rel="noreferrer" style={{ color: '#34D399', fontSize: '0.66rem', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                                  View <ExternalLink size={9} />
+                                </a>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="client-audit-programs-grid">
+                    {wirelessDeals.totalWireless.map((d) => (
+                      <div key={d.id} className="client-audit-program-card">
+                        <div className="flex justify-between items-start gap-2 flex-wrap mb-1">
+                          <span className={`dev-badge ${d.isFreePhone ? 'emerald' : d.isPhoneDeal ? 'orange' : 'blue'}`} style={{ fontSize: '0.62rem' }}>
+                            {d.isFreePhone ? 'FREE PHONE' : d.category}
+                          </span>
+                          <span className="monospace" style={{ fontWeight: 800, color: d.isFreePhone ? '#34D399' : '#FB923C', fontSize: '0.84rem' }}>
+                            {d.promoPrice}
+                          </span>
+                        </div>
+                        <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.86rem' }}>{d.offerName}</div>
+                        <div className="text-xs text-muted mt-1">{d.requirements}</div>
+                        <div className="text-xs mt-1" style={{ color: '#7DD3FC' }}>Upfront: {d.upfrontPlanCost}</div>
+                        <div className="flex justify-between items-center mt-2 text-xs text-muted">
+                          <span>{d.channel}</span>
+                          {d.sourceUrl && (
+                            <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="monospace" style={{ color: '#34D399', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.68rem', wordBreak: 'break-all' }}>
+                              {d.sourceUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2. Other Recommended MVNO Deals (Verizon, AT&T & T-Mobile Networks) */}
+            {reportData.wantsNewPhone && (
+              <div style={{ marginBottom: '1rem' }}>
+                <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.88rem', marginBottom: '0.45rem' }}>
+                  Other Recommended MVNO Deals (Verizon, AT&amp;T &amp; T-Mobile Networks)
+                </div>
+                {dealsView === 'table' ? (
+                  <div className="dev-table-wrap">
+                    <table className="dev-spec-table">
+                      <thead>
+                        <tr>
+                          <th>Carrier / Network</th>
+                          <th>Offer</th>
+                          <th style={{ whiteSpace: 'nowrap' }}>Promo Price</th>
+                          <th>Requirements &amp; Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {wirelessDeals.otherMvnos.map((d) => {
+                          const tmoWarn = reportData.isConfluenceArea && isTmobileDeal(d);
+                          return (
+                            <tr key={d.id}>
+                              <td style={{ whiteSpace: 'nowrap', borderLeft: tmoWarn ? '3px solid #F59E0B' : undefined }}>
+                                <strong style={{ color: '#F8FAFC', display: 'block' }}>{d.carrier}</strong>
+                                <div className="flex items-center gap-1 flex-wrap mt-0.5">
+                                  <span className="dev-badge blue" style={{ fontSize: '0.6rem', padding: '1px 5px' }}>{d.network}</span>
+                                  {tmoWarn && (
+                                    <span className="dev-badge amber" style={{ fontSize: '0.58rem', padding: '1px 5px' }}>
+                                      ⚠ Unreliable in Confluence
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td style={{ fontWeight: 600, color: '#E2E8F0', fontSize: '0.78rem' }}>{d.offerName}</td>
+                              <td className="monospace" style={{ fontWeight: 700, color: '#34D399', whiteSpace: 'nowrap', fontSize: '0.76rem' }}>{d.promoPrice}</td>
+                              <td style={{ fontSize: '0.74rem', color: '#CBD5E1' }}>
+                                <div>{d.requirements}</div>
+                                {d.sourceUrl && (
+                                  <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="monospace" style={{ color: '#34D399', fontSize: '0.64rem', display: 'inline-flex', alignItems: 'center', gap: '2px', marginTop: '2px', wordBreak: 'break-all' }}>
+                                    {d.sourceUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={9} />
+                                  </a>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="client-audit-programs-grid">
+                    {wirelessDeals.otherMvnos.map((d) => {
+                      const tmoWarn = reportData.isConfluenceArea && isTmobileDeal(d);
+                      return (
+                        <div key={d.id} className="client-audit-program-card" style={tmoWarn ? { borderColor: 'rgba(251, 191, 36, 0.45)' } : undefined}>
+                          <div className="flex justify-between items-start gap-2 mb-1 flex-wrap">
+                            <span className="dev-badge blue" style={{ fontSize: '0.62rem' }}>{d.network}</span>
+                            <span className="monospace" style={{ fontWeight: 700, color: '#34D399', fontSize: '0.8rem' }}>{d.promoPrice}</span>
+                          </div>
+                          {tmoWarn && (
+                            <span className="dev-badge amber" style={{ fontSize: '0.58rem', padding: '1px 5px', marginBottom: '4px' }}>
+                              ⚠ Unreliable in Confluence
+                            </span>
+                          )}
+                          <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.86rem' }}>{d.carrier}</div>
+                          <div className="text-xs mt-0.5" style={{ color: '#E2E8F0' }}>{d.offerName}</div>
+                          <div className="text-xs text-muted mt-1">{d.requirements}</div>
+                          {d.sourceUrl && (
+                            <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="monospace" style={{ color: '#34D399', fontSize: '0.66rem', display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '4px', wordBreak: 'break-all' }}>
+                              {d.sourceUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={9} />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. Comcast / Xfinity Internet Subscriber Exclusives */}
+            {reportData.isComcastXfinitySubscriber && (
+              <div style={{ marginBottom: '0.35rem' }}>
+                <div className="flex items-center gap-2 mb-2">
+                  <Wifi size={15} style={{ color: '#38BDF8' }} />
+                  <strong style={{ color: '#F8FAFC', fontSize: '0.88rem' }}>
+                    Comcast / Xfinity Internet Subscriber Exclusives (Verizon Network)
+                  </strong>
+                </div>
+                {dealsView === 'table' ? (
+                  <div className="dev-table-wrap">
+                    <table className="dev-spec-table">
+                      <thead>
+                        <tr>
+                          <th>Exclusive Offer</th>
+                          <th style={{ whiteSpace: 'nowrap' }}>Promo Price</th>
+                          <th>Discount Value</th>
+                          <th>Requirements</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {wirelessDeals.comcastXfinity.map((d) => (
+                          <tr key={d.id}>
+                            <td style={{ borderLeft: '3px solid #38BDF8' }}>
+                              <strong style={{ color: '#F8FAFC', display: 'block' }}>{d.offerName}</strong>
+                              <span className="dev-badge blue" style={{ fontSize: '0.6rem', padding: '1px 5px' }}>{d.category}</span>
+                            </td>
+                            <td className="monospace" style={{ fontWeight: 700, color: '#34D399', whiteSpace: 'nowrap', fontSize: '0.76rem' }}>{d.promoPrice}</td>
+                            <td style={{ fontSize: '0.74rem', color: '#E2E8F0' }}>{d.discountValue}</td>
+                            <td style={{ fontSize: '0.74rem', color: '#CBD5E1' }}>
+                              <div>{d.requirements}</div>
+                              {d.sourceUrl && (
+                                <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="monospace" style={{ color: '#34D399', fontSize: '0.64rem', display: 'inline-flex', alignItems: 'center', gap: '2px', marginTop: '2px', wordBreak: 'break-all' }}>
+                                  {d.sourceUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={9} />
+                                </a>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="client-audit-programs-grid">
+                    {wirelessDeals.comcastXfinity.map((d) => (
+                      <div key={d.id} className="client-audit-program-card">
+                        <div className="flex justify-between items-start gap-2 mb-1">
+                          <span className="dev-badge blue" style={{ fontSize: '0.62rem' }}>XFINITY EXCLUSIVE</span>
+                          <span className="monospace" style={{ fontWeight: 700, color: '#34D399', fontSize: '0.8rem' }}>{d.promoPrice}</span>
+                        </div>
+                        <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.86rem' }}>{d.offerName}</div>
+                        <div className="text-xs text-muted mt-1">{d.requirements}</div>
+                        {d.sourceUrl && (
+                          <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="monospace" style={{ color: '#34D399', fontSize: '0.66rem', display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '4px', wordBreak: 'break-all' }}>
+                            {d.sourceUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={9} />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Auto-Generated Step-by-Step Guide for Confirmed Benefits (Table default / Cards Toggle) */}
       {stepGuides.length > 0 && (
         <div className="dev-card" style={{ marginTop: '1rem' }}>
           <div className="dev-card-header">
             <span className="dev-card-title">
-              <ListChecks size={15} style={{ color: '#34D399' }} /> Step-by-Step Guide for Confirmed Benefits ({stepGuides.length})
+              <ListChecks size={15} style={{ color: '#34D399' }} /> How to Claim Your Confirmed Benefits — Instructions, Websites &amp; Requirements ({stepGuides.length})
             </span>
             <div className="client-view-toggle" role="group" aria-label="Step-by-step guide view mode">
               <button
@@ -574,8 +937,8 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                   <tr>
                     <th style={{ minWidth: '180px' }}># / Confirmed Benefit</th>
                     <th style={{ whiteSpace: 'nowrap' }}>Benefit &amp; Value</th>
-                    <th style={{ minWidth: '180px' }}>Prep &amp; Verification</th>
-                    <th style={{ minWidth: '300px' }}>Step-by-Step Instructions</th>
+                    <th style={{ minWidth: '210px' }}>Website &amp; Requirements</th>
+                    <th style={{ minWidth: '300px' }}>Brief Claim Instructions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -597,6 +960,19 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                           <div className="text-muted" style={{ fontSize: '0.68rem' }}>{g.timeframe}</div>
                         </td>
                         <td style={{ verticalAlign: 'top', fontSize: '0.75rem' }}>
+                          {canShowLink && g.referralUrl && (
+                            <div style={{ marginBottom: '0.35rem', wordBreak: 'break-all' }}>
+                              <a
+                                href={g.referralUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="monospace"
+                                style={{ color: '#34D399', fontSize: '0.68rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                              >
+                                {g.referralUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={10} />
+                              </a>
+                            </div>
+                          )}
                           <div style={{ color: '#7DD3FC', fontWeight: 600, marginBottom: '0.35rem' }}>
                             Verify: {g.verificationChannel}
                           </div>
@@ -607,28 +983,15 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                               </span>
                             ))}
                           </div>
-                          {canShowLink && (g.referralUrl || g.promoCode) && (
+                          {canShowLink && g.promoCode && (
                             <div className="flex flex-wrap gap-1.5 mt-2">
-                              {g.referralUrl && (
-                                <a
-                                  href={g.referralUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="button secondary small-btn"
-                                  style={{ fontSize: '0.66rem', padding: '0.2rem 0.5rem', textDecoration: 'none' }}
-                                >
-                                  Claim Link <ExternalLink size={10} />
-                                </a>
-                              )}
-                              {g.promoCode && (
-                                <button
-                                  type="button"
-                                  className="slog-mini-btn"
-                                  onClick={() => handleCopy(`guide-${g.id}`, g.promoCode)}
-                                >
-                                  {copiedKey === `guide-${g.id}` ? <Check size={10} /> : <Copy size={10} />} {g.promoCode}
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                className="slog-mini-btn"
+                                onClick={() => handleCopy(`guide-${g.id}`, g.promoCode)}
+                              >
+                                {copiedKey === `guide-${g.id}` ? <Check size={10} /> : <Copy size={10} />} Code: {g.promoCode}
+                              </button>
                             </div>
                           )}
                         </td>
@@ -661,6 +1024,22 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                               </li>
                             ))}
                           </ol>
+                          {g.tcNotes && (
+                            <div
+                              style={{
+                                marginTop: '0.45rem',
+                                padding: '0.32rem 0.55rem',
+                                borderRadius: '6px',
+                                background: 'rgba(245, 158, 11, 0.12)',
+                                border: '1px solid rgba(251, 191, 36, 0.38)',
+                                color: '#FDE68A',
+                                fontSize: '0.69rem',
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              <strong>Important:</strong> {g.tcNotes}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -717,6 +1096,22 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                           </li>
                         ))}
                       </ol>
+                      {g.tcNotes && (
+                        <div
+                          style={{
+                            marginTop: '0.45rem',
+                            padding: '0.32rem 0.5rem',
+                            borderRadius: '6px',
+                            background: 'rgba(245, 158, 11, 0.12)',
+                            border: '1px solid rgba(251, 191, 36, 0.38)',
+                            color: '#FDE68A',
+                            fontSize: '0.68rem',
+                            lineHeight: 1.38,
+                          }}
+                        >
+                          <strong>Important:</strong> {g.tcNotes}
+                        </div>
+                      )}
                       {canShowLink && (g.referralUrl || g.promoCode) && (
                         <div className="flex flex-wrap gap-1.5 mt-2.5">
                           {g.referralUrl && (
@@ -724,10 +1119,10 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                               href={g.referralUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="button secondary small-btn"
-                              style={{ fontSize: '0.68rem', padding: '0.24rem 0.55rem', textDecoration: 'none' }}
+                              className="button secondary small-btn monospace"
+                              style={{ fontSize: '0.66rem', padding: '0.24rem 0.55rem', textDecoration: 'none', wordBreak: 'break-all' }}
                             >
-                              Claim Link <ExternalLink size={10} />
+                              {g.referralUrl.replace(/^https?:\/\/(www\.)?/, '')} <ExternalLink size={10} />
                             </a>
                           )}
                           {g.promoCode && (

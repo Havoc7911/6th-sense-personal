@@ -467,9 +467,33 @@ export function normalizeClientAnswers(answers = {}) {
       answers.insurance_coverage === 'store_warranty'
   );
 
+  const needsNewPhone =
+    answers.needs_new_phone || (deviceStatus === 'want_upgrade' ? 'reduced_phone' : 'no');
+  const wantsNewPhone =
+    needsNewPhone === 'free_phone' ||
+    needsNewPhone === 'reduced_phone' ||
+    deviceStatus === 'want_upgrade';
+  const wantsFreeMonthTrial =
+    answers.wants_free_month_trial === 'yes_free_month' ||
+    answers.wants_free_month_trial === true;
+
+  const homeInternetProvider = answers.home_internet_provider || '';
+  const isComcastXfinitySubscriber = homeInternetProvider === 'comcast_xfinity';
   const hasHomeInternet = Boolean(
-    answers.has_home_internet === true || answers.has_home_internet === 'yes'
+    (homeInternetProvider && homeInternetProvider !== 'none') ||
+      answers.has_home_internet === true ||
+      answers.has_home_internet === 'yes'
   );
+
+  const needsLaptopComputer =
+    answers.needs_laptop_computer === 'yes_work_edu_health' ||
+    answers.needs_laptop_computer === true;
+  const paLocalArea =
+    answers.pa_local_area ||
+    (answers.in_somerset_county === false ? 'other_pa' : 'confluence_somerset');
+  const inSomersetCounty =
+    state === 'PA' && (paLocalArea === 'confluence_somerset' || paLocalArea === 'other_somerset');
+  const isConfluenceArea = state === 'PA' && paLocalArea === 'confluence_somerset';
 
   // Subscriptions (combine v2 active_subscriptions + legacy ai_tools / cloud / streaming)
   const activeSubscriptions = new Set(
@@ -522,6 +546,15 @@ export function normalizeClientAnswers(answers = {}) {
     acceptsServiceAgreement,
     hasCarrierInsurance,
     hasHomeInternet,
+    homeInternetProvider,
+    isComcastXfinitySubscriber,
+    needsNewPhone,
+    wantsNewPhone,
+    wantsFreeMonthTrial,
+    needsLaptopComputer,
+    paLocalArea,
+    inSomersetCounty,
+    isConfluenceArea,
     activeSubscriptions,
     existingFintechs,
     hasDirectDeposit,
@@ -535,6 +568,13 @@ export function normalizeClientAnswers(answers = {}) {
  */
 export function evaluateSingleProgram(prog, profile) {
   if (!prog || prog.active === false) return null;
+
+  // Location-aware T-Mobile coverage flag (include deals everywhere; flag reliability warning for Confluence, PA)
+  const pLower = String(prog.provider || '').toLowerCase();
+  const nLower = String(prog.parent_network || '').toLowerCase();
+  const isTmobileBased =
+    ['tmobile', 't-mobile', 'metro', 'mint'].includes(pLower) ||
+    ['tmobile', 't-mobile', 'metro', 'mint'].includes(nLower);
 
   if (prog.expires_at) {
     const exp = new Date(prog.expires_at);
@@ -620,11 +660,29 @@ export function evaluateSingleProgram(prog, profile) {
   if (rules.requires_device_balance && profile.deviceStatus !== 'owing_balance') {
     return null;
   }
-  if (rules.requires_upgrade_intent && profile.deviceStatus !== 'want_upgrade') {
+  if (rules.requires_new_phone_interest) {
+    if (!profile.wantsNewPhone) return null;
+    reasons.push('Client wants a free or greatly reduced cost new smartphone');
+  }
+  if (rules.requires_free_month_interest) {
+    if (!profile.wantsFreeMonthTrial) return null;
+    reasons.push('Requested a free month of unlimited talk, text & data (US Mobile 30-Day Free Trial)');
+  }
+  if (rules.requires_upgrade_intent && !profile.wantsNewPhone && profile.deviceStatus !== 'want_upgrade') {
     return null;
   }
   if (rules.accepts_service_agreement && !profile.acceptsServiceAgreement) {
     return null;
+  }
+  if (rules.requires_comcast_xfinity) {
+    if (!profile.isComcastXfinitySubscriber) return null;
+    reasons.push('Current Comcast / Xfinity Internet subscriber — unlocks exclusive Xfinity Mobile & phone deals');
+  }
+  if (rules.requires_laptop_need) {
+    if (!profile.needsLaptopComputer) return null;
+    reasons.push(
+      `Needs a free laptop/computer for work, education, or healthcare online${profile.inSomersetCounty ? ' (Somerset County, PA)' : ''}`
+    );
   }
   if (rules.prefers_no_contract && profile.acceptsServiceAgreement && profile.linesCount >= 2) {
     // Multi-line agreement subsidy will compete in DEVICE_UPGRADE_DEAL exclusivity group anyway,
@@ -786,6 +844,9 @@ export function evaluateSingleProgram(prog, profile) {
     netScore,
     matchReason,
     teaserSummary,
+    ...(isTmobileBased && profile.isConfluenceArea
+      ? { coverageWarning: 'T-Mobile does not have reliable service in the Confluence, PA area.' }
+      : {}),
   };
 }
 

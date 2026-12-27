@@ -148,6 +148,7 @@ function buildStep4Detail(prog) {
 export function buildBenefitStepByStepGuides(matchedPrograms = [], answers = {}) {
   const list = Array.isArray(matchedPrograms) ? matchedPrograms : [];
   return list.map((prog, idx) => {
+    const code = String(prog.program_code || '').toUpperCase();
     const pillar = prog.pillar || 'BILL_OPTIMIZATION';
     const pillarLabel = AUDIT_PILLARS[pillar] || prog.category || 'Benefit';
     const explicitDocs = Array.isArray(prog.required_client_docs)
@@ -155,6 +156,101 @@ export function buildBenefitStepByStepGuides(matchedPrograms = [], answers = {})
       : [];
     const requiredDocs =
       explicitDocs.length > 0 ? explicitDocs : getDefaultPrepDocs(pillar, answers);
+
+    let customSteps = null;
+    if (code === 'GOV-SOMERSET-LAPTOP') {
+      customSteps = [
+        {
+          number: 1,
+          title: 'Prepare Proof & Need Statement',
+          detail: 'Gather Somerset County / PA residency proof, photo ID, low-income proof (SNAP, Medicaid, SSI, WIC, LIHEAP, or ≤200% FPL), and a short note describing your work, education, or healthcare online need.',
+        },
+        {
+          number: 2,
+          title: 'Contact Somerset County Library / SoCo Digital Navigators',
+          detail: 'Call 814-445-5907 ext. 117, text 814-992-5770, or submit the online Application to Borrow at somersetcolibrary.org / soconavigators.org.',
+        },
+        {
+          number: 3,
+          title: 'Complete Digital Navigator Setup Session',
+          detail: 'Meet with a Digital Navigator to confirm eligibility, review loan guidelines (up to 1 year or longer depending on availability), and also ask about permanent free refurbished desktops through Computer Reach.',
+        },
+        {
+          number: 4,
+          title: 'Pick Up Free HP Elite x360 830 Loaner Laptop',
+          detail: 'Check out the configured 13.3" touchscreen HP Elite x360 830 (16GB RAM, 256GB SSD, Kubuntu Linux) and calendar renewal/check-in dates with the library.',
+        },
+      ];
+    } else if (code === 'DEV-TOTAL-WIRELESS') {
+      customSteps = [
+        {
+          number: 1,
+          title: 'Pick a Free or Discounted Total Wireless Phone',
+          detail: 'Choose an eligible model from the Total Wireless Current Deals table included in this report (note Online vs. In-Store Only offers and promo codes like UFC for the S25 FE).',
+        },
+        {
+          number: 2,
+          title: 'Gather Account #, Port-Out Transfer PIN & Photo ID',
+          detail: 'Obtain your current carrier account number, generate a Number Transfer PIN (do NOT cancel your old line first), and have your government photo ID ready for verification.',
+        },
+        {
+          number: 3,
+          title: 'Complete Port-In & Required Upfront Plan',
+          detail: 'Order online at totalwireless.com/m/deals (or visit a Total Wireless store for In-Store exclusives) and pay the required 2–3 month upfront plan (or Edge credit check for iPhone 17e).',
+        },
+        {
+          number: 4,
+          title: 'Activate & Track 60-Day Auto-Unlock',
+          detail: 'Keep your old line active until porting completes, verify your promo price/credits on your first receipt, and note the phone auto-unlocks after 60 days of active Verizon-network service.',
+        },
+      ];
+    } else if (code === 'XFIN-SUBSCRIBER-EXCL') {
+      customSteps = [
+        {
+          number: 1,
+          title: 'Confirm Qualifying Xfinity Internet Tier',
+          detail: 'Sign into the Xfinity Account App and verify your active Xfinity Internet tier (free 1-year mobile line promos typically require 300 Mbps+ or qualifying tiers).',
+        },
+        {
+          number: 2,
+          title: 'Check Subscriber-Only Mobile Offers',
+          detail: 'Open xfinity.com/learn/mobile while signed in to view the Free 1-Year Mobile Line, "On Us" flagship trade-in phones, or no-trade-in free 5G phone deals listed in this report.',
+        },
+        {
+          number: 3,
+          title: 'Enable Bank AutoPay & Paperless Billing',
+          detail: 'Select AutoPay with a checking account and paperless billing during checkout—required for almost all Xfinity Mobile promotional bill credits.',
+        },
+        {
+          number: 4,
+          title: 'Port Your Number & Keep Internet Active',
+          detail: 'Port your number over and confirm monthly promotional credits post within 1–2 billing cycles. Remember to keep Xfinity Internet active to preserve the mobile discounts.',
+        },
+      ];
+    } else if (code === 'OPT-USMOBILE-FREE-MONTH') {
+      customSteps = [
+        {
+          number: 1,
+          title: 'Check Unlocked Phone & Gather Port Info',
+          detail: 'Confirm your phone is SIM-unlocked (eSIM or physical SIM) and grab your current carrier Account # and Number Transfer PIN (cannot port from NumberBarn, Ooma, or TextNow).',
+        },
+        {
+          number: 2,
+          title: 'Start Trial at usmobile.com/get-started',
+          detail: 'Visit https://www.usmobile.com/get-started, create a new US Mobile account (must be a new customer/number), and select the 30-Day Free Trial with Transfer My Number.',
+        },
+        {
+          number: 3,
+          title: 'Choose Warp (Verizon) or Dark Star (AT&T) & Add AutoPay Card',
+          detail: 'Pick Warp or Dark Star for strong local coverage, enter a valid payment card ($0 charged for 30 days), keep AutoPay on, and activate via eSIM/pSIM.',
+        },
+        {
+          number: 4,
+          title: 'Set a Day-27 Reminder Before Day-31 Renewal',
+          detail: 'Trial defaults to Unlimited Premium ($44/mo) on Day 31 — log into your US Mobile dashboard by Day 27 to switch to a lower plan (e.g., $25/mo Starter / $199/yr Annual) or turn off AutoPay.',
+        },
+      ];
+    }
 
     return {
       id: prog.id || prog.program_code || `guide-${idx}`,
@@ -173,7 +269,7 @@ export function buildBenefitStepByStepGuides(matchedPrograms = [], answers = {})
       promoCode: prog.promo_code || '',
       tcNotes: prog.tc_notes || '',
       unlockImmediately: Boolean(prog.unlock_immediately),
-      steps: [
+      steps: customSteps || [
         {
           number: 1,
           title: 'Prepare Documents & Account Info',

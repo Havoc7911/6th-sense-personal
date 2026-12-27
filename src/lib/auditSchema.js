@@ -32,6 +32,57 @@ export const AUDIT_STEPS = [
         options: SUPPORTED_STATES.map((s) => ({ label: s.label, value: s.code })),
       },
       {
+        id: 'pa_local_area',
+        type: 'pills',
+        label: 'Which area of Pennsylvania are you in? (Tailors local coverage & library programs)',
+        showWhen: (answers) => (answers.state || 'PA') === 'PA',
+        defaultValue: 'confluence_somerset',
+        options: [
+          { label: 'Confluence Area (Somerset County, PA)', value: 'confluence_somerset' },
+          { label: 'Other Somerset County, PA (Somerset, Meyersdale, Windber, Berlin, etc.)', value: 'other_somerset' },
+          { label: 'Elsewhere in Pennsylvania', value: 'other_pa' },
+        ],
+      },
+      {
+        id: 'needs_new_phone',
+        type: 'cards',
+        label: 'Do you need or want a new mobile phone for free or at a greatly reduced cost?',
+        options: [
+          {
+            label: 'Yes — I Need / Want a Free Phone ($0 Upfront or On Us)',
+            sublabel: 'Shows current Total Wireless, Cricket, Straight Talk, Xfinity & other MVNO deals (notes Confluence T-Mobile coverage limits locally)',
+            value: 'free_phone',
+          },
+          {
+            label: 'Yes — Greatly Reduced Cost Upgrade ($39–$299)',
+            sublabel: 'Includes deeply discounted flagship, 5G & MVNO upgrades (notes Confluence T-Mobile coverage limits locally)',
+            value: 'reduced_phone',
+          },
+          {
+            label: 'No — Keeping My Current Phone(s)',
+            sublabel: 'Focus on cutting monthly wireless, internet & subscription bills',
+            value: 'no',
+          },
+        ],
+      },
+      {
+        id: 'wants_free_month_trial',
+        type: 'cards',
+        label: 'Do you need or want a free month of unlimited talk, text, and data?',
+        options: [
+          {
+            label: 'Yes — Show Me How to Claim a Free Month of Unlimited Talk, Text & Data',
+            sublabel: 'Screens for US Mobile 30-Day Free Trial (30GB high-speed data + 5GB hotspot on Verizon Warp or AT&T Dark Star — requires unlocked phone & number port-in)',
+            value: 'yes_free_month',
+          },
+          {
+            label: 'No — Skip Free Month Trial Screening',
+            sublabel: 'Continue with standard bill & device savings screening',
+            value: 'no',
+          },
+        ],
+      },
+      {
         id: 'assistance_programs',
         type: 'multi-pills',
         label: 'Do you or anyone in your household participate in public assistance, or want to check low-income eligibility?',
@@ -47,6 +98,23 @@ export const AUDIT_STEPS = [
         showWhen: (answers) =>
           Array.isArray(answers.assistance_programs) &&
           answers.assistance_programs.includes('check_income'),
+      },
+      {
+        id: 'needs_laptop_computer',
+        type: 'cards',
+        label: 'Do you need a free laptop or computer to access work, education, or healthcare resources online?',
+        options: [
+          {
+            label: 'Yes — Need a Computer for Work, Education, or Healthcare',
+            sublabel: 'Screens for Somerset County Public Library Free Laptop Loan (up to 1 year+) & PA Digital Literacy Grant',
+            value: 'yes_work_edu_health',
+          },
+          {
+            label: 'No — I Already Have Reliable Computer Access',
+            sublabel: 'Skip laptop loan screening',
+            value: 'no',
+          },
+        ],
       },
       {
         id: 'affinity_badges',
@@ -148,7 +216,10 @@ export const AUDIT_STEPS = [
         id: 'accepts_service_agreement',
         type: 'pills',
         label: 'For new phone subsidies, are you open to a 24–36 month carrier bill-credit agreement?',
-        showWhen: (answers) => answers.device_status === 'want_upgrade',
+        showWhen: (answers) =>
+          answers.device_status === 'want_upgrade' ||
+          answers.needs_new_phone === 'free_phone' ||
+          answers.needs_new_phone === 'reduced_phone',
         defaultValue: true,
         options: [
           { label: 'Yes — Maximize Free/Subsidized Flagship Credits', value: true },
@@ -165,12 +236,30 @@ export const AUDIT_STEPS = [
         ],
       },
       {
-        id: 'has_home_internet',
-        type: 'pills',
-        label: 'Do you pay $50+/mo for separate Home Internet / Wi-Fi?',
+        id: 'home_internet_provider',
+        type: 'cards',
+        label: 'Who is your current Home Internet provider? (Unlocks Comcast / Xfinity subscriber-only deals)',
         options: [
-          { label: 'Yes ($50+/mo Home Internet)', value: true },
-          { label: 'No / Already Subsidized', value: false },
+          {
+            label: 'Comcast / Xfinity Internet',
+            sublabel: 'Unlocks exclusive Xfinity Mobile free 1-year line & "On Us" phone offers',
+            value: 'comcast_xfinity',
+          },
+          {
+            label: 'Verizon Home / Fios / 5G',
+            sublabel: 'Screens for Verizon Forward & mobile convergence credits',
+            value: 'verizon_fios_5g',
+          },
+          {
+            label: 'Breezeline / Spectrum / Armstrong / Other Cable',
+            sublabel: 'Screens for $50+/mo home internet savings & low-income tiers',
+            value: 'other_isp',
+          },
+          {
+            label: 'No Separate Home Internet / Already Subsidized',
+            sublabel: 'Skip home internet bundle screening',
+            value: 'none',
+          },
         ],
       },
     ],
