@@ -11,6 +11,7 @@ import {
   syncDevicesToClientProfile,
 } from '../api/data';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { pushTechUiPref, SITE_SETTINGS_SYNC_EVENT } from '../lib/siteSettingsSync';
 import { formatJobType } from '../lib/formatJobType';
 import { generateTicketCode } from '../lib/ticketCode';
 import { formatPhone } from '../lib/formatPhone';
@@ -274,7 +275,18 @@ export default function QuoteRequestsPanel() {
   const changeViewMode = (mode) => {
     setViewMode(mode);
     try { localStorage.setItem('6s_tech_quotes_view', mode); } catch { /* ignore */ }
+    pushTechUiPref('6s_tech_quotes_view', mode);
   };
+  useEffect(() => {
+    const onSynced = () => {
+      try {
+        const saved = localStorage.getItem('6s_tech_quotes_view');
+        if (saved === 'cards' || saved === 'table') setViewMode(saved);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+  }, []);
 
   // Action states
   const [techResponse, setTechResponse] = useState('');

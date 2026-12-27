@@ -1,4 +1,7 @@
+import { useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
+import { useAuth } from './context/AuthContext';
+import { hydrateSiteSettingsFromCloud } from './lib/siteSettingsSync';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import Home from './pages/Home';
@@ -13,6 +16,13 @@ import ResetPassword from './pages/ResetPassword';
 import Policies from './pages/Policies';
 
 function App() {
+  const { isAdmin, loading, user } = useAuth();
+
+  useEffect(() => {
+    if (loading) return;
+    hydrateSiteSettingsFromCloud({ includePrivate: Boolean(isAdmin) });
+  }, [loading, isAdmin, user?.email]);
+
   return (
     <Layout>
       <Routes>

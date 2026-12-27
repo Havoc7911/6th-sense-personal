@@ -5,6 +5,8 @@
  * catalog focused on PA, WV, MD + national programs across all 6 focus pillars.
  */
 
+import { pushSiteSettingToCloud, SETTING_KEYS } from './siteSettingsSync.js';
+
 export const AUDIT_SETTINGS_STORAGE_KEY = '6s_audit_portal_settings_v2';
 
 export const AUDIT_PILLARS = {
@@ -197,6 +199,7 @@ export function saveAuditPortalSettings(nextSettings = {}) {
     } catch {
       // ignore quota limits
     }
+    pushSiteSettingToCloud(SETTING_KEYS.AUDIT_PORTAL, merged, { isPublic: true });
   }
   return merged;
 }

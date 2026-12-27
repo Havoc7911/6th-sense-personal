@@ -7,7 +7,7 @@ import {
   BadgePercent, TrendingUp, Settings, MapPin, Laptop, Monitor, Tablet, Cpu,
   Eye, EyeOff, Copy, Check, Key, Calendar, Layers, Link2,
   ShieldCheck, PenTool, RotateCcw, Upload, Award, FileKey, CheckCircle, Mail, Send, Sparkles,
-  LayoutGrid, Table as TableIcon
+  LayoutGrid, Table as TableIcon, Cloud, RefreshCw
 } from 'lucide-react';
 import QuoteRequestsPanel from './QuoteRequestsPanel';
 import AuditProgramsConfig from '../components/CostSavingAudit/AuditProgramsConfig';
@@ -22,7 +22,8 @@ import ClientAuthorizationModal from '../components/ClientAuthorizationModal';
 import ClientAuditReportView, { extractAuditSummaryStats } from '../components/ClientAuditReportView';
 import ClientServiceLogView from '../components/ClientServiceLogView';
 import ClientMeetingsCard from '../components/ClientMeetingsCard';
-import GeminiAssistantPanel from '../components/GeminiAssistantPanel';
+import GeminiAssistantPanel, { DEFAULT_GEMINI_WELCOME_MESSAGES } from '../components/GeminiAssistantPanel';
+import GeminiFloatingAssistant from '../components/GeminiFloatingAssistant';
 import SmsConsentModal from '../components/SmsConsentModal';
 import SmsComposerModal from '../components/SmsComposerModal';
 import { getTicketSmsConsent } from '../lib/smsUtils';
@@ -40,6 +41,12 @@ import {
   getCertificateStatus,
   renderBusinessRepSignatureHtml,
 } from '../lib/businessSettings';
+import {
+  hydrateSiteSettingsFromCloud,
+  pushTechUiPref,
+  SITE_SETTINGS_SYNC_EVENT,
+  getLastSettingsSyncTime,
+} from '../lib/siteSettingsSync';
 import { generateConsultingActionPlanPrint } from '../lib/consultingExport';
 import {
   loadCalendarSettings,
@@ -910,6 +917,49 @@ function SettingsPanel() {
   const [testSmsSending, setTestSmsSending] = useState(false);
   const [testSmsResult, setTestSmsResult] = useState('');
 
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState(() => getLastSettingsSyncTime());
+  const [syncMessage, setSyncMessage] = useState('');
+
+  useEffect(() => {
+    const onSynced = (ev) => {
+      setBizSettings(loadBusinessSettings());
+      setCalConfig(loadCalendarSettings());
+      if (ev?.detail?.syncedAt) {
+        setLastSyncAt(ev.detail.syncedAt);
+      } else {
+        setLastSyncAt(getLastSettingsSyncTime());
+      }
+    };
+    window.addEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+    hydrateSiteSettingsFromCloud({ includePrivate: true });
+    return () => window.removeEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+  }, []);
+
+  const handleSyncNow = async () => {
+    setSyncingCloud(true);
+    setSyncMessage('');
+    try {
+      const res = await hydrateSiteSettingsFromCloud({ includePrivate: true });
+      if (res?.ok) {
+        setBizSettings(loadBusinessSettings());
+        setCalConfig(loadCalendarSettings());
+        setLastSyncAt(res.syncedAt || getLastSettingsSyncTime());
+        const notes = [];
+        if (res.keysUpdated?.length) notes.push(`pulled ${res.keysUpdated.length}`);
+        if (res.keysMigrated?.length) notes.push(`uploaded ${res.keysMigrated.length}`);
+        setSyncMessage(notes.length ? `Synced (${notes.join(', ')})` : 'Up to date across devices');
+      } else {
+        setSyncMessage('Cloud sync unavailable — using local copy');
+      }
+    } catch {
+      setSyncMessage('Cloud sync failed — using local copy');
+    } finally {
+      setSyncingCloud(false);
+      setTimeout(() => setSyncMessage(''), 4000);
+    }
+  };
+
   useEffect(() => {
     fetchSmsIntegrationHealth()
       .then((h) => setSmsHealth(h))
@@ -1263,6 +1313,31 @@ function SettingsPanel() {
             <BadgePercent size={15} /> Cost-Saving Audit Programs &amp; Ingestion
           </button>
         </div>
+      </div>
+
+      <div className="glass-panel p-3" style={{ maxWidth: '720px', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', borderLeft: '3px solid #10b981' }}>
+        <div className="flex items-center gap-2" style={{ minWidth: 0 }}>
+          <Cloud size={17} style={{ color: '#34d399', flexShrink: 0 }} />
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-main)' }}>
+            <strong>Cross-Device Cloud Sync Active</strong>
+            <span className="text-muted" style={{ marginLeft: '0.5rem' }}>
+              {syncMessage
+                ? syncMessage
+                : lastSyncAt
+                  ? `Last synced ${new Date(lastSyncAt).toLocaleString()}`
+                  : 'Settings sync automatically via Supabase'}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="button secondary small-btn flex items-center gap-1.5"
+          onClick={handleSyncNow}
+          disabled={syncingCloud}
+        >
+          <RefreshCw size={14} className={syncingCloud ? 'animate-spin' : ''} />
+          {syncingCloud ? 'Syncing...' : 'Sync Now'}
+        </button>
       </div>
 
       {settingsSubTab === 'audit-programs' ? (
@@ -1917,6 +1992,8 @@ function SettingsPanel() {
 export default function TechDashboard() {
   const [activeView, setActiveView] = useState('tickets');
   const [selectedTicket, setSelectedTicket] = useState(null);
+  const [geminiMessages, setGeminiMessages] = useState(DEFAULT_GEMINI_WELCOME_MESSAGES);
+  const [geminiInitialSubTab, setGeminiInitialSubTab] = useState('assistant');
   const [ticketTab, setTicketTab] = useState('overview');
   const [statusTagFilter, setStatusTagFilter] = useState('ALL');
   const [priorityTagFilter, setPriorityTagFilter] = useState('ALL');
@@ -1932,7 +2009,18 @@ export default function TechDashboard() {
   const changeTicketsViewMode = (mode) => {
     setTicketsViewMode(mode);
     try { localStorage.setItem('6s_tech_tickets_view', mode); } catch { /* ignore */ }
+    pushTechUiPref('6s_tech_tickets_view', mode);
   };
+  useEffect(() => {
+    const onSynced = () => {
+      try {
+        const saved = localStorage.getItem('6s_tech_tickets_view');
+        if (saved === 'cards' || saved === 'table') setTicketsViewMode(saved);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+  }, []);
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -3029,6 +3117,9 @@ export default function TechDashboard() {
           <GeminiAssistantPanel
             tickets={tickets}
             selectedTicket={selectedTicket}
+            initialSubTab={geminiInitialSubTab}
+            messagesProp={geminiMessages}
+            onMessagesChange={setGeminiMessages}
             onDataMutated={() => {
               loadTickets();
               if (selectedTicket?.id) {
@@ -5706,6 +5797,24 @@ export default function TechDashboard() {
           }}
         />
       )}
+      <GeminiFloatingAssistant
+        tickets={tickets}
+        selectedTicket={selectedTicket}
+        activeView={activeView}
+        messages={geminiMessages}
+        onMessagesChange={setGeminiMessages}
+        onDataMutated={() => {
+          loadTickets();
+          if (selectedTicket?.id) {
+            fetchTicketEvents(selectedTicket.id).then(setEvents).catch(() => {});
+            fetchTicketFiles(selectedTicket.id).then(setFiles).catch(() => {});
+          }
+        }}
+        onOpenFullView={(tab = 'assistant') => {
+          setGeminiInitialSubTab(tab);
+          setActiveView('gemini');
+        }}
+      />
     </div>
   );
 }

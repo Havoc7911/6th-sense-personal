@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Clock, Calendar, Plus, Pencil, Trash2, ChevronDown, ChevronUp, Paperclip, X,
   User, Shield, Phone, Key, AlertCircle, CheckCircle, Wrench, Settings,
@@ -71,6 +71,7 @@ import {
   loadCalendarSettings,
 } from '../lib/calendarUtils';
 import { classifyFile } from '../lib/filePreviewUtils';
+import { pushTechUiPref, SITE_SETTINGS_SYNC_EVENT } from '../lib/siteSettingsSync';
 import SmsConsentModal from './SmsConsentModal';
 import SmsComposerModal from './SmsComposerModal';
 import './PortalComponents.css';
@@ -1112,7 +1113,18 @@ export default function ServiceLogPanel({
   const changeViewMode = (mode) => {
     setViewMode(mode);
     try { localStorage.setItem('6s_tech_slog_view', mode); } catch { /* ignore */ }
+    pushTechUiPref('6s_tech_slog_view', mode);
   };
+  useEffect(() => {
+    const onSynced = () => {
+      try {
+        const saved = localStorage.getItem('6s_tech_slog_view');
+        if (saved === 'cards' || saved === 'table') setViewMode(saved);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+  }, []);
   const outcomeEvents = useMemo(
     () => events.filter((e) => e.event_type === 'Outcome' || e.event_type === 'Resolution'),
     [events]

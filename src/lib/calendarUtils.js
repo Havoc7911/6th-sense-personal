@@ -1,3 +1,5 @@
+import { pushSiteSettingToCloud, SETTING_KEYS } from './siteSettingsSync.js';
+
 export const CALENDAR_SETTINGS_KEY = '6s_calendar_settings';
 
 export function getDefaultCalendarSettings() {
@@ -39,6 +41,7 @@ export function saveCalendarSettings(cfg) {
   } catch {
     // ignore storage quota issues
   }
+  pushSiteSettingToCloud(SETTING_KEYS.CALENDAR, cfg, { isPublic: false });
 }
 
 export function buildMeetingInterval(entryDate, entryTime = '', durationMinutes = 60) {

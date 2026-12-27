@@ -56,6 +56,10 @@ import {
   loadAuditPortalSettings,
   saveAuditPortalSettings,
 } from '../../lib/auditCatalogSeed';
+import {
+  pushTechUiPref,
+  SITE_SETTINGS_SYNC_EVENT,
+} from '../../lib/siteSettingsSync';
 import { runAuditScreening } from '../../lib/auditScreeningEngine';
 import {
   extractTextFromAnyDocument,
@@ -127,6 +131,7 @@ export default function AuditProgramsConfig({ defaultOpenSettingsPanel = false }
   const changeViewMode = (mode) => {
     setViewMode(mode);
     try { localStorage.setItem('6s_audit_programs_view', mode); } catch { /* ignore */ }
+    pushTechUiPref('6s_audit_programs_view', mode);
   };
 
   // Conversion, Google Meet, Direct-Pay & Referral Links Settings
@@ -197,11 +202,23 @@ export default function AuditProgramsConfig({ defaultOpenSettingsPanel = false }
     loadPrograms();
   }, [loadPrograms]);
 
+  useEffect(() => {
+    const onSynced = () => {
+      setPortalSettings(loadAuditPortalSettings());
+      try {
+        const saved = localStorage.getItem('6s_audit_programs_view');
+        if (saved === 'cards' || saved === 'table') setViewMode(saved);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(SITE_SETTINGS_SYNC_EVENT, onSynced);
+  }, []);
+
   const handleSavePortalSettings = (e) => {
     e.preventDefault();
     const saved = saveAuditPortalSettings(portalSettings);
     setPortalSettings(saved);
-    setSettingsSavedMsg('Audit fee, Google Meet, Direct-Pay & Referral Links saved!');
+    setSettingsSavedMsg('Audit fee, Google Meet, Direct-Pay & Referral Links saved & syncing across devices!');
     loadPrograms();
     setTimeout(() => setSettingsSavedMsg(''), 3200);
   };

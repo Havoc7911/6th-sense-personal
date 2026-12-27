@@ -1,3 +1,5 @@
+import { pushSiteSettingToCloud, SETTING_KEYS } from './siteSettingsSync.js';
+
 export const BUSINESS_SETTINGS_KEY = '6s_business_rep_settings';
 export const LEGACY_SIGNATURE_KEY = 'tech_signature_img';
 export const DEFAULT_REPRESENTATIVE_NAME = 'Jonathan McCulley';
@@ -155,6 +157,12 @@ export function saveBusinessSettings(nextSettings) {
     } catch {
       // ignore storage quota errors
     }
+    pushSiteSettingToCloud(SETTING_KEYS.BUSINESS, merged, { isPublic: false });
+    pushSiteSettingToCloud(
+      SETTING_KEYS.BUSINESS_PUBLIC,
+      buildPublicBusinessRepSnapshot(merged),
+      { isPublic: true }
+    );
   }
 
   return merged;
@@ -939,34 +947,23 @@ export function renderBusinessRepSignatureHtml({
       : 'DIGITAL CERTIFICATE VERIFIED';
 
     certBlockHtml = `
-      <div style="padding: 8px 10px; border-radius: 6px; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeColor}; font-size: 9.5px; line-height: 1.45; height: 100%; display: flex; flex-direction: column; justify-content: center;">
-        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 3px;">
-          ✔ ${escapeHtmlRep(badgeHeading)}
+      <div style="margin-top: 6px; padding: 4px 8px; border-radius: 5px; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeColor}; font-size: 8.5px; line-height: 1.35;">
+        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.2px;">
+          ✔ ${escapeHtmlRep(badgeHeading)}<span style="font-family: inherit; font-weight: 500; color: #334155;">${cert.issuer ? ` · ${escapeHtmlRep(cert.issuer)}` : cert.subject ? ` · ${escapeHtmlRep(cert.subject)}` : ` · ${escapeHtmlRep(info.name)}`}${cert.serialNumber ? ` · SN: <span style="font-family: monospace;">${escapeHtmlRep(cert.serialNumber)}</span>` : ''}${cert.algorithm ? ` · ${escapeHtmlRep(cert.algorithm)}` : ''}</span>
         </div>
-        <div style="color: #1e293b;"><strong>Signer:</strong> ${escapeHtmlRep(info.fullInlineLine)}</div>
-        ${cert.subject ? `<div style="color: #334155;"><strong>Holder:</strong> ${escapeHtmlRep(cert.subject)}</div>` : ''}
-        ${cert.issuer ? `<div style="color: #334155;"><strong>Issuer:</strong> ${escapeHtmlRep(cert.issuer)}</div>` : ''}
-        ${cert.serialNumber ? `<div style="color: #334155;"><strong>Serial:</strong> <span style="font-family: monospace;">${escapeHtmlRep(cert.serialNumber)}</span></div>` : ''}
-        ${cert.algorithm ? `<div style="color: #475569;"><strong>Algorithm:</strong> ${escapeHtmlRep(cert.algorithm)}</div>` : ''}
-        <div style="color: #475569; font-family: monospace; font-size: 9px; margin-top: 2px; word-break: break-all;">
-          ${certFpShort ? `Cert SHA-256: ${escapeHtmlRep(certFpShort)}<br/>` : ''}
-          Doc Digest: ${escapeHtmlRep(docDigestShort)}
-          ${cert.validTo ? `<br/>Valid Thru: ${escapeHtmlRep(cert.validTo)}` : ''}
+        <div style="color: #475569; font-family: monospace; font-size: 8px; word-break: break-all;">
+          ${certFpShort ? `SHA-256: ${escapeHtmlRep(certFpShort)} · ` : ''}Doc: ${escapeHtmlRep(docDigestShort)}${cert.validTo ? ` · Valid Thru: ${escapeHtmlRep(cert.validTo)}` : ''}
         </div>
       </div>
     `;
   } else {
     certBlockHtml = `
-      <div style="padding: 8px 10px; border-radius: 6px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 9.5px; line-height: 1.45; height: 100%; display: flex; flex-direction: column; justify-content: center;">
-        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 3px;">
-          ✔ ELECTRONICALLY SIGNED &amp; STAMPED
+      <div style="margin-top: 6px; padding: 4px 8px; border-radius: 5px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 8.5px; line-height: 1.35;">
+        <div style="font-family: monospace; font-weight: 700; letter-spacing: 0.2px;">
+          ✔ ELECTRONICALLY SIGNED &amp; STAMPED<span style="font-family: inherit; font-weight: 500; color: #334155;"> · ${escapeHtmlRep(info.name)}${documentRef ? ` · Ref: <span style="font-family: monospace;">${escapeHtmlRep(documentRef)}</span>` : ''}</span>
         </div>
-        <div style="color: #1e293b;"><strong>Signer:</strong> ${escapeHtmlRep(info.name)}</div>
-        <div style="color: #334155;"><strong>Role:</strong> ${escapeHtmlRep(info.roleAndBusinessLine)}</div>
-        ${documentRef ? `<div style="color: #334155;"><strong>Doc Ref:</strong> <span style="font-family: monospace;">${escapeHtmlRep(documentRef)}</span></div>` : ''}
-        <div style="color: #475569; font-family: monospace; font-size: 9px; margin-top: 2px; word-break: break-all;">
-          Doc SHA-256: ${escapeHtmlRep(docDigestShort)}<br/>
-          Timestamp: ${escapeHtmlRep(signedTimestamp)}
+        <div style="color: #475569; font-family: monospace; font-size: 8px; word-break: break-all;">
+          Doc SHA-256: ${escapeHtmlRep(docDigestShort)} · ${escapeHtmlRep(signedTimestamp)}
         </div>
       </div>
     `;
@@ -977,20 +974,16 @@ export function renderBusinessRepSignatureHtml({
       <div class="section-title" style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; margin-bottom: 6px; font-weight: 700;">${escapeHtmlRep(sectionLabel)}</div>
       <div style="font-size: 15px; font-weight: 700; color: #1e293b;">${escapeHtmlRep(info.name)}</div>
       <div style="font-size: 12px; color: #64748b;">${escapeHtmlRep(info.roleAndBusinessLine)}</div>
-      <div class="signature-box" style="margin-top: 10px; display: flex; align-items: stretch; gap: 12px; flex-wrap: nowrap;">
-        <div style="flex: 0 0 47%; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end;">
-          ${
-            sigImg
-              ? `<div style="min-height: 76px; display: flex; align-items: flex-end;"><img src="${escapeHtmlRep(sigImg)}" alt="${escapeHtmlRep(info.name)} Signature" style="max-height: 82px; min-height: 54px; max-width: 100%; display: block; object-fit: contain;" /></div>`
-              : `<div style="min-height: 76px; display: flex; align-items: flex-end; font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 32px; color: #0f172a; line-height: 1.1;">${escapeHtmlRep(info.name)}</div>`
-          }
-          <div style="border-top: 1px solid #94a3b8; width: 100%; padding-top: 4px; font-size: 10.5px; color: #475569; margin-top: 4px;">
-            ${escapeHtmlRep(info.fullInlineLine)} • Date: ${escapeHtmlRep(today)}
-          </div>
+      <div class="signature-box" style="margin-top: 8px; width: 100%;">
+        ${
+          sigImg
+            ? `<div style="min-height: 50px; max-height: 62px; display: flex; align-items: flex-end;"><img src="${escapeHtmlRep(sigImg)}" alt="${escapeHtmlRep(info.name)} Signature" style="max-height: 58px; min-height: 36px; max-width: 100%; display: block; object-fit: contain;" /></div>`
+            : `<div style="min-height: 50px; max-height: 62px; display: flex; align-items: flex-end; font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 28px; color: #0f172a; line-height: 1.05;">${escapeHtmlRep(info.name)}</div>`
+        }
+        <div style="border-top: 1px solid #94a3b8; width: 100%; padding-top: 3px; font-size: 10px; color: #475569; margin-top: 3px;">
+          ${escapeHtmlRep(info.fullInlineLine)} • Date: ${escapeHtmlRep(today)}
         </div>
-        <div style="flex: 1 1 53%; min-width: 0;">
-          ${certBlockHtml}
-        </div>
+        ${certBlockHtml}
       </div>
     </div>
   `;
