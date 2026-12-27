@@ -415,11 +415,13 @@ function parseIntakeData(ticket) {
     }
   }
 
-  if (notes.includes('--- Audit Questionnaire Details ---')) {
-    const auditMatch = notes.match(/--- Audit Questionnaire Details ---([\s\S]*?)(?=---|$)/);
-    if (auditMatch) {
-      auditDetails = auditMatch[1].trim();
-      cleanNotes = cleanNotes.replace(auditMatch[0], '');
+  if (notes.includes('--- Audit Questionnaire Details ---') || /--- Cost-Saving Audit[^\n-]*---/i.test(notes)) {
+    const auditMatches = notes.match(/--- (?:Audit Questionnaire Details|Cost-Saving Audit[^\n-]*) ---[\s\S]*?(?=---|$)/gi);
+    if (auditMatches && auditMatches.length > 0) {
+      auditDetails = auditMatches.map((m) => m.trim()).join('\n\n');
+      auditMatches.forEach((m) => {
+        cleanNotes = cleanNotes.replace(m, '');
+      });
     }
   }
 
@@ -483,6 +485,20 @@ function parseIntakeData(ticket) {
       }
       cleanNotes = cleanNotes.replace(lineMatch[0], '');
     }
+  }
+
+  const isAuditRecord =
+    ticket.rawService === 'cost-saving-audit' ||
+    ticket.raw?.service === 'cost-saving-audit' ||
+    ticket.raw?.job_type === 'cost-saving-audit' ||
+    Boolean(rawIntake?.auditAnswers || rawIntake?.breakdown);
+  if (isAuditRecord) {
+    cleanNotes = cleanNotes
+      .replace(/^State:.*\|.*Carrier:.*$/gim, '')
+      .replace(/^Ongoing Monthly Savings:.*$/gim, '')
+      .replace(/^Immediate Bonuses & Hardware Subsidies:.*$/gim, '')
+      .replace(/Matched Programs\s*\(\d+\):[\s\S]*?(?=---|$)/gi, '')
+      .trim();
   }
 
   cleanNotes = cleanNotes.trim();
@@ -4363,16 +4379,6 @@ export default function TechDashboard() {
                             return (
                               <div className="intake-device-card" style={{ marginTop: '1rem', borderColor: 'rgba(52, 211, 153, 0.3)', background: 'rgba(15, 23, 42, 0.36)' }}>
                                 <ClientAuditReportView record={selectedTicket} forceUnlocked />
-                                {parsed.auditDetails && (
-                                  <details style={{ marginTop: '0.85rem' }}>
-                                    <summary className="text-xs text-muted" style={{ cursor: 'pointer' }}>
-                                      View raw questionnaire notes
-                                    </summary>
-                                    <div className="text-xs leading-relaxed text-gray-300 font-mono whitespace-pre-wrap mt-2">
-                                      {parsed.auditDetails}
-                                    </div>
-                                  </details>
-                                )}
                               </div>
                             );
                           })()}

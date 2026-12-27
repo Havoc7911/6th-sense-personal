@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   TrendingUp, Printer, LayoutGrid, Table as TableIcon,
-  ExternalLink, Copy, Check, FileCheck, Gift, Sparkles,
+  ExternalLink, Copy, Check, FileCheck, Gift, Sparkles, ListChecks,
 } from 'lucide-react';
 import { calculateAuditSavings } from '../lib/auditSchema';
 import { fetchAuditPrograms, DEFAULT_PROGRAMS, AUDIT_PILLARS } from '../lib/auditPrograms';
+import { buildBenefitStepByStepGuides } from '../lib/auditStepGuide';
 import { generateCostSavingAuditPrint } from '../api/data';
 import { formatTicketId } from '../lib/ticketId';
 import './PortalComponents.css';
@@ -51,8 +52,9 @@ export function extractAuditSummaryStats(record) {
 
 export default function ClientAuditReportView({ record, isQuote = false, forceUnlocked = false }) {
   const [programs, setPrograms] = useState(DEFAULT_PROGRAMS);
-  const [breakdownView, setBreakdownView] = useState('cards'); // 'cards' | 'table'
-  const [programView, setProgramView] = useState('cards'); // 'cards' | 'table'
+  const [breakdownView, setBreakdownView] = useState('table'); // 'table' | 'cards'
+  const [programView, setProgramView] = useState('table'); // 'table' | 'cards'
+  const [guideView, setGuideView] = useState('table'); // 'table' | 'cards'
   const [copiedKey, setCopiedKey] = useState('');
 
   useEffect(() => {
@@ -137,6 +139,11 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
     auditRef,
   } = reportData;
 
+  const stepGuides = useMemo(
+    () => buildBenefitStepByStepGuides(matchedPrograms, answers),
+    [matchedPrograms, answers]
+  );
+
   const handleCopy = (key, text) => {
     if (!text) return;
     navigator.clipboard?.writeText(text);
@@ -211,7 +218,7 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
         </div>
       </div>
 
-      {/* Audit Scope Snapshot */}
+      {/* Audit Scope Snapshot (Table) */}
       {hasAnswers && (
         <div className="dev-card" style={{ marginTop: '1rem' }}>
           <div className="dev-card-header">
@@ -222,44 +229,42 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
               {isQuote ? 'Information Request' : 'Service Ticket'}
             </span>
           </div>
-          <div className="dev-card-body">
-            <div className="dev-spec-grid-3">
-              <div>
-                <span className="text-muted block text-xs">State</span>
-                <strong>{answers.state || 'PA'}</strong>
-              </div>
-              <div>
-                <span className="text-muted block text-xs">Active Mobile Lines</span>
-                <strong>{answers.lines_count || 1}</strong>
-              </div>
-              <div>
-                <span className="text-muted block text-xs">Current Carrier</span>
-                <strong style={{ textTransform: 'capitalize' }}>
-                  {(answers.current_carrier || 'Unspecified').replace(/_/g, ' ')}
-                </strong>
-              </div>
-              <div>
-                <span className="text-muted block text-xs">Device Status</span>
-                <strong style={{ textTransform: 'capitalize' }}>
-                  {(answers.device_status || answers.financing_status || 'Evaluated').replace(/_/g, ' ')}
-                </strong>
-              </div>
-              <div>
-                <span className="text-muted block text-xs">Wireless Spend</span>
-                <strong style={{ textTransform: 'capitalize' }}>
-                  {(answers.wireless_spend_bracket || 'Evaluated').replace(/_/g, ' ')}
-                </strong>
-              </div>
-              <div>
-                <span className="text-muted block text-xs">Qualified Programs</span>
-                <strong style={{ color: '#34D399' }}>{matchedPrograms.length} matched</strong>
-              </div>
-            </div>
+          <div className="dev-table-wrap">
+            <table className="dev-spec-table">
+              <tbody>
+                <tr>
+                  <td className="dev-lbl">State</td>
+                  <td className="dev-val"><strong>{answers.state || 'PA'}</strong></td>
+                  <td className="dev-lbl">Active Mobile Lines</td>
+                  <td className="dev-val"><strong>{answers.lines_count || 1}</strong></td>
+                </tr>
+                <tr>
+                  <td className="dev-lbl">Current Carrier</td>
+                  <td className="dev-val" style={{ textTransform: 'capitalize' }}>
+                    <strong>{(answers.current_carrier || 'Unspecified').replace(/_/g, ' ')}</strong>
+                  </td>
+                  <td className="dev-lbl">Device Status</td>
+                  <td className="dev-val" style={{ textTransform: 'capitalize' }}>
+                    <strong>{(answers.device_status || answers.financing_status || 'Evaluated').replace(/_/g, ' ')}</strong>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="dev-lbl">Wireless Spend</td>
+                  <td className="dev-val" style={{ textTransform: 'capitalize' }}>
+                    <strong>{(answers.wireless_spend_bracket || 'Evaluated').replace(/_/g, ' ')}</strong>
+                  </td>
+                  <td className="dev-lbl">Qualified Programs</td>
+                  <td className="dev-val">
+                    <strong style={{ color: '#34D399' }}>{matchedPrograms.length} matched</strong>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* Categorized Savings Breakdown (Cards / Table Toggle) */}
+      {/* Categorized Savings Breakdown (Table default / Cards Toggle) */}
       {breakdown.length > 0 && (
         <div className="dev-card" style={{ marginTop: '1rem' }}>
           <div className="dev-card-header">
@@ -269,17 +274,17 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
             <div className="client-view-toggle" role="group" aria-label="Savings breakdown view mode">
               <button
                 type="button"
-                className={`client-view-toggle-btn ${breakdownView === 'cards' ? 'active' : ''}`}
-                onClick={() => setBreakdownView('cards')}
-              >
-                <LayoutGrid size={12} /> Cards
-              </button>
-              <button
-                type="button"
                 className={`client-view-toggle-btn ${breakdownView === 'table' ? 'active' : ''}`}
                 onClick={() => setBreakdownView('table')}
               >
                 <TableIcon size={12} /> Table
+              </button>
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${breakdownView === 'cards' ? 'active' : ''}`}
+                onClick={() => setBreakdownView('cards')}
+              >
+                <LayoutGrid size={12} /> Cards
               </button>
             </div>
           </div>
@@ -383,17 +388,17 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
             <div className="client-view-toggle" role="group" aria-label="Programs view mode">
               <button
                 type="button"
-                className={`client-view-toggle-btn ${programView === 'cards' ? 'active' : ''}`}
-                onClick={() => setProgramView('cards')}
-              >
-                <LayoutGrid size={12} /> Cards
-              </button>
-              <button
-                type="button"
                 className={`client-view-toggle-btn ${programView === 'table' ? 'active' : ''}`}
                 onClick={() => setProgramView('table')}
               >
                 <TableIcon size={12} /> Table
+              </button>
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${programView === 'cards' ? 'active' : ''}`}
+                onClick={() => setProgramView('cards')}
+              >
+                <LayoutGrid size={12} /> Cards
               </button>
             </div>
           </div>
@@ -532,6 +537,214 @@ export default function ClientAuditReportView({ record, isQuote = false, forceUn
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Auto-Generated Step-by-Step Guide for Confirmed Benefits (Table default / Cards Toggle) */}
+      {stepGuides.length > 0 && (
+        <div className="dev-card" style={{ marginTop: '1rem' }}>
+          <div className="dev-card-header">
+            <span className="dev-card-title">
+              <ListChecks size={15} style={{ color: '#34D399' }} /> Step-by-Step Guide for Confirmed Benefits ({stepGuides.length})
+            </span>
+            <div className="client-view-toggle" role="group" aria-label="Step-by-step guide view mode">
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${guideView === 'table' ? 'active' : ''}`}
+                onClick={() => setGuideView('table')}
+              >
+                <TableIcon size={12} /> Table
+              </button>
+              <button
+                type="button"
+                className={`client-view-toggle-btn ${guideView === 'cards' ? 'active' : ''}`}
+                onClick={() => setGuideView('cards')}
+              >
+                <LayoutGrid size={12} /> Cards
+              </button>
+            </div>
+          </div>
+
+          {guideView === 'table' ? (
+            <div className="dev-table-wrap">
+              <table className="dev-spec-table">
+                <thead>
+                  <tr>
+                    <th style={{ minWidth: '180px' }}># / Confirmed Benefit</th>
+                    <th style={{ whiteSpace: 'nowrap' }}>Benefit &amp; Value</th>
+                    <th style={{ minWidth: '180px' }}>Prep &amp; Verification</th>
+                    <th style={{ minWidth: '300px' }}>Step-by-Step Instructions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stepGuides.map((g) => {
+                    const canShowLink = reportData.isUnlocked || g.unlockImmediately;
+                    return (
+                      <tr key={g.id}>
+                        <td style={{ verticalAlign: 'top', borderLeft: '3px solid #34D399' }}>
+                          <div className="monospace text-muted" style={{ fontSize: '0.68rem', fontWeight: 700 }}>
+                            #{g.index} • {g.programCode}
+                          </div>
+                          <div style={{ fontWeight: 700, color: '#F8FAFC', marginTop: '2px' }}>{g.name}</div>
+                          <span className="dev-badge blue" style={{ fontSize: '0.62rem', marginTop: '4px' }}>
+                            {g.pillarLabel}
+                          </span>
+                        </td>
+                        <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                          <div className="monospace" style={{ fontWeight: 800, color: '#34D399' }}>{g.benefitAmount}</div>
+                          <div className="text-muted" style={{ fontSize: '0.68rem' }}>{g.timeframe}</div>
+                        </td>
+                        <td style={{ verticalAlign: 'top', fontSize: '0.75rem' }}>
+                          <div style={{ color: '#7DD3FC', fontWeight: 600, marginBottom: '0.35rem' }}>
+                            Verify: {g.verificationChannel}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {g.requiredDocs.map((doc, di) => (
+                              <span key={di} className="dev-badge" style={{ fontSize: '0.64rem', whiteSpace: 'normal', textAlign: 'left' }}>
+                                {doc}
+                              </span>
+                            ))}
+                          </div>
+                          {canShowLink && (g.referralUrl || g.promoCode) && (
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {g.referralUrl && (
+                                <a
+                                  href={g.referralUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="button secondary small-btn"
+                                  style={{ fontSize: '0.66rem', padding: '0.2rem 0.5rem', textDecoration: 'none' }}
+                                >
+                                  Claim Link <ExternalLink size={10} />
+                                </a>
+                              )}
+                              {g.promoCode && (
+                                <button
+                                  type="button"
+                                  className="slog-mini-btn"
+                                  onClick={() => handleCopy(`guide-${g.id}`, g.promoCode)}
+                                >
+                                  {copiedKey === `guide-${g.id}` ? <Check size={10} /> : <Copy size={10} />} {g.promoCode}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ verticalAlign: 'top' }}>
+                          <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                            {g.steps.map((s) => (
+                              <li key={s.number} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', fontSize: '0.78rem', lineHeight: 1.45, color: '#CBD5E1' }}>
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    width: '18px',
+                                    height: '18px',
+                                    borderRadius: '9999px',
+                                    background: 'rgba(52, 211, 153, 0.2)',
+                                    border: '1px solid rgba(52, 211, 153, 0.45)',
+                                    color: '#34D399',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    flexShrink: 0,
+                                    marginTop: '1px',
+                                  }}
+                                >
+                                  {s.number}
+                                </span>
+                                <span>
+                                  <strong style={{ color: '#F8FAFC' }}>{s.title}:</strong> {s.detail}
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="dev-card-body">
+              <div className="client-audit-programs-grid">
+                {stepGuides.map((g) => {
+                  const canShowLink = reportData.isUnlocked || g.unlockImmediately;
+                  return (
+                    <div key={g.id} className="client-audit-program-card">
+                      <div className="flex justify-between items-start gap-2 flex-wrap mb-1.5">
+                        <div>
+                          <span className="monospace text-muted" style={{ fontSize: '0.66rem', fontWeight: 700 }}>
+                            #{g.index} • {g.programCode}
+                          </span>
+                          <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.92rem' }}>{g.name}</div>
+                        </div>
+                        <span className="dev-badge emerald monospace" style={{ fontSize: '0.72rem' }}>
+                          {g.benefitAmount}
+                        </span>
+                      </div>
+                      <div className="text-xs mb-2" style={{ color: '#7DD3FC' }}>
+                        Verify via: <strong>{g.verificationChannel}</strong>
+                      </div>
+                      <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        {g.steps.map((s) => (
+                          <li key={s.number} style={{ display: 'flex', gap: '0.45rem', alignItems: 'flex-start', fontSize: '0.76rem', lineHeight: 1.4, color: '#CBD5E1' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: '17px',
+                                height: '17px',
+                                borderRadius: '9999px',
+                                background: 'rgba(52, 211, 153, 0.2)',
+                                border: '1px solid rgba(52, 211, 153, 0.45)',
+                                color: '#34D399',
+                                fontSize: '0.65rem',
+                                fontWeight: 800,
+                                flexShrink: 0,
+                                marginTop: '1px',
+                              }}
+                            >
+                              {s.number}
+                            </span>
+                            <span>
+                              <strong style={{ color: '#F8FAFC' }}>{s.title}:</strong> {s.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                      {canShowLink && (g.referralUrl || g.promoCode) && (
+                        <div className="flex flex-wrap gap-1.5 mt-2.5">
+                          {g.referralUrl && (
+                            <a
+                              href={g.referralUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="button secondary small-btn"
+                              style={{ fontSize: '0.68rem', padding: '0.24rem 0.55rem', textDecoration: 'none' }}
+                            >
+                              Claim Link <ExternalLink size={10} />
+                            </a>
+                          )}
+                          {g.promoCode && (
+                            <button
+                              type="button"
+                              className="slog-mini-btn"
+                              onClick={() => handleCopy(`guide-card-${g.id}`, g.promoCode)}
+                            >
+                              {copiedKey === `guide-card-${g.id}` ? <Check size={10} /> : <Copy size={10} />} Code: {g.promoCode}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

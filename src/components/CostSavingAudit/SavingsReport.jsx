@@ -31,6 +31,7 @@ import { formatPhone } from '../../lib/formatPhone';
 import { getSupabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext.jsx';
 import EmbeddedScheduler from './EmbeddedScheduler';
+import ClientAuditReportView from '../ClientAuditReportView';
 import './AuditWizard.css';
 
 export default function SavingsReport({
@@ -371,6 +372,25 @@ export default function SavingsReport({
   // STAGE 3: FULL UNLOCKED REPORT (NO MEETING REQUIRED — PAID DIRECTLY)
   // ═══════════════════════════════════════════════════════════════════════════
   if (flowStage === 'unlocked_report') {
+    const unlockedRecord = {
+      id: createdTicket?.id || null,
+      ticket_code: createdTicket?.code || 'CONFIRMED',
+      name: leadForm.name || 'Valued Client',
+      client: leadForm.name || 'Valued Client',
+      email: leadForm.email || '',
+      phone: leadForm.phone || '',
+      service: 'cost-saving-audit',
+      intake: {
+        auditAnswers: answers,
+        breakdown,
+        matchedProgramsSnapshot: matchedPrograms,
+        totalMonthly: totalMonthlyRecurring,
+        totalAnnualRecurring,
+        totalUpfrontAndHardware,
+        totalAnnual: totalFirstYearImpact,
+        reportUnlocked: true,
+      },
+    };
     return (
       <div className="savings-report-container animate-fade-in">
         <div className="glass-panel p-6 sm:p-8 mb-6 border border-emerald-500/40">
@@ -384,7 +404,7 @@ export default function SavingsReport({
                 Your Complete Cost-Saving &amp; Benefits Action Plan
               </h2>
               <p className="text-xs text-muted mt-1">
-                Every matched subsidy, carrier rate cut, bundle consolidation, and referral bonus is unlocked below. You can also access this anytime in your Client Portal.
+                Every matched subsidy, carrier rate cut, bundle consolidation, referral bonus, and step-by-step guide is unlocked below. You can also access this anytime in your Client Portal.
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -404,99 +424,9 @@ export default function SavingsReport({
             </div>
           </div>
 
-          <div className="dual-bucket-grid mt-5">
-            <div className="bucket-stat-box emerald">
-              <span className="bucket-eyebrow">Ongoing Monthly Savings</span>
-              <div className="bucket-main-val">
-                ${Math.round(totalMonthlyRecurring).toLocaleString()}
-                <span className="bucket-unit">/mo</span>
-              </div>
-              <span className="bucket-sub">
-                ${totalAnnualRecurring.toLocaleString()}/year recurring bill reduction
-              </span>
-            </div>
-            <div className="bucket-stat-box orange">
-              <span className="bucket-eyebrow">Immediate Bonuses &amp; Device Subsidies</span>
-              <div className="bucket-main-val orange">
-                +${totalUpfrontAndHardware.toLocaleString()}
-              </div>
-              <span className="bucket-sub">
-                One-time referral payouts, utility grants &amp; carrier device payoffs
-              </span>
-            </div>
+          <div className="mt-5">
+            <ClientAuditReportView record={unlockedRecord} forceUnlocked />
           </div>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          {matchedPrograms.map((prog) => (
-            <div key={prog.id} className="category-savings-card" style={{ borderLeft: '3px solid #34D399' }}>
-              <div className="category-header-row">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <span className="step-counter-badge" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
-                      {AUDIT_PILLARS[prog.pillar] || prog.pillar}
-                    </span>
-                    <span className="text-xs font-mono text-muted">{prog.program_code}</span>
-                  </div>
-                  <h4 className="category-title text-lg">{prog.name}</h4>
-                  <p className="category-insight" style={{ color: '#E2E8F0' }}>
-                    <strong>Why You Qualify:</strong> {prog.matchReason}
-                  </p>
-                  {prog.description && (
-                    <p className="text-xs text-muted mt-1.5 leading-relaxed">{prog.description}</p>
-                  )}
-                  <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
-                    {prog.verification_channel && (
-                      <span className="pill-btn" style={{ padding: '3px 10px', fontSize: '0.73rem', cursor: 'default' }}>
-                        <FileCheck size={12} className="text-primary" /> Verify via: <strong>{prog.verification_channel}</strong>
-                      </span>
-                    )}
-                    {Array.isArray(prog.required_client_docs) &&
-                      prog.required_client_docs.map((doc, i) => (
-                        <span key={i} className="pill-btn" style={{ padding: '3px 10px', fontSize: '0.73rem', cursor: 'default' }}>
-                          📄 {doc}
-                        </span>
-                      ))}
-                  </div>
-                  {prog.tc_notes && (
-                    <p className="text-xs text-muted italic mt-2">Note: {prog.tc_notes}</p>
-                  )}
-
-                  {(prog.referral_url || prog.promo_code) && (
-                    <div className="mt-3 flex items-center gap-2 flex-wrap">
-                      {prog.referral_url && (
-                        <a
-                          href={prog.referral_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="button small-btn flex items-center gap-1.5"
-                          style={{ padding: '0.42rem 0.9rem', fontSize: '0.78rem' }}
-                        >
-                          Open Official Claim / Referral Link <ExternalLink size={13} />
-                        </a>
-                      )}
-                      {prog.promo_code && (
-                        <button
-                          type="button"
-                          className="button secondary small-btn flex items-center gap-1.5"
-                          style={{ padding: '0.42rem 0.85rem', fontSize: '0.78rem' }}
-                          onClick={() => handleCopyText(prog.id, prog.promo_code)}
-                        >
-                          {copiedCode === prog.id ? <Check size={13} /> : <Copy size={13} />}
-                          Code: <strong className="font-mono">{prog.promo_code}</strong>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-right pl-3">
-                  <span className="category-amount-annual">{prog.benefit_amount}</span>
-                  <span className="category-amount-monthly">{prog.timeframe}</span>
-                </div>
-              </div>
-            </div>
-          ))}
         </div>
       </div>
     );

@@ -4,14 +4,14 @@ import {
   CLIENT_TIER_DISPLAY,
   resolveAssigneeDisplay,
 } from './consultingSchema.js';
+import { renderAuthorizationBannerHtml } from './authorization.js';
+import { renderClientPortalAccessPrintHtml } from './businessSettings.js';
 import {
-  renderClientDigitalSignatureHtml,
-  renderAuthorizationBannerHtml,
-} from './authorization.js';
-import {
-  renderBusinessRepSignatureHtml,
-  renderClientPortalAccessPrintHtml,
-} from './businessSettings.js';
+  PRINT_BASE_CSS,
+  renderPrintHeaderHtml,
+  renderPrintSignoffHtml,
+  renderPrintFooterHtml,
+} from './printDocumentChrome.js';
 import { formatDocumentTitle } from './filePreviewUtils.js';
 
 function getTicketMeta(ticket = {}) {
@@ -583,17 +583,8 @@ export function buildConsultingActionPlanHtml(
   <meta charset="UTF-8" />
   <title>Action Plan &amp; Step-by-Step Guide - ${escapeHtml(meta.ticketCode)}</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 40px; line-height: 1.55; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #F97316; padding-bottom: 20px; margin-bottom: 28px; }
-    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 24px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
-    .brand span { color: #C2410C; }
-    .meta-right { text-align: right; }
-    .meta-right h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 20px; text-transform: uppercase; letter-spacing: 0.5px; color: #1E242B; }
-    .meta-right p { font-size: 12px; color: #5B6470; margin-top: 3px; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 28px; background: #F8F6F2; border: 1px solid #C8C2B8; border-radius: 8px; padding: 16px 20px; }
-    .section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; font-weight: 700; margin-bottom: 6px; }
-    .section-heading { font-size: 16px; font-weight: 700; color: #0f172a; margin: 24px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; text-transform: uppercase; letter-spacing: 0.5px; }
+    ${PRINT_BASE_CSS}
+    .section-heading { font-size: 14px; font-weight: 700; color: #0f172a; margin: 24px 0 12px; padding-bottom: 6px; border-bottom: 1.5px solid #cbd5e1; text-transform: uppercase; letter-spacing: 0.6px; }
     .obj-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 14px; background: #ffffff; page-break-inside: avoid; }
     .obj-child { border-left: 4px solid #3b82f6; background: #f8fafc; margin-top: 10px; margin-bottom: 8px; }
     .obj-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
@@ -644,31 +635,28 @@ export function buildConsultingActionPlanHtml(
   </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:12px; color:#64748b; margin-top:4px;">Consulting, Advocacy &amp; Custom Technology Support</p>
-      <p style="font-size:12px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
-    </div>
-    <div class="meta-right">
-      <h2>Action Plan &amp; Step-by-Step Guide</h2>
-      <p>Ticket: <strong>${escapeHtml(meta.ticketCode)}</strong></p>
-      <p>Generated: ${escapeHtml(today)}</p>
-    </div>
-  </div>
+  ${renderPrintHeaderHtml({
+    docTitle: 'Action Plan & Guide',
+    docRef: meta.ticketCode,
+    refLabel: 'Ticket',
+    dateLabel: 'Generated',
+    dateValue: today,
+    badgeText: `${objectives.length} Objective${objectives.length === 1 ? '' : 's'}`,
+    badgeTone: 'blue',
+  })}
 
-  <div class="two-col">
+  <div class="doc-info-grid">
     <div>
-      <div class="section-label">Client</div>
-      <div style="font-size:15px; font-weight:700;">${escapeHtml(meta.clientName)}</div>
-      ${meta.address ? `<div style="font-size:12px; color:#475569;">${escapeHtml(meta.address)}</div>` : ''}
-      <div style="font-size:12px; color:#64748b;">${escapeHtml(meta.email)}${meta.phone ? ` • ${escapeHtml(meta.phone)}` : ''}</div>
+      <div class="doc-section-title">Client</div>
+      <div class="doc-field-value">${escapeHtml(meta.clientName)}</div>
+      ${meta.address ? `<div class="doc-field-label" style="color:#334155; font-weight:500;">${escapeHtml(meta.address)}</div>` : ''}
+      <div class="doc-field-label">${escapeHtml(meta.email)}${meta.phone ? ` • ${escapeHtml(meta.phone)}` : ''}</div>
       ${renderClientPortalAccessPrintHtml(ticket, { includePortalAccess })}
     </div>
     <div>
-      <div class="section-label">Consulting Scope</div>
-      <div style="font-size:14px; font-weight:600;">${escapeHtml(meta.service)}</div>
-      <div style="font-size:12px; color:#64748b; margin-top:3px;">
+      <div class="doc-section-title">Consulting Scope</div>
+      <div class="doc-field-value">${escapeHtml(meta.service)}</div>
+      <div class="doc-field-label" style="margin-top:3px;">
         ${objectives.length} Objective${objectives.length === 1 ? '' : 's'} • ${resources.length} Resource${resources.length === 1 ? '' : 's'}
       </div>
     </div>
@@ -775,27 +763,18 @@ export function buildConsultingActionPlanHtml(
       : '<p style="font-size:13px; color:#64748b;">No required resources listed.</p>'
   }
 
-  <div class="signoff">
-    ${renderBusinessRepSignatureHtml({
-      formType: 'action-plan',
-      ticket,
-      signatureOverride,
-      sectionLabel: 'Prepared By',
-      documentRef: meta.ticketCode,
-      documentTitle: 'Action Plan & Step-by-Step Guide',
-      dateDisplay: today,
-    })}
-    ${renderClientDigitalSignatureHtml(ticket, {
-      sectionLabel: 'Client Authorization & Digital Signature',
-      emptyLineLabel: 'Reviewed / Date: ________',
-      documentRef: meta.ticketCode,
-      documentTitle: 'Action Plan & Step-by-Step Guide',
-    })}
-  </div>
+  ${renderPrintSignoffHtml({
+    formType: 'action-plan',
+    ticket,
+    signatureOverride,
+    documentRef: meta.ticketCode,
+    documentTitle: 'Action Plan & Step-by-Step Guide',
+    dateDisplay: today,
+    clientSectionLabel: 'Client Authorization & Signature',
+    clientEmptyLineLabel: 'Client Signature / Date: ________________',
+  })}
 
-  <div class="footer">
-    6th Sense Personal • Confluence, PA • (724) 780-3223 • 6th-sense-personal.vercel.app
-  </div>
+  ${renderPrintFooterHtml()}
 
   ${autoPrint !== false ? '<script>window.print();</script>' : ''}
 </body>

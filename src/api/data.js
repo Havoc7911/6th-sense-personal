@@ -21,11 +21,17 @@ import {
   renderAuthorizationBannerHtml,
 } from '../lib/authorization';
 import {
-  renderBusinessRepSignatureHtml,
   renderClientPortalAccessPrintHtml,
   buildPublicBusinessRepSnapshot,
   resolveRepresentativeTitle,
 } from '../lib/businessSettings';
+import {
+  PRINT_BASE_CSS,
+  renderPrintHeaderHtml,
+  renderPrintSignoffHtml,
+  renderPrintFooterHtml,
+} from '../lib/printDocumentChrome';
+import { buildBenefitStepByStepGuides } from '../lib/auditStepGuide';
 import { buildConsultingActionPlanHtml } from '../lib/consultingExport';
 import { getTicketObjectives, getTicketResources } from '../lib/consultingSchema';
 import {
@@ -2001,64 +2007,51 @@ export function buildInvoicePrintHtml(
   <meta charset="UTF-8" />
   <title>Invoice ${invoiceNumber}</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 48px; }
-    .invoice-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 48px; border-bottom: 3px solid #F97316; padding-bottom: 24px; }
-    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 26px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
-    .brand span { color: #C2410C; }
-    .invoice-meta { text-align: right; }
-    .invoice-meta h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; color: #1E242B; }
-    .invoice-meta p { font-size: 13px; color: #5B6470; margin-top: 4px; }
-    .section { margin-bottom: 32px; }
+    ${PRINT_BASE_CSS}
+    .invoice-header { display: none; }
+    .section { margin-bottom: 28px; }
     .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #5B6470; margin-bottom: 10px; font-weight: 600; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
     .field-label { font-size: 12px; color: #5B6470; margin-bottom: 2px; }
     .field-value { font-size: 15px; font-weight: 600; color: #1E242B; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    thead th { background: #F4F2EE; padding: 12px 16px; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #5B6470; font-weight: 600; }
-    tbody td { padding: 16px; border-bottom: 1px solid #E5E0D8; }
+    thead th { background: #F1F5F9; padding: 11px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #475569; font-weight: 700; border-bottom: 2px solid #CBD5E1; }
+    tbody td { padding: 13px 14px; border-bottom: 1px solid #E2E8F0; }
     .total-row { background: #F8F6F2; }
-    .total-row td { font-weight: 700; font-size: 16px; color: #1E242B; }
+    .total-row td { font-weight: 700; font-size: 15.5px; color: #1E242B; border-top: 2px solid #CBD5E1; }
     .amount-col { text-align: right; }
-    .payment-box { margin-top: 28px; padding: 18px 22px; background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 8px; }
-    .payment-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px dashed #bbf7d0; padding-bottom: 8px; }
+    .payment-box { margin-top: 24px; padding: 16px 20px; background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 8px; }
+    .payment-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px dashed #bbf7d0; padding-bottom: 8px; }
     .payment-badge { background: #15803d; color: #fff; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 4px; text-transform: uppercase; }
-    .status-row { margin-top: 28px; padding: 16px 20px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #166534; font-size: 14px; }
+    .status-row { margin-top: 22px; padding: 14px 18px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #166534; font-size: 13.5px; }
     .status-row.estimate { background: #fffbeb; border-color: #fde68a; color: #92400e; }
-    .footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center; }
-    @media print { body { padding: 24px; } }
   </style>
 </head>
 <body>
-  <div class="invoice-header">
-    <div>
-      <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#64748b; margin-top:6px;">Confluence, PA</p>
-      <p style="font-size:13px; color:#64748b;">(724) 780-3223</p>
-    </div>
-    <div class="invoice-meta">
-      <h2>Invoice</h2>
-      <p>${invoiceNumber}</p>
-      <p>Date: ${today}</p>
-      <p style="margin-top: 8px; font-weight: 600; color: #C2410C;">Status: ${safeInvoiceStatus}</p>
-    </div>
-  </div>
+  ${renderPrintHeaderHtml({
+    docTitle: 'Invoice',
+    docRef: invoiceNumber,
+    refLabel: 'Invoice #',
+    dateLabel: 'Date',
+    dateValue: today,
+    badgeText: safeInvoiceStatus,
+    badgeTone: isPaidInFull ? 'emerald' : 'amber',
+  })}
 
-  <div class="two-col section">
+  <div class="doc-info-grid">
     <div>
-      <p class="section-title">Bill To</p>
-      <div class="field-value">${ticket.client || ticket.name || '-'}</div>
-      ${ticket.address ? `<div class="field-label" style="margin-top:4px; font-size: 13px; color: #334155; font-weight: 500;">${ticket.address}</div>` : ''}
-      <div class="field-label" style="margin-top:4px;">${ticket.email || '-'}</div>
-      <div class="field-label">${ticket.phone || '-'}</div>
+      <p class="doc-section-title">Bill To</p>
+      <div class="doc-field-value">${ticket.client || ticket.name || '-'}</div>
+      ${ticket.address ? `<div class="doc-field-label" style="margin-top:4px; font-size: 13px; color: #334155; font-weight: 500;">${ticket.address}</div>` : ''}
+      <div class="doc-field-label" style="margin-top:4px;">${ticket.email || '-'}</div>
+      <div class="doc-field-label">${ticket.phone || '-'}</div>
       ${renderClientPortalAccessPrintHtml(ticket, { includePortalAccess })}
     </div>
     <div>
-      <p class="section-title">Device & Service</p>
-      <div class="field-value">${deviceInfo || '-'}</div>
-      <div class="field-label" style="margin-top:4px;">${ticket.service || ticket.job_type || 'General Support'}</div>
-      ${ticket.intake?.os ? `<div class="field-label">${ticket.intake.os}</div>` : ''}
-      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family: 'IBM Plex Mono', monospace; font-weight: 600; color: #2563EB;">Ticket Code: ${ticket.ticket_code}</div>` : ''}
+      <p class="doc-section-title">Device &amp; Service</p>
+      <div class="doc-field-value">${deviceInfo || '-'}</div>
+      <div class="doc-field-label" style="margin-top:4px;">${ticket.service || ticket.job_type || 'General Support'}</div>
+      ${ticket.intake?.os ? `<div class="doc-field-label">${ticket.intake.os}</div>` : ''}
+      ${ticket.ticket_code ? `<div class="doc-field-label" style="margin-top:4px; font-family: 'IBM Plex Mono', monospace; font-weight: 600; color: #2563EB;">Ticket Code: ${ticket.ticket_code}</div>` : ''}
     </div>
   </div>
 
@@ -2137,28 +2130,20 @@ export function buildInvoicePrintHtml(
   ${renderAuthorizationBannerHtml(ticket)}
 
   <!-- Business Representative & Client Signatures -->
-  <div class="signoff-section" style="margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px;">
-    ${renderBusinessRepSignatureHtml({
-      formType: 'invoice',
-      ticket,
-      signatureOverride,
-      sectionLabel: 'Authorized Business Representative',
-      documentRef: invoiceNumber,
-      documentTitle: 'Invoice',
-      dateDisplay: today,
-    })}
-    ${renderClientDigitalSignatureHtml(ticket, {
-      sectionLabel: 'Client Acceptance / Authorization',
-      emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
-      documentRef: invoiceNumber,
-      documentTitle: 'Invoice',
-    })}
-  </div>
+  ${renderPrintSignoffHtml({
+    formType: 'invoice',
+    ticket,
+    signatureOverride,
+    documentRef: invoiceNumber,
+    documentTitle: 'Invoice',
+    dateDisplay: today,
+    clientSectionLabel: 'Client Acceptance & Signature',
+    clientEmptyLineLabel: 'Client Signature / Date: ________________',
+  })}
 
-  <div class="footer">
-    Thank you for choosing 6th Sense Personal. Payment is due upon completion of service.<br/>
-    Questions? Call (724) 780-3223 or email jmcc5271@gmail.com
-  </div>
+  ${renderPrintFooterHtml({
+    extraNote: 'Payment is due upon completion of service unless otherwise noted in the schedule above.',
+  })}
 
   ${autoPrint !== false ? '<script>window.print();</script>' : ''}
 </body>
@@ -2443,19 +2428,7 @@ export function buildServiceSummaryPrintHtml(
   <meta charset="UTF-8" />
   <title>Service Summary - ${escapeHtmlPrint(summaryRef)}</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 40px; line-height: 1.55; }
-    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; border-bottom: 3px solid #F97316; padding-bottom: 20px; }
-    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 26px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
-    .brand span { color: #C2410C; }
-    .report-meta { text-align: right; }
-    .report-meta h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; color: #1E242B; text-transform: uppercase; letter-spacing: 0.5px; }
-    .report-meta p { font-size: 13px; color: #5B6470; margin-top: 4px; }
-    .badge { display: inline-block; background: rgba(249, 115, 22, 0.14); color: #C2410C; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 26px; }
-    .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #64748b; margin-bottom: 8px; font-weight: 700; }
-    .field-label { font-size: 12px; color: #94a3b8; }
-    .field-value { font-size: 15px; font-weight: 600; color: #1e293b; }
+    ${PRINT_BASE_CSS}
     .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px; margin-bottom: 20px; }
     .card.outcome { background: #f0fdf4; border-color: #86efac; }
     .card.recs { background: #faf5ff; border-color: #d8b4fe; }
@@ -2528,36 +2501,32 @@ export function buildServiceSummaryPrintHtml(
   </style>
 </head>
 <body>
-  <div class="report-header">
-    <div>
-      <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Tech Support &amp; Consulting</p>
-      <p style="font-size:13px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
-    </div>
-    <div class="report-meta">
-      <h2>Service Summary</h2>
-      <p>${escapeHtmlPrint(summaryRef)}</p>
-      <p>Completion Date: ${escapeHtmlPrint(today)}</p>
-      <span class="badge">Verified Completion</span>
-    </div>
-  </div>
+  ${renderPrintHeaderHtml({
+    docTitle: 'Service Summary',
+    docRef: summaryRef,
+    refLabel: 'Summary Ref',
+    dateLabel: 'Completion Date',
+    dateValue: today,
+    badgeText: 'Verified Completion',
+    badgeTone: 'orange',
+  })}
 
-  <div class="two-col">
+  <div class="doc-info-grid">
     <div>
-      <p class="section-title">Client Information</p>
-      <div class="field-value">${escapeHtmlPrint(ticket.client || ticket.name || '-')}</div>
-      ${(ticket.address || ticket.raw?.address) ? `<div class="field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${escapeHtmlPrint(ticket.address || ticket.raw?.address)}</div>` : ''}
-      <div class="field-label" style="margin-top:4px;">${escapeHtmlPrint(ticket.email || '-')}</div>
-      <div class="field-label">${escapeHtmlPrint(ticket.phone || '-')}</div>
+      <p class="doc-section-title">Client Information</p>
+      <div class="doc-field-value">${escapeHtmlPrint(ticket.client || ticket.name || '-')}</div>
+      ${(ticket.address || ticket.raw?.address) ? `<div class="doc-field-label" style="margin-top:4px; font-size:13px; color:#334155; font-weight: 500;">${escapeHtmlPrint(ticket.address || ticket.raw?.address)}</div>` : ''}
+      <div class="doc-field-label" style="margin-top:4px;">${escapeHtmlPrint(ticket.email || '-')}</div>
+      <div class="doc-field-label">${escapeHtmlPrint(ticket.phone || '-')}</div>
       ${renderClientPortalAccessPrintHtml(ticket, { includePortalAccess })}
     </div>
     <div>
-      <p class="section-title">Device &amp; Service</p>
-      <div class="field-value">${escapeHtmlPrint(ticket.service || ticket.job_type || 'Tech Support')}</div>
-      <div class="field-label" style="margin-top:4px;">${escapeHtmlPrint(deviceInfo)}</div>
-      ${!isComputer && ticket.intake?.imei ? `<div class="field-label" style="font-family:monospace;">IMEI: ${escapeHtmlPrint(ticket.intake.imei)}</div>` : ''}
-      ${isComputer && (primaryLine.cpu || primaryLine.ram) ? `<div class="field-label">${escapeHtmlPrint([primaryLine.cpu, primaryLine.ram, primaryLine.storage].filter(Boolean).join(' • '))}</div>` : ''}
-      ${ticket.ticket_code ? `<div class="field-label" style="margin-top:4px; font-family:'IBM Plex Mono', monospace; color:#2563EB; font-weight:600;">Ticket Code: ${escapeHtmlPrint(ticket.ticket_code)}</div>` : ''}
+      <p class="doc-section-title">Device &amp; Service</p>
+      <div class="doc-field-value">${escapeHtmlPrint(ticket.service || ticket.job_type || 'Tech Support')}</div>
+      <div class="doc-field-label" style="margin-top:4px;">${escapeHtmlPrint(deviceInfo)}</div>
+      ${!isComputer && ticket.intake?.imei ? `<div class="doc-field-label" style="font-family:monospace;">IMEI: ${escapeHtmlPrint(ticket.intake.imei)}</div>` : ''}
+      ${isComputer && (primaryLine.cpu || primaryLine.ram) ? `<div class="doc-field-label">${escapeHtmlPrint([primaryLine.cpu, primaryLine.ram, primaryLine.storage].filter(Boolean).join(' • '))}</div>` : ''}
+      ${ticket.ticket_code ? `<div class="doc-field-label" style="margin-top:4px; font-family:'IBM Plex Mono', monospace; color:#2563EB; font-weight:600;">Ticket Code: ${escapeHtmlPrint(ticket.ticket_code)}</div>` : ''}
     </div>
   </div>
 
@@ -2597,31 +2566,18 @@ export function buildServiceSummaryPrintHtml(
     `}
   </div>
 
-  <div class="signoff-section">
-    ${renderBusinessRepSignatureHtml({
-      formType: 'service-summary',
-      ticket,
-      signatureOverride,
-      sectionLabel:
-        resolveRepresentativeTitle('service-summary', ticket) === 'Technician'
-          ? 'Serviced By (Business Representative)'
-          : 'Prepared By (Business Representative)',
-      documentRef: summaryRef,
-      documentTitle: 'Service Summary',
-      dateDisplay: today,
-    })}
-    ${renderClientDigitalSignatureHtml(ticket, {
-      sectionLabel: 'Client Confirmation',
-      emptyLineLabel: 'Client Signature / Acknowledgement • Date: ________',
-      documentRef: summaryRef,
-      documentTitle: 'Service Summary',
-    })}
-  </div>
+  ${renderPrintSignoffHtml({
+    formType: 'service-summary',
+    ticket,
+    signatureOverride,
+    documentRef: summaryRef,
+    documentTitle: 'Service Summary',
+    dateDisplay: today,
+    clientSectionLabel: 'Client Confirmation & Signature',
+    clientEmptyLineLabel: 'Client Signature / Date: ________________',
+  })}
 
-  <div class="footer">
-    6th Sense Personal • Tech Support &amp; Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
-    For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
-  </div>
+  ${renderPrintFooterHtml()}
 
   ${appendixDocs.length > 0 ? `
   <div class="appendix-section">
@@ -2709,7 +2665,7 @@ export async function generateServiceSummaryPrint(
 
 // ─── Branded Cost-Saving Audit Report Generation (client-side print/save) ─
 
-export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, programs = []) {
+export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, programs = [], signatureOverride = null) {
   const auditRef = `AUD-${ticket.ticket_code || ticket.displayId || ticket.id?.slice(0, 8).toUpperCase() || 'DRAFT'}`;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const clientName = ticket.client || ticket.name || ticket.client_name || 'Client';
@@ -2757,65 +2713,51 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
     screened.breakdown ||
     [];
 
+  const stepGuides = buildBenefitStepByStepGuides(matchedPrograms, answers);
   const threeYearProjected = totalAnnualRecurring * 3 + totalUpfrontAndHardware;
+  const assistanceLabel = Array.isArray(answers.assistance_programs) && answers.assistance_programs.length > 0
+    ? answers.assistance_programs.map((a) => String(a).replace(/_/g, ' ')).join(', ')
+    : (answers.snap_medicaid ? 'Yes' : 'Evaluated');
 
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Cost-Saving Audit Report - ${auditRef}</title>
+  <title>Cost-Saving Audit Report - ${escapeHtmlPrint(auditRef)}</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1E242B; background: #fff; padding: 48px; line-height: 1.6; }
-    .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; border-bottom: 3px solid #F97316; padding-bottom: 24px; }
-    .brand { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 26px; font-weight: 800; color: #1E242B; letter-spacing: -0.5px; }
-    .brand span { color: #C2410C; }
-    .report-meta { text-align: right; }
-    .report-meta h2 { font-family: 'Manrope', 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; color: #1E242B; text-transform: uppercase; letter-spacing: 0.5px; }
-    .report-meta p { font-size: 13px; color: #5B6470; margin-top: 4px; }
-    .badge { display: inline-block; background: rgba(5, 150, 105, 0.1); color: #047857; border: 1px solid rgba(5, 150, 105, 0.3); padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-top: 6px; }
-    .hero-banner { background: linear-gradient(135deg, #F8F6F2 0%, #ECFDF5 100%); border: 1.5px solid #C8C2B8; border-top: 3px solid #F97316; border-radius: 12px; padding: 24px 28px; margin-bottom: 32px; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px; align-items: center; }
-    .hero-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #5B6470; font-weight: 700; margin-bottom: 4px; }
-    .hero-stat-value { font-size: 32px; font-weight: 800; color: #047857; font-family: 'IBM Plex Mono', monospace; }
+    ${PRINT_BASE_CSS}
+    .hero-banner { background: linear-gradient(135deg, #F8F6F2 0%, #ECFDF5 100%); border: 1.5px solid #C8C2B8; border-top: 3px solid #F97316; border-radius: 10px; padding: 20px 24px; margin-bottom: 24px; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 18px; align-items: center; page-break-inside: avoid; break-inside: avoid; }
+    .hero-stat-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; color: #5B6470; font-weight: 700; margin-bottom: 4px; }
+    .hero-stat-value { font-size: 28px; font-weight: 800; color: #047857; font-family: 'IBM Plex Mono', monospace; line-height: 1.15; }
     .hero-stat-value.primary { color: #C2410C; }
-    .hero-stat-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-bottom: 32px; }
-    .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: #475569; margin-bottom: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
-    .field-label { font-size: 12px; color: #94a3b8; }
-    .field-value { font-size: 15px; font-weight: 600; color: #1e293b; }
-    .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-    thead th { background: #f1f5f9; padding: 12px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #475569; font-weight: 700; border-bottom: 2px solid #e2e8f0; }
-    tbody td { padding: 14px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-    .amount-col { text-align: right; font-family: monospace; font-weight: 700; color: #059669; }
-    .type-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; background: #e0f2fe; color: #0369a1; }
-    .tc-notice-box { margin-top: 28px; padding: 18px 22px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 12px; color: #475569; line-height: 1.7; }
-    .signoff-section { margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-    .signature-line { margin-top: 36px; border-top: 1px solid #94a3b8; width: 80%; padding-top: 6px; font-size: 12px; color: #64748b; }
-    .footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center; }
-    @media print { body { padding: 24px; } }
+    .hero-stat-sub { font-size: 11.5px; color: #64748b; margin-top: 2px; }
+    .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px; color: #475569; margin-bottom: 10px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .amount-col { text-align: right; font-family: 'IBM Plex Mono', monospace; font-weight: 700; color: #059669; white-space: nowrap; }
+    .type-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10.5px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
+    .guide-steps { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+    .guide-step-row { display: flex; gap: 7px; align-items: flex-start; font-size: 12px; color: #334155; line-height: 1.45; }
+    .guide-step-num { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: #0f172a; color: #fff; font-size: 10px; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+    .doc-pill { display: inline-block; padding: 1px 6px; margin: 2px 3px 0 0; border-radius: 4px; font-size: 10.5px; background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; }
+    .tc-notice-box { margin-top: 24px; padding: 16px 20px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 11.5px; color: #475569; line-height: 1.6; page-break-inside: avoid; break-inside: avoid; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
   </style>
 </head>
 <body>
-  <div class="report-header">
-    <div>
-      <div class="brand">6th <span>Sense</span> Personal</div>
-      <p style="font-size:13px; color:#5B6470; margin-top:6px;">Tech Support, Consulting &amp; Cost-Saving Audit</p>
-      <p style="font-size:13px; color:#64748b;">Confluence, PA • (724) 780-3223 • jmcc5271@gmail.com</p>
-    </div>
-    <div class="report-meta">
-      <h2>Cost-Saving Audit</h2>
-      <p>Report Ref: ${auditRef}</p>
-      <p>Audit Date: ${today}</p>
-      <span class="badge">Verified Screening Results</span>
-    </div>
-  </div>
+  ${renderPrintHeaderHtml({
+    docTitle: 'Cost-Saving Audit',
+    docRef: auditRef,
+    refLabel: 'Report Ref',
+    dateLabel: 'Audit Date',
+    dateValue: today,
+    badgeText: 'Verified Screening Results',
+    badgeTone: 'emerald',
+  })}
 
   <!-- Executive Savings Projection Hero -->
   <div class="hero-banner">
     <div>
       <div class="hero-stat-label">Ongoing Monthly Bill Cuts</div>
-      <div class="hero-stat-value">~$${totalMonthly.toFixed(0)}<span style="font-size: 16px; font-weight: 600;"> / mo</span></div>
+      <div class="hero-stat-value">~$${totalMonthly.toFixed(0)}<span style="font-size: 15px; font-weight: 600;"> / mo</span></div>
       <div class="hero-stat-sub">$${totalAnnualRecurring.toLocaleString()}/yr recurring savings</div>
     </div>
     <div>
@@ -2830,35 +2772,37 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
     </div>
   </div>
 
-  <div class="two-col">
+  <div class="doc-info-grid">
     <div>
-      <div class="section-title">Client Information</div>
-      <div class="field-value">${clientName}</div>
-      <div class="field-label" style="margin-top:4px;">${clientEmail}</div>
-      <div class="field-label">${clientPhone}</div>
-      ${ticket.address ? `<div class="field-label" style="margin-top:2px;">${ticket.address}</div>` : ''}
+      <div class="doc-section-title">Client Information</div>
+      <div class="doc-field-value">${escapeHtmlPrint(clientName)}</div>
+      ${ticket.address ? `<div class="doc-field-label" style="color:#334155; font-weight:500;">${escapeHtmlPrint(ticket.address)}</div>` : ''}
+      <div class="doc-field-label">${escapeHtmlPrint(clientEmail)}</div>
+      <div class="doc-field-label">${escapeHtmlPrint(clientPhone)}</div>
       ${renderClientPortalAccessPrintHtml(ticket)}
     </div>
     <div>
-      <div class="section-title">Audit Scope &amp; Profile</div>
-      <div class="grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px;">
-        <div><span class="field-label">Active Cellular Lines:</span> <strong style="color:#1e293b;">${answers.lines_count || 1}</strong></div>
-        <div><span class="field-label">Network Type:</span> <strong style="color:#1e293b;">${(answers.carrier_type || 'Postpaid').replace(/_/g, ' ')}</strong></div>
-        <div><span class="field-label">Financing Status:</span> <strong style="color:#1e293b;">${(answers.financing_status || 'Owned / Unlocked').replace(/_/g, ' ')}</strong></div>
-        <div><span class="field-label">Assistance Screened:</span> <strong style="color:#1e293b;">${answers.snap_medicaid ? 'Yes' : 'Evaluated'}</strong></div>
+      <div class="doc-section-title">Audit Scope &amp; Profile</div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 12.5px;">
+        <div><span class="doc-field-label">State:</span> <strong>${escapeHtmlPrint(answers.state || 'PA')}</strong></div>
+        <div><span class="doc-field-label">Mobile Lines:</span> <strong>${escapeHtmlPrint(answers.lines_count || 1)}</strong></div>
+        <div><span class="doc-field-label">Current Carrier:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(String(answers.current_carrier || answers.carrier_type || 'Postpaid').replace(/_/g, ' '))}</strong></div>
+        <div><span class="doc-field-label">Device Status:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(String(answers.device_status || answers.financing_status || 'Evaluated').replace(/_/g, ' '))}</strong></div>
+        <div><span class="doc-field-label">Wireless Spend:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(String(answers.wireless_spend_bracket || 'Evaluated').replace(/_/g, ' '))}</strong></div>
+        <div><span class="doc-field-label">Assistance:</span> <strong style="text-transform:capitalize;">${escapeHtmlPrint(assistanceLabel)}</strong></div>
       </div>
     </div>
   </div>
 
   <!-- Screened Programs & Qualified Credits -->
-  <div style="margin-bottom: 32px;">
-    <div class="section-title">🎯 Screened Programs, Coupons &amp; Credits Qualified</div>
-    <table>
+  <div style="margin-bottom: 26px;">
+    <div class="section-title">🎯 Screened Programs, Coupons &amp; Credits Qualified (${matchedPrograms.length})</div>
+    <table class="doc-table">
       <thead>
         <tr>
-          <th style="width: 28%;">Program / Credit Name</th>
-          <th style="width: 18%;">Benefit Type</th>
-          <th style="width: 18%;">Benefit Amount &amp; Term</th>
+          <th style="width: 26%;">Program / Credit Name</th>
+          <th style="width: 16%;">Benefit Type</th>
+          <th style="width: 16%;">Benefit Amount &amp; Term</th>
           <th>Inclusion Criteria &amp; Qualification Status</th>
         </tr>
       </thead>
@@ -2866,21 +2810,21 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
         ${matchedPrograms.length > 0 ? matchedPrograms.map(p => `
           <tr>
             <td>
-              <strong style="color: #1e293b; display: block;">${p.name}</strong>
-              <span style="font-size: 11px; color: #64748b;">${p.category || 'General Perk'}</span>
+              <strong style="color: #1e293b; display: block;">${escapeHtmlPrint(p.name)}</strong>
+              <span style="font-size: 11px; color: #64748b;">${escapeHtmlPrint(p.program_code ? `${p.program_code} • ` : '')}${escapeHtmlPrint(p.category || 'General Perk')}</span>
             </td>
-            <td><span class="type-badge">${p.benefit_type || 'Monthly Discount'}</span></td>
+            <td><span class="type-badge">${escapeHtmlPrint(p.benefit_type || 'Monthly Discount')}</span></td>
             <td>
-              <span class="amount-col" style="display: block;">${p.benefit_amount}</span>
-              <span style="font-size: 11px; color: #64748b;">${p.timeframe || 'Ongoing'}</span>
+              <span class="amount-col" style="display: block; text-align:left;">${escapeHtmlPrint(p.benefit_amount)}</span>
+              <span style="font-size: 11px; color: #64748b;">${escapeHtmlPrint(p.timeframe || 'Ongoing')}</span>
             </td>
             <td>
-              <div style="font-size: 13px; color: #334155;">${p.matchReason || p.inclusion_criteria}</div>
-              ${p.verification_channel ? `<div style="font-size: 11px; color: #0369a1; margin-top: 3px; font-weight: 600;">✓ Verification Channel: ${p.verification_channel}</div>` : ''}
-              ${Array.isArray(p.required_client_docs) && p.required_client_docs.length > 0 ? `<div style="font-size: 11px; color: #475569; margin-top: 2px;">📄 Needed: ${p.required_client_docs.join(' • ')}</div>` : ''}
-              ${p.referral_url ? `<div style="font-size: 11px; color: #047857; margin-top: 3px; font-family: monospace;">🔗 Link: <a href="${p.referral_url}" style="color:#047857;">${p.referral_url}</a>${p.promo_code ? ` (Code: <strong>${p.promo_code}</strong>)` : ''}</div>` : ''}
-              ${p.tc_notes ? `<div style="font-size: 11px; color: #64748b; margin-top: 4px; font-style: italic;">Terms: ${p.tc_notes}</div>` : ''}
-              ${p.document?.fileName ? `<div style="font-size: 11px; color: #ea580c; margin-top: 4px;">📎 Official T&amp;C on file: ${p.document.fileName}</div>` : ''}
+              <div style="font-size: 12.5px; color: #334155;">${escapeHtmlPrint(p.matchReason || p.inclusion_criteria)}</div>
+              ${p.verification_channel ? `<div style="font-size: 11px; color: #0369a1; margin-top: 3px; font-weight: 600;">✓ Verification: ${escapeHtmlPrint(p.verification_channel)}</div>` : ''}
+              ${Array.isArray(p.required_client_docs) && p.required_client_docs.length > 0 ? `<div style="font-size: 11px; color: #475569; margin-top: 2px;">📄 Needed: ${escapeHtmlPrint(p.required_client_docs.join(' • '))}</div>` : ''}
+              ${p.referral_url ? `<div style="font-size: 11px; color: #047857; margin-top: 3px; font-family: monospace; word-break: break-all;">🔗 <a href="${escapeHtmlPrint(p.referral_url)}" style="color:#047857;">${escapeHtmlPrint(p.referral_url)}</a>${p.promo_code ? ` (Code: <strong>${escapeHtmlPrint(p.promo_code)}</strong>)` : ''}</div>` : ''}
+              ${p.tc_notes ? `<div style="font-size: 11px; color: #64748b; margin-top: 3px; font-style: italic;">Terms: ${escapeHtmlPrint(p.tc_notes)}</div>` : ''}
+              ${p.document?.fileName ? `<div style="font-size: 11px; color: #ea580c; margin-top: 3px;">📎 Official T&amp;C on file: ${escapeHtmlPrint(p.document.fileName)}</div>` : ''}
             </td>
           </tr>
         `).join('') : `
@@ -2891,12 +2835,12 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
   </div>
 
   <!-- Categorized Savings Breakdown Table -->
-  <div style="margin-bottom: 32px;">
+  <div style="margin-bottom: 26px;">
     <div class="section-title">📊 Categorized Opportunity Breakdown</div>
-    <table>
+    <table class="doc-table">
       <thead>
         <tr>
-          <th style="width: 28%;">Service Category</th>
+          <th style="width: 26%;">Service Category</th>
           <th style="width: 14%; text-align: right;">Est. Monthly</th>
           <th style="width: 14%; text-align: right;">Est. Annual</th>
           <th>Strategic Optimization &amp; Action Plan</th>
@@ -2905,54 +2849,91 @@ export function generateCostSavingAuditPrint(ticket, runtimeAuditData = null, pr
       <tbody>
         ${breakdown.map(item => `
           <tr>
-            <td><strong style="color: #1e293b;">${item.category}</strong></td>
-            <td class="amount-col">+$${Number(item.monthly).toFixed(0)}/mo</td>
-            <td class="amount-col" style="color: #ea580c;">+$${Number(item.annual).toLocaleString()}/yr</td>
-            <td style="font-size: 13px; color: #334155;">${item.insight}</td>
+            <td><strong style="color: #1e293b;">${escapeHtmlPrint(item.category)}</strong></td>
+            <td class="amount-col">+$${Number(item.monthly || 0).toFixed(0)}/mo</td>
+            <td class="amount-col" style="color: #ea580c;">+$${Number(item.annual || 0).toLocaleString()}/yr</td>
+            <td style="font-size: 12.5px; color: #334155;">${escapeHtmlPrint(item.insight)}</td>
           </tr>
         `).join('')}
       </tbody>
       <tfoot>
-        <tr style="background: #f8fafc; font-weight: 700;">
-          <td style="padding: 14px; font-size: 14px;">Total Recoverable Value</td>
-          <td class="amount-col" style="font-size: 15px; color: #059669;">+$${totalMonthly.toFixed(0)}/mo</td>
-          <td class="amount-col" style="font-size: 16px; color: #ea580c;">+$${totalAnnual.toLocaleString()}/yr</td>
-          <td style="font-size: 12px; color: #64748b;">Consolidated immediate + ongoing cost reduction</td>
+        <tr>
+          <td style="font-size: 13.5px;">Total Recoverable Value</td>
+          <td class="amount-col" style="font-size: 14.5px; color: #059669;">+$${totalMonthly.toFixed(0)}/mo</td>
+          <td class="amount-col" style="font-size: 15px; color: #ea580c;">+$${totalAnnual.toLocaleString()}/yr</td>
+          <td style="font-size: 11.5px; color: #64748b; font-weight: 500;">Consolidated immediate + ongoing cost reduction</td>
         </tr>
       </tfoot>
     </table>
   </div>
 
+  <!-- Auto-Generated Step-by-Step Implementation Guide -->
+  ${stepGuides.length > 0 ? `
+  <div style="margin-bottom: 26px;">
+    <div class="section-title">🧭 Step-by-Step Implementation Guide for Confirmed Benefits (${stepGuides.length})</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 20%;"># / Confirmed Benefit</th>
+          <th style="width: 13%;">Benefit &amp; Value</th>
+          <th style="width: 21%;">Prep &amp; Verification</th>
+          <th>Step-by-Step Instructions</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${stepGuides.map(g => `
+          <tr>
+            <td>
+              <span style="font-family:'IBM Plex Mono',monospace; font-size:10.5px; font-weight:700; color:#475569;">#${g.index} • ${escapeHtmlPrint(g.programCode)}</span>
+              <strong style="display:block; color:#0f172a; margin-top:2px;">${escapeHtmlPrint(g.name)}</strong>
+              <span style="font-size:10.5px; color:#64748b;">${escapeHtmlPrint(g.pillarLabel)}</span>
+            </td>
+            <td>
+              <span class="amount-col" style="display:block; text-align:left;">${escapeHtmlPrint(g.benefitAmount)}</span>
+              <span style="font-size:10.5px; color:#64748b; display:block;">${escapeHtmlPrint(g.timeframe)}</span>
+            </td>
+            <td>
+              <div style="font-size:11px; color:#0369a1; font-weight:600; margin-bottom:4px;">Verify: ${escapeHtmlPrint(g.verificationChannel)}</div>
+              <div>${g.requiredDocs.map(d => `<span class="doc-pill">${escapeHtmlPrint(d)}</span>`).join('')}</div>
+            </td>
+            <td>
+              <ol class="guide-steps">
+                ${g.steps.map(s => `
+                  <li class="guide-step-row">
+                    <span class="guide-step-num">${s.number}</span>
+                    <div><strong>${escapeHtmlPrint(s.title)}:</strong> ${escapeHtmlPrint(s.detail)}</div>
+                  </li>
+                `).join('')}
+              </ol>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  </div>
+  ` : ''}
+
   <!-- Official Terms, Policy Caveats & Verification Notice -->
   <div class="tc-notice-box">
-    <strong style="color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; display: block; margin-bottom: 6px;">
+    <strong style="color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; display: block; margin-bottom: 5px;">
       📋 Program Terms &amp; Compliance Notes
     </strong>
     All evaluated programs, autopay credits, government subsidies, and carrier promotions are subject to official provider terms and conditions, credit approvals, identity verifications, and regional tower availability. Line porting requires active account standing with current carriers prior to number transfer completion. Credit card cell phone insurance requires continuous monthly payment of the full cellular bill on the designated card. 6th Sense Personal does not represent or act as an agent of tier-1 carriers, third-party MVNOs, or streaming providers; all recommendations are independent technological cost containment strategies.
   </div>
 
   <!-- Signoff Section -->
-  <div class="signoff-section">
-    ${renderBusinessRepSignatureHtml({
-      formType: 'cost-saving-audit',
-      ticket,
-      sectionLabel: 'Audited & Certified By',
-      documentRef: auditRef,
-      documentTitle: 'Cost-Saving Audit Report',
-      dateDisplay: today,
-    })}
-    ${renderClientDigitalSignatureHtml(ticket, {
-      sectionLabel: 'Client Acknowledgement',
-      emptyLineLabel: 'Client Signature / Implementation Acceptance',
-      documentRef: auditRef,
-      documentTitle: 'Cost-Saving Audit Report',
-    })}
-  </div>
+  ${renderPrintSignoffHtml({
+    formType: 'cost-saving-audit',
+    ticket,
+    signatureOverride,
+    documentRef: auditRef,
+    documentTitle: 'Cost-Saving Audit Report',
+    dateDisplay: today,
+    clientSectionLabel: 'Client Acknowledgement & Signature',
+    clientEmptyLineLabel: 'Client Signature / Date: ________________',
+  })}
 
-  <div class="footer">
-    6th Sense Personal • Tech Support &amp; Consulting • Plain-Spoken Local Help • Confluence, PA<br/>
-    For assistance or follow-up consultations, call (724) 780-3223 or visit 6th-sense-personal.vercel.app
-  </div>
+  ${renderPrintFooterHtml()}
 
   <script>window.print();</script>
 </body>

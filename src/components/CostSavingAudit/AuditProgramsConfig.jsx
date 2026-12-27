@@ -28,6 +28,8 @@ import {
   Play,
   Unlock,
   Lock,
+  LayoutGrid,
+  Table as TableIcon,
 } from 'lucide-react';
 import {
   fetchAuditPrograms,
@@ -114,6 +116,18 @@ export default function AuditProgramsConfig({ defaultOpenSettingsPanel = false }
   const [search, setSearch] = useState('');
   const [selectedPillar, setSelectedPillar] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('6s_audit_programs_view');
+      return saved === 'cards' ? 'cards' : 'table';
+    } catch {
+      return 'table';
+    }
+  });
+  const changeViewMode = (mode) => {
+    setViewMode(mode);
+    try { localStorage.setItem('6s_audit_programs_view', mode); } catch { /* ignore */ }
+  };
 
   // Conversion, Google Meet, Direct-Pay & Referral Links Settings
   const [showPortalSettings, setShowPortalSettings] = useState(defaultOpenSettingsPanel);
@@ -1082,6 +1096,23 @@ export default function AuditProgramsConfig({ defaultOpenSettingsPanel = false }
           <option value="active">Active Only</option>
           <option value="inactive">Disabled Only</option>
         </select>
+
+        <div className="client-view-toggle" role="group" aria-label="Audit programs view mode">
+          <button
+            type="button"
+            className={`client-view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`}
+            onClick={() => changeViewMode('table')}
+          >
+            <TableIcon size={13} /> Table
+          </button>
+          <button
+            type="button"
+            className={`client-view-toggle-btn ${viewMode === 'cards' ? 'active' : ''}`}
+            onClick={() => changeViewMode('cards')}
+          >
+            <LayoutGrid size={13} /> Cards
+          </button>
+        </div>
       </div>
 
       {/* ── Pillar Filter Pills ── */}
@@ -1132,6 +1163,146 @@ export default function AuditProgramsConfig({ defaultOpenSettingsPanel = false }
             >
               <RefreshCw size={15} /> Restore Curated Seed Catalog
             </button>
+          </div>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="dev-card">
+          <div className="dev-table-wrap">
+            <table className="dev-spec-table">
+              <thead>
+                <tr>
+                  <th style={{ minWidth: '210px' }}>Code &amp; Program</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Benefit &amp; Term</th>
+                  <th style={{ minWidth: '190px' }}>Eligibility &amp; Rules</th>
+                  <th style={{ minWidth: '160px' }}>Verification &amp; Docs</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Status</th>
+                  <th style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredPrograms.map((prog) => {
+                  const r = prog.eligibility_rules || {};
+                  const ruleChips = [];
+                  if (Array.isArray(prog.allowed_states) && !prog.allowed_states.includes('ALL')) {
+                    ruleChips.push(`States: ${prog.allowed_states.join(', ')}`);
+                  }
+                  if (r.max_fpl_percent) ruleChips.push(`≤${r.max_fpl_percent}% FPL`);
+                  if (r.qualifying_assistance_any?.length) {
+                    ruleChips.push(`Assist: ${r.qualifying_assistance_any.join('/')}`);
+                  }
+                  if (r.requires_student) ruleChips.push('Student (.edu)');
+                  if (r.qualifying_affinities_any?.length) {
+                    ruleChips.push(`Affinity: ${r.qualifying_affinities_any.join(', ')}`);
+                  }
+                  if (r.requires_device_balance) ruleChips.push('Owes Balance');
+                  if (r.requires_upgrade_intent) ruleChips.push('Upgrade Intent');
+                  if (r.included_service_keys?.length) {
+                    ruleChips.push(`Bundle: ${r.included_service_keys.join(' + ')}`);
+                  }
+                  return (
+                    <tr key={prog.id} style={{ opacity: prog.active ? 1 : 0.6 }}>
+                      <td style={{ verticalAlign: 'top', borderLeft: `3px solid ${prog.active ? '#34D399' : '#64748B'}` }}>
+                        <div className="monospace" style={{ fontSize: '0.68rem', color: '#38BDF8', fontWeight: 700 }}>
+                          {prog.program_code}
+                        </div>
+                        <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.86rem' }}>{prog.name}</div>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          <span className="dev-badge blue" style={{ fontSize: '0.62rem' }}>
+                            {AUDIT_PILLARS[prog.pillar] || prog.pillar}
+                          </span>
+                          {prog.provider && (
+                            <span className="dev-badge" style={{ fontSize: '0.62rem' }}>{prog.provider}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                        <div className="monospace" style={{ fontWeight: 800, color: '#34D399', fontSize: '0.86rem' }}>
+                          {prog.benefit_amount}
+                        </div>
+                        <div className="text-muted" style={{ fontSize: '0.68rem' }}>{prog.timeframe || 'Ongoing'}</div>
+                        <div className="text-xs text-muted">{prog.benefit_type || ''}</div>
+                      </td>
+                      <td style={{ verticalAlign: 'top', fontSize: '0.74rem' }}>
+                        <div className="flex flex-wrap gap-1 mb-1">
+                          {ruleChips.map((chip, idx) => (
+                            <span key={idx} className="dev-badge" style={{ fontSize: '0.62rem' }}>{chip}</span>
+                          ))}
+                        </div>
+                        {prog.inclusion_criteria && (
+                          <div className="text-xs text-muted" style={{ lineHeight: 1.4 }}>{prog.inclusion_criteria}</div>
+                        )}
+                      </td>
+                      <td style={{ verticalAlign: 'top', fontSize: '0.74rem' }}>
+                        {prog.verification_channel && (
+                          <div style={{ color: '#7DD3FC', fontWeight: 600, marginBottom: '0.25rem' }}>
+                            {prog.verification_channel}
+                          </div>
+                        )}
+                        {prog.referral_url && (
+                          <a
+                            href={prog.referral_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs"
+                            style={{ color: '#34D399', wordBreak: 'break-all' }}
+                          >
+                            Link ↗
+                          </a>
+                        )}
+                        {prog.promo_code && (
+                          <div className="monospace text-xs text-muted">Code: {prog.promo_code}</div>
+                        )}
+                        {prog.document?.fileName && (
+                          <button
+                            type="button"
+                            className="slog-mini-btn mt-1"
+                            onClick={() => setTcViewerFile(prog.document)}
+                          >
+                            <Paperclip size={10} /> T&amp;C
+                          </button>
+                        )}
+                      </td>
+                      <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                        <div className="flex flex-col gap-1 items-start">
+                          <button
+                            type="button"
+                            className={`dev-badge ${prog.active ? 'emerald' : ''}`}
+                            style={{ cursor: 'pointer', fontSize: '0.66rem' }}
+                            onClick={() => handleToggleActive(prog)}
+                            title={prog.active ? 'Disable Program' : 'Enable Program'}
+                          >
+                            {prog.active ? 'Active' : 'Disabled'}
+                          </button>
+                          <span className={`dev-badge ${prog.unlock_immediately ? 'blue' : 'amber'}`} style={{ fontSize: '0.62rem' }}>
+                            {prog.unlock_immediately ? 'Unlocked' : 'Teaser'}
+                          </span>
+                        </div>
+                      </td>
+                      <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap', textAlign: 'right' }}>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            className="slog-icon-btn"
+                            onClick={() => handleOpenEditModal(prog)}
+                            title="Edit Structured Rules"
+                          >
+                            <Edit3 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="slog-icon-btn danger"
+                            onClick={() => handleDelete(prog.id, prog.name)}
+                            title="Delete Program"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : (

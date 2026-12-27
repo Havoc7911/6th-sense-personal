@@ -881,14 +881,32 @@ export default function QuoteRequestsPanel() {
                   </div>
                 )}
                 {(() => {
+                  const isAuditQuote =
+                    selectedQuote.service === 'cost-saving-audit' ||
+                    Boolean(selectedQuote.intake?.auditAnswers || selectedQuote.intake?.breakdown);
                   const desc = selectedQuote.description || '';
-                  const stripped = desc
-                    .replace(/--- Client Goals \/ Objectives ---[\s\S]*?(?=---|$)/i, '')
-                    .replace(/--- Per-Line Device & Service Details ---[\s\S]*$/i, '')
+                  let stripped = desc
+                    .replace(/--- Client Goals \/ Objectives ---[\s\S]*?(?=---|$)/gi, '')
+                    .replace(/--- Per-Line Device & Service Details ---[\s\S]*$/gi, '')
+                    .replace(/--- (?:Audit Questionnaire Details|Cost-Saving Audit[^\n-]*) ---[\s\S]*?(?=---|$)/gi, '')
                     .trim();
+                  if (isAuditQuote) {
+                    stripped = stripped
+                      .replace(/^State:.*\|.*Carrier:.*$/gim, '')
+                      .replace(/^Ongoing Monthly Savings:.*$/gim, '')
+                      .replace(/^Immediate Bonuses & Hardware Subsidies:.*$/gim, '')
+                      .replace(/Matched Programs\s*\(\d+\):[\s\S]*?(?=---|$)/gi, '')
+                      .trim();
+                  }
                   return (
                     <div className="notes-box min-h-[100px]" style={{ whiteSpace: 'pre-wrap' }}>
-                      {stripped || <span className="text-muted">No additional description provided.</span>}
+                      {stripped || (
+                        <span className="text-muted">
+                          {isAuditQuote
+                            ? 'Audit screening details and confirmed benefits are formatted in the Cost-Saving Audit Report table above.'
+                            : 'No additional description provided.'}
+                        </span>
+                      )}
                     </div>
                   );
                 })()}
