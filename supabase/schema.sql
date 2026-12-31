@@ -17,6 +17,7 @@ create table if not exists public.quotes (
   priority text not null default 'Normal',
   preferred_contact text not null default 'Email',
   status text not null default 'Pending',
+  accepted_at timestamptz,
   estimate_amount numeric,
   tech_response text,
   snap_medicaid text,

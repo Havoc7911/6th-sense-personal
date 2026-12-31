@@ -154,10 +154,14 @@ export async function insertQuote(row) {
 
 export async function updateQuote(quoteId, updates) {
   const sb = assertSupabase();
-  let { data, error } = await sb.from('quotes').update(updates).eq('id', quoteId).select().single();
-  if (error && updates?.intake !== undefined && isMissingColumnError(error, ['intake'])) {
-    const { intake: _dropped, ...fallbackUpdates } = updates;
-    ({ data, error } = await sb.from('quotes').update(fallbackUpdates).eq('id', quoteId).select().single());
+  let payload = { ...updates };
+  let { data, error } = await sb.from('quotes').update(payload).eq('id', quoteId).select().single();
+  for (const optionalCol of ['accepted_at', 'intake']) {
+    if (error && payload[optionalCol] !== undefined && isMissingColumnError(error, [optionalCol])) {
+      const { [optionalCol]: _dropped, ...nextPayload } = payload;
+      payload = nextPayload;
+      ({ data, error } = await sb.from('quotes').update(payload).eq('id', quoteId).select().single());
+    }
   }
   if (error) throw error;
   return data;

@@ -463,6 +463,7 @@ export default function QuoteRequestsPanel() {
     try {
       const ticketCode = generateTicketCode();
       await convertQuoteToTicket(selectedQuote, ticketCode);
+      await load();
       alert('Ticket generated successfully! Code: ' + ticketCode);
     } catch (err) {
       alert(err.message || 'Failed to generate ticket');
